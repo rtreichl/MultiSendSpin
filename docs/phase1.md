@@ -1,14 +1,14 @@
 # Phase 1: Player-Kern mit Web-UI
 
-Stand: 24.12.2026. Alle Punkte der Phase sind umgesetzt. Geprüft im Container mit virtuellen Ausgängen,
-nicht mit echten Karten, echtem Music Assistant oder arm64.
+Stand: 24.12.2026. Alle Punkte der Phase sind umgesetzt. Geprüft im Container mit virtuellen Ausgängen.
+Auf einem Raspberry Pi (arm64, USB-Karte ICUSBAUDIO7D, echtes Music Assistant) liefen Verbindung, Play und Pause.
 
 ## Ergebnisse
 
 | Prüfung | Ergebnis |
 |---|---|
 | API-Vertrag gegen die Baseline | 57 von 57 Aufrufen, drei davon absichtlich anders (unten) |
-| Unit-Tests, UI-Tests der Baseline | 15 und 24 bestanden |
+| Unit-Tests, UI-Tests der Baseline | 18 und 24 bestanden |
 | Web-UI im Browser | Assistent, Player anlegen, ändern, umbenennen, stoppen, neu starten, löschen, Delay, Statistik, Logs, Diagnose, Puffer, Testton; Karte und Statistik auch während der Wiedergabe |
 | Ausfälle (`recovery.sh`) | Server-Neustart, eingefrorener Server, Ausgang fünfmal entfernt mit Auto-Resume, PulseAudio abgestürzt und eingefroren, ein Raum fällt aus und der andere spielt weiter, mDNS, SIGTERM |
 | Einstellungen (`config.sh`) | YAML-Dateien der Baseline werden gelesen, Player behalten ihre Identität nach einem Neustart, Start mit kaputter Datei und ohne PulseAudio |
@@ -30,6 +30,10 @@ Beim Titelwechsel ist Rust weiterhin rund 0,45 s still, die Baseline rund 0,2 s.
    (`vendor/cpal/UPSTREAM.md`). Der Abbau läuft jetzt außerdem in einem eigenen Thread. Phase 0 prüfte nur, dass
    kein Ton woanders landet. Das Programm aus dem Hörtest enthielt denselben `cpal`-Code.
 2. „Auto-resume“ ging verloren, wenn PulseAudio den Verlust vor der Geräteliste meldete.
+3. In Docker kam eine wieder eingesteckte USB-Karte nicht zurück, weil das Startskript Karten nur einmal lädt.
+   `src/audio/hotplug.rs` lädt sie jetzt nach. Der Container braucht dafür `-v /dev/snd:/dev/snd` und
+   `--device-cgroup-rule 'c 116:* rmw'` statt `--device /dev/snd`. Mit einer echten Karte ist das noch nicht bestätigt.
+4. Karten ohne Seriennummer verloren ihre Einstellungen, wenn Linux ihnen eine neue Nummer gab. Jetzt zählt der USB-Port.
 
 ## Absichtlich anders als die Baseline
 

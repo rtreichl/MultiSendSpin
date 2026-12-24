@@ -88,8 +88,8 @@ LOSE=1 bash tests/audio/run.sh "rust flac 24 0 10 a"         # Sink entfernen
 
 ## Test mit echten DACs
 
-Auf einem Linux-Host (amd64) mit Docker. `out/multisendspin` und `tests/audio/dac-test.sh` in denselben
-Ordner kopieren. Ein laufender Multi-Room-Container muss gestoppt sein, weil nur ein PulseAudio die Karten
+Auf einem Linux-Host mit Docker. `uname -m` zeigt den Prozessor: Für `x86_64` ist es `out/multisendspin`, für
+`aarch64` `out/arm64/multisendspin`. Die passende Datei und `tests/audio/dac-test.sh` in denselben Ordner kopieren. Ein laufender Multi-Room-Container muss gestoppt sein, weil nur ein PulseAudio die Karten
 öffnen kann.
 
 ```

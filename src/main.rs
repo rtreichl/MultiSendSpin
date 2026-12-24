@@ -27,8 +27,13 @@ async fn main() {
     let env = env::Env::detect();
     let logs = Arc::new(Logs::default());
     // The libraries are chatty, so LOG_LEVEL only applies to our own code. RUST_LOG sets everything.
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new(format!("warn,multisendspin={}", env.log_level)));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new(format!(
+            // This one reports an error whenever a stream is closed on purpose.
+            "warn,pulseaudio::client::reactor=off,multisendspin={}",
+            env.log_level
+        ))
+    });
     tracing_subscriber::registry()
         .with(filter)
         .with(tracing_subscriber::fmt::layer())
@@ -61,7 +66,12 @@ async fn main() {
             },
             async {
                 app.start().await;
-                devices::watch(app.clone()).await;
+                tokio::join!(devices::watch(app.clone()), async {
+                    // On HAOS, PulseAudio runs outside of the container and finds cards itself.
+                    if !app.env.haos && !app.env.mock {
+                        audio::hotplug::run().await;
+                    }
+                });
             },
             app.players.broadcast(&app),
             app.discovery.run(),

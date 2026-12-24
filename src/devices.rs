@@ -249,6 +249,11 @@ fn remember(app: &App, found: &[Device]) {
     }
 }
 
+/// The place where a card is plugged in, without its number, which can change.
+fn port(bus_path: Option<&String>) -> Option<&str> {
+    bus_path?.split_once("/sound/card").map(|(port, _)| port)
+}
+
 /// Matches saved devices with the present sinks. Returns sinks that changed their name.
 fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, String)> {
     let mut renamed = Vec::new();
@@ -259,31 +264,31 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
             .as_ref()
             .and_then(|ids| ids.serial.clone());
         if !saved.contains_key(&key) {
-            // The same device on another USB port. Cheap devices share serial numbers,
-            // so the number must be unique on both sides.
-            let same = |ids: Option<&String>| serial.is_some() && ids == serial.as_ref();
+            // The same device on another USB port, or on the same port with a new card number.
+            // Cheap devices share serial numbers, so the match must be unique on both sides.
+            let port = device
+                .identifiers
+                .as_ref()
+                .and_then(|ids| port(ids.bus_path.as_ref()));
+            let same = |other: Option<&String>, path: Option<&String>| match (&serial, other) {
+                (Some(serial), Some(other)) => serial == other,
+                (None, None) => port.is_some() && self::port(path) == port,
+                _ => false,
+            };
             let old: Vec<String> = saved
                 .iter()
                 .filter(|(_, entry)| {
-                    same(
-                        entry
-                            .identifiers
-                            .as_ref()
-                            .and_then(|ids| ids.serial.as_ref()),
-                    )
+                    entry
+                        .identifiers
+                        .as_ref()
+                        .is_some_and(|ids| same(ids.serial.as_ref(), ids.bus_path.as_ref()))
                 })
                 .map(|(key, _)| key.clone())
                 .collect();
             let present = found
                 .iter()
-                .filter(|other| {
-                    same(
-                        other
-                            .identifiers
-                            .as_ref()
-                            .and_then(|ids| ids.serial.as_ref()),
-                    )
-                })
+                .filter_map(|other| other.identifiers.as_ref())
+                .filter(|ids| same(ids.serial.as_ref(), ids.bus_path.as_ref()))
                 .count();
             if let ([old], 1) = (old.as_slice(), present) {
                 let entry = saved.remove(old).expect("key was just listed");
@@ -519,6 +524,26 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved["path_usb2"].alias.as_deref(), Some("Küche"));
         assert_eq!(saved["path_usb2"].first_seen.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_card_without_serial_keeps_its_port() {
+        let mut saved = Saved::new();
+        rematch(
+            &mut saved,
+            &[device("card_2", "usb3/3-1/sound/card2", "")],
+            "1",
+        );
+        let renamed = rematch(
+            &mut saved,
+            &[
+                device("card_1", "usb3/3-2/sound/card1", ""),
+                device("card_3", "usb3/3-1/sound/card3", ""),
+            ],
+            "2",
+        );
+        assert_eq!(renamed, [("card_2".into(), "card_3".into())]);
+        assert_eq!(saved.len(), 2);
     }
 
     #[test]
