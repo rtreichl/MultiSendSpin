@@ -2,6 +2,7 @@
 # Runs inside the test container: one implementation, one codec, one group.
 # Usage: player.sh rust|baseline CODEC BIT_DEPTH LOAD SECONDS SINK...
 # LOSE=1 instead removes the first sink while it plays and listens on an unused one.
+# RESTART=pause|skip measures after a pause of 5 s or a track change, use with SETTLE=0.
 # WARM=1 keeps the sinks running like a sound card; an idle null sink renders 2 s ahead.
 # The container gets three cores: the last one for the server, the others for players and load.
 set -euo pipefail
@@ -17,8 +18,9 @@ taskset -cp "$c1,$c2" $$ >/dev/null
 # Same command as the baseline's entrypoint.
 pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-target=stderr --log-level=error 2>$out/pulse.log
 until pactl info >/dev/null 2>&1; do sleep 0.2; done
+# norewinds: otherwise PulseAudio keeps back up to 12.5 ms of a recording without reporting it.
 for sink in "${sinks[@]}" ${LOSE:+unused}; do
-    pactl load-module module-null-sink sink_name="$sink" rate=48000 channels=2 format=float32le >/dev/null
+    pactl load-module module-null-sink sink_name="$sink" rate=48000 channels=2 format=float32le norewinds=1 >/dev/null
 done
 
 if [ -n "${WARM:-}" ]; then
