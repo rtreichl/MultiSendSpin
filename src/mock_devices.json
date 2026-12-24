@@ -1,0 +1,327 @@
+[
+ {
+  "index": 0,
+  "id": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+  "name": "Built-in Audio Analog Stereo",
+  "maxChannels": 2,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 20,
+  "defaultHighLatencyMs": 100,
+  "isDefault": true,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000,
+    96000,
+    192000
+   ],
+   "supportedBitDepths": [
+    16,
+    24,
+    32
+   ],
+   "maxChannels": 2,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 24
+  },
+  "identifiers": {
+   "serial": null,
+   "busPath": "/devices/pci0000:00/0000:00:1f.3/sound/card0",
+   "vendorId": "8086",
+   "productId": "a170",
+   "alsaLongCardName": "Built-in Audio",
+   "bluetoothMac": null,
+   "bluetoothCodec": null
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": null,
+  "sampleFormat": null,
+  "cardIndex": 0,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 1,
+  "id": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+  "name": "Xonar DX Analog Surround 7.1",
+  "maxChannels": 8,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 20,
+  "defaultHighLatencyMs": 100,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000,
+    96000,
+    192000
+   ],
+   "supportedBitDepths": [
+    16,
+    24,
+    32
+   ],
+   "maxChannels": 8,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 24
+  },
+  "identifiers": {
+   "serial": null,
+   "busPath": "/devices/pci0000:00/0000:00:1c.4/0000:05:04.0/sound/card1",
+   "vendorId": "1043",
+   "productId": "8275",
+   "alsaLongCardName": "CMI8788 [Oxygen HD Audio]",
+   "bluetoothMac": null,
+   "bluetoothCodec": null
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": [
+   "front-left",
+   "front-right",
+   "rear-left",
+   "rear-right",
+   "front-center",
+   "lfe",
+   "side-left",
+   "side-right"
+  ],
+  "sampleFormat": null,
+  "cardIndex": 1,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 2,
+  "id": "alsa_output.usb-Schiit_Audio_Schiit_Modi_3-00.analog-stereo",
+  "name": "Schiit Modi 3 Analog Stereo",
+  "maxChannels": 2,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 20,
+  "defaultHighLatencyMs": 100,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000,
+    96000,
+    192000
+   ],
+   "supportedBitDepths": [
+    16,
+    24,
+    32
+   ],
+   "maxChannels": 2,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 24
+  },
+  "identifiers": {
+   "serial": "0001",
+   "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/sound/card2",
+   "vendorId": "30be",
+   "productId": "0101",
+   "alsaLongCardName": "Schiit Modi 3",
+   "bluetoothMac": null,
+   "bluetoothCodec": null
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": null,
+  "sampleFormat": null,
+  "cardIndex": 2,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 3,
+  "id": "alsa_output.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo",
+  "name": "Scarlett 2i2 USB Analog Stereo",
+  "maxChannels": 8,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 20,
+  "defaultHighLatencyMs": 100,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000,
+    96000,
+    192000
+   ],
+   "supportedBitDepths": [
+    16,
+    24,
+    32
+   ],
+   "maxChannels": 8,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 24
+  },
+  "identifiers": {
+   "serial": "Y7XXXXXX00XXXX",
+   "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/sound/card3",
+   "vendorId": "1235",
+   "productId": "8210",
+   "alsaLongCardName": "Scarlett 2i2 USB",
+   "bluetoothMac": null,
+   "bluetoothCodec": null
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": [
+   "front-left",
+   "front-right",
+   "rear-left",
+   "rear-right",
+   "front-center",
+   "lfe",
+   "side-left",
+   "side-right"
+  ],
+  "sampleFormat": null,
+  "cardIndex": 3,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 4,
+  "id": "bluez_sink.00_1A_7D_DA_71_13.a2dp_sink",
+  "name": "JBL Flip 5",
+  "maxChannels": 2,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 50,
+  "defaultHighLatencyMs": 200,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000
+   ],
+   "supportedBitDepths": [
+    16
+   ],
+   "maxChannels": 2,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 16
+  },
+  "identifiers": {
+   "serial": "00:1A:7D:DA:71:13",
+   "busPath": null,
+   "vendorId": null,
+   "productId": null,
+   "alsaLongCardName": "JBL Flip 5",
+   "bluetoothMac": "00:1A:7D:DA:71:13",
+   "bluetoothCodec": "sbc"
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": null,
+  "sampleFormat": null,
+  "cardIndex": 4,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 5,
+  "id": "bluez_sink.38_18_4C_E9_85_B2.a2dp_sink",
+  "name": "WH-1000XM4",
+  "maxChannels": 2,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 50,
+  "defaultHighLatencyMs": 200,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000
+   ],
+   "supportedBitDepths": [
+    16
+   ],
+   "maxChannels": 2,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 16
+  },
+  "identifiers": {
+   "serial": "38:18:4C:E9:85:B2",
+   "busPath": null,
+   "vendorId": null,
+   "productId": null,
+   "alsaLongCardName": "WH-1000XM4",
+   "bluetoothMac": "38:18:4C:E9:85:B2",
+   "bluetoothCodec": "ldac"
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": null,
+  "sampleFormat": null,
+  "cardIndex": 5,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ },
+ {
+  "index": 6,
+  "id": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+  "name": "HDA NVidia Digital Stereo (HDMI)",
+  "maxChannels": 2,
+  "defaultSampleRate": 48000,
+  "defaultLowLatencyMs": 20,
+  "defaultHighLatencyMs": 100,
+  "isDefault": false,
+  "capabilities": {
+   "supportedSampleRates": [
+    44100,
+    48000,
+    96000,
+    192000
+   ],
+   "supportedBitDepths": [
+    16,
+    24,
+    32
+   ],
+   "maxChannels": 2,
+   "preferredSampleRate": 48000,
+   "preferredBitDepth": 24
+  },
+  "identifiers": {
+   "serial": null,
+   "busPath": "/devices/pci0000:00/0000:00:01.0/0000:01:00.1/sound/card6",
+   "vendorId": "10de",
+   "productId": "0fb9",
+   "alsaLongCardName": "HDA NVidia",
+   "bluetoothMac": null,
+   "bluetoothCodec": null
+  },
+  "alias": null,
+  "hidden": false,
+  "channelMap": null,
+  "sampleFormat": null,
+  "cardIndex": 6,
+  "sinkType": null,
+  "capabilitySource": null,
+  "isOffProfile": false,
+  "cardName": null,
+  "bitDepth": null
+ }
+]

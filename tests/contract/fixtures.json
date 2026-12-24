@@ -1,0 +1,2543 @@
+[
+ {
+  "call": "GET  ",
+  "status": 200,
+  "answer": {
+   "service": "multi-room-audio",
+   "description": "Sendspin-only Multi-Room Audio Controller",
+   "version": "sha-7c9f0f3",
+   "build": "7c9f0f3339dd9ceeaf98fe43d7f02e8e9d7e94d5",
+   "endpoints": {
+    "health": "/api/health",
+    "players": "/api/players",
+    "devices": "/api/devices",
+    "providers": "/api/providers",
+    "sinks": "/api/sinks",
+    "cards": "/api/cards",
+    "logs": "/api/logs",
+    "triggers": "/api/triggers",
+    "swagger": "/docs"
+   }
+  }
+ },
+ {
+  "call": "GET /health ",
+  "status": 200,
+  "answer": {
+   "status": "healthy",
+   "timestamp": "2026-12-24T14:46:15.3473381Z",
+   "version": "sha-7c9f0f3"
+  }
+ },
+ {
+  "call": "GET /startup ",
+  "status": 200,
+  "answer": {
+   "complete": true,
+   "phases": [
+    {
+     "id": "profiles",
+     "name": "Restoring sound card profiles",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "sinks",
+     "name": "Loading custom audio sinks",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "sinkreset",
+     "name": "Resetting audio sinks",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "devices",
+     "name": "Detecting audio devices",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "players",
+     "name": "Starting audio players",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "lineins",
+     "name": "Starting line-in sources",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "triggers",
+     "name": "Initializing 12V triggers",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "hidbuttons",
+     "name": "Initializing HID buttons",
+     "status": "Completed",
+     "detail": null
+    },
+    {
+     "id": "mqtt",
+     "name": "Connecting MQTT bridge",
+     "status": "Completed",
+     "detail": null
+    }
+   ]
+  }
+ },
+ {
+  "call": "GET /onboarding/status ",
+  "status": 200,
+  "answer": {
+   "completed": false,
+   "completedAt": null,
+   "devicesConfigured": 0,
+   "playersCreated": 0,
+   "appVersion": null,
+   "shouldShow": true
+  }
+ },
+ {
+  "call": "GET /players ",
+  "status": 200,
+  "answer": {
+   "players": [],
+   "count": 0
+  }
+ },
+ {
+  "call": "GET /players/formats ",
+  "status": 200,
+  "answer": {
+   "formats": [
+    {
+     "id": "auto",
+     "label": "Auto (device native)",
+     "description": "Follow the device: FLAC 192kHz 24-bit"
+    },
+    {
+     "id": "flac-192000-24",
+     "label": "FLAC 192kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-192000-16",
+     "label": "FLAC 192kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-96000-24",
+     "label": "FLAC 96kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-96000-16",
+     "label": "FLAC 96kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-48000-24",
+     "label": "FLAC 48kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-48000-16",
+     "label": "FLAC 48kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-44100-24",
+     "label": "FLAC 44.1kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-44100-16",
+     "label": "FLAC 44.1kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "pcm-192000-32",
+     "label": "PCM 192kHz 32-bit",
+     "description": "Uncompressed (default)"
+    },
+    {
+     "id": "pcm-192000-24",
+     "label": "PCM 192kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-192000-16",
+     "label": "PCM 192kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-32",
+     "label": "PCM 96kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-24",
+     "label": "PCM 96kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-16",
+     "label": "PCM 96kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-32",
+     "label": "PCM 48kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-24",
+     "label": "PCM 48kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-16",
+     "label": "PCM 48kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-32",
+     "label": "PCM 44.1kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-24",
+     "label": "PCM 44.1kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-16",
+     "label": "PCM 44.1kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "opus-48000",
+     "label": "OPUS 48kHz",
+     "description": "Lossy compressed, 256kbps"
+    }
+   ],
+   "defaultFormatId": "pcm-192000-32"
+  }
+ },
+ {
+  "call": "GET /players/formats?device=alsa_output.pci-0000_00_1f.3.analog-stereo ",
+  "status": 200,
+  "answer": {
+   "formats": [
+    {
+     "id": "auto",
+     "label": "Auto (device native)",
+     "description": "Follow the device: FLAC 192kHz 24-bit"
+    },
+    {
+     "id": "flac-192000-24",
+     "label": "FLAC 192kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-192000-16",
+     "label": "FLAC 192kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-96000-24",
+     "label": "FLAC 96kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-96000-16",
+     "label": "FLAC 96kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-48000-24",
+     "label": "FLAC 48kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-48000-16",
+     "label": "FLAC 48kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-44100-24",
+     "label": "FLAC 44.1kHz 24-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "flac-44100-16",
+     "label": "FLAC 44.1kHz 16-bit",
+     "description": "Lossless compressed"
+    },
+    {
+     "id": "pcm-192000-32",
+     "label": "PCM 192kHz 32-bit",
+     "description": "Uncompressed (default)"
+    },
+    {
+     "id": "pcm-192000-24",
+     "label": "PCM 192kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-192000-16",
+     "label": "PCM 192kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-32",
+     "label": "PCM 96kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-24",
+     "label": "PCM 96kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-96000-16",
+     "label": "PCM 96kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-32",
+     "label": "PCM 48kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-24",
+     "label": "PCM 48kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-48000-16",
+     "label": "PCM 48kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-32",
+     "label": "PCM 44.1kHz 32-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-24",
+     "label": "PCM 44.1kHz 24-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "pcm-44100-16",
+     "label": "PCM 44.1kHz 16-bit",
+     "description": "Uncompressed"
+    },
+    {
+     "id": "opus-48000",
+     "label": "OPUS 48kHz",
+     "description": "Lossy compressed, 256kbps"
+    }
+   ],
+   "defaultFormatId": "pcm-192000-32"
+  }
+ },
+ {
+  "call": "GET /devices ",
+  "status": 200,
+  "answer": {
+   "devices": [
+    {
+     "index": 0,
+     "id": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "name": "Built-in Audio Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": true,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1f.3/sound/card0",
+      "vendorId": "8086",
+      "productId": "a170",
+      "alsaLongCardName": "Built-in Audio",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 0,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 1,
+     "id": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+     "name": "Xonar DX Analog Surround 7.1",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1c.4/0000:05:04.0/sound/card1",
+      "vendorId": "1043",
+      "productId": "8275",
+      "alsaLongCardName": "CMI8788 [Oxygen HD Audio]",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 1,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 2,
+     "id": "alsa_output.usb-Schiit_Audio_Schiit_Modi_3-00.analog-stereo",
+     "name": "Schiit Modi 3 Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "0001",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/sound/card2",
+      "vendorId": "30be",
+      "productId": "0101",
+      "alsaLongCardName": "Schiit Modi 3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 2,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 3,
+     "id": "alsa_output.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo",
+     "name": "Scarlett 2i2 USB Analog Stereo",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "Y7XXXXXX00XXXX",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/sound/card3",
+      "vendorId": "1235",
+      "productId": "8210",
+      "alsaLongCardName": "Scarlett 2i2 USB",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 3,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 4,
+     "id": "bluez_sink.00_1A_7D_DA_71_13.a2dp_sink",
+     "name": "JBL Flip 5",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "00:1A:7D:DA:71:13",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "JBL Flip 5",
+      "bluetoothMac": "00:1A:7D:DA:71:13",
+      "bluetoothCodec": "sbc"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 4,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 5,
+     "id": "bluez_sink.38_18_4C_E9_85_B2.a2dp_sink",
+     "name": "WH-1000XM4",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "38:18:4C:E9:85:B2",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "WH-1000XM4",
+      "bluetoothMac": "38:18:4C:E9:85:B2",
+      "bluetoothCodec": "ldac"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 5,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 6,
+     "id": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+     "name": "HDA NVidia Digital Stereo (HDMI)",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:01.0/0000:01:00.1/sound/card6",
+      "vendorId": "10de",
+      "productId": "0fb9",
+      "alsaLongCardName": "HDA NVidia",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 6,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    }
+   ],
+   "count": 7,
+   "defaultDevice": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "backend": "mock"
+  }
+ },
+ {
+  "call": "GET /cards ",
+  "status": 200,
+  "answer": {
+   "cards": [
+    {
+     "index": 0,
+     "name": "alsa_card.pci-0000_00_1f.3",
+     "driver": "module-alsa-card.c",
+     "description": "Built-in Audio",
+     "profiles": [
+      {
+       "name": "output:analog-stereo+input:analog-stereo",
+       "description": "Analog Stereo Duplex",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6565,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6500,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-stereo",
+       "description": "Digital Stereo (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5900,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-stereo-extra1",
+       "description": "Digital Stereo (HDMI 2)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5700,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-stereo+input:analog-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0000",
+      "busPath": "pci-mock-usb-0:0:1.0",
+      "vendorId": "mock",
+      "productId": "0000",
+      "alsaLongCardName": "Mock Card 0 at usb-mock-0",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 1,
+     "name": "alsa_card.pci-0000_05_04.0",
+     "driver": "module-alsa-card.c",
+     "description": "Xonar DX",
+     "profiles": [
+      {
+       "name": "output:analog-surround-71+input:analog-stereo",
+       "description": "Analog Surround 7.1 Output + Analog Stereo Input",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7171,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-71",
+       "description": "Analog Surround 7.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-51",
+       "description": "Analog Surround 5.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo+input:analog-stereo",
+       "description": "Analog Stereo Duplex",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6065,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6000,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo+input:analog-stereo",
+       "description": "Digital Stereo (S/PDIF) Output + Analog Stereo Input",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5565,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo",
+       "description": "Digital Stereo (S/PDIF) Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5500,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-surround-71+input:analog-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0001",
+      "busPath": "pci-mock-usb-0:1:1.0",
+      "vendorId": "mock",
+      "productId": "0001",
+      "alsaLongCardName": "Mock Card 1 at usb-mock-1",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 2,
+     "name": "alsa_card.usb-Schiit_Audio_Schiit_Modi_3-00",
+     "driver": "module-alsa-card.c",
+     "description": "Schiit Modi 3",
+     "profiles": [
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6500,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo",
+       "description": "Digital Stereo (IEC958) Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5500,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0002",
+      "busPath": "pci-mock-usb-0:2:1.0",
+      "vendorId": "mock",
+      "productId": "0002",
+      "alsaLongCardName": "Mock Card 2 at usb-mock-2",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 3,
+     "name": "alsa_card.usb-Focusrite_Scarlett_2i2_USB-00",
+     "driver": "module-alsa-card.c",
+     "description": "Scarlett 2i2 USB",
+     "profiles": [
+      {
+       "name": "output:analog-surround-71",
+       "description": "Analog Surround 7.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-51",
+       "description": "Analog Surround 5.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6000,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-surround-71",
+     "identifiers": {
+      "serial": "mock_serial_0003",
+      "busPath": "pci-mock-usb-0:3:1.0",
+      "vendorId": "mock",
+      "productId": "0003",
+      "alsaLongCardName": "Mock Card 3 at usb-mock-3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 4,
+     "name": "bluez_card.00_1A_7D_DA_71_13",
+     "driver": "module-bluez5-device.c",
+     "description": "JBL Flip 5",
+     "profiles": [
+      {
+       "name": "a2dp-sink",
+       "description": "High Fidelity Playback (A2DP Sink)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 40,
+       "isAvailable": true
+      },
+      {
+       "name": "headset-head-unit",
+       "description": "Headset Head Unit (HSP/HFP)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 30,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "a2dp-sink",
+     "identifiers": {
+      "serial": "mock_serial_0004",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 4 at usb-mock-4",
+      "bluetoothMac": "00:11:22:33:44:04",
+      "bluetoothCodec": "sbc"
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 5,
+     "name": "bluez_card.38_18_4C_E9_85_B2",
+     "driver": "module-bluez5-device.c",
+     "description": "WH-1000XM4",
+     "profiles": [
+      {
+       "name": "a2dp-sink",
+       "description": "High Fidelity Playback (A2DP Sink)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 40,
+       "isAvailable": true
+      },
+      {
+       "name": "headset-head-unit",
+       "description": "Headset Head Unit (HSP/HFP)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 30,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "a2dp-sink",
+     "identifiers": {
+      "serial": "mock_serial_0005",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 5 at usb-mock-5",
+      "bluetoothMac": "00:11:22:33:44:05",
+      "bluetoothCodec": "sbc"
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 6,
+     "name": "alsa_card.pci-0000_01_00.1",
+     "driver": "module-alsa-card.c",
+     "description": "HDA NVidia",
+     "profiles": [
+      {
+       "name": "output:hdmi-stereo",
+       "description": "Digital Stereo (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5900,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-surround",
+       "description": "Digital Surround 5.1 (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5800,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-surround71",
+       "description": "Digital Surround 7.1 (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5700,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:hdmi-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0006",
+      "busPath": "pci-mock-usb-0:6:1.0",
+      "vendorId": "mock",
+      "productId": "0006",
+      "alsaLongCardName": "Mock Card 6 at usb-mock-6",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    }
+   ],
+   "count": 7
+  }
+ },
+ {
+  "call": "GET /sinks ",
+  "status": 200,
+  "answer": {
+   "sinks": [],
+   "count": 0
+  }
+ },
+ {
+  "call": "GET /triggers ",
+  "status": 200,
+  "answer": {
+   "enabled": false,
+   "boards": [],
+   "totalChannels": 0
+  }
+ },
+ {
+  "call": "GET /line-ins ",
+  "status": 200,
+  "answer": []
+ },
+ {
+  "call": "GET /settings/buffer ",
+  "status": 200,
+  "answer": {
+   "bufferSeconds": 30,
+   "playerCount": 0,
+   "memoryEstimates": [
+    {
+     "sampleRate": 48000,
+     "label": "48 kHz",
+     "perPlayerMb": 11,
+     "totalMb": 0
+    },
+    {
+     "sampleRate": 96000,
+     "label": "96 kHz",
+     "perPlayerMb": 22,
+     "totalMb": 0
+    },
+    {
+     "sampleRate": 192000,
+     "label": "192 kHz",
+     "perPlayerMb": 43.9,
+     "totalMb": 0
+    }
+   ]
+  }
+ },
+ {
+  "call": "PUT /settings/buffer {\"bufferSeconds\": 20}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Buffer size updated. Restart players to apply the new buffer size.",
+   "bufferSeconds": 20,
+   "playerCount": 0,
+   "memoryEstimates": [
+    {
+     "sampleRate": 48000,
+     "label": "48 kHz",
+     "perPlayerMb": 7.3,
+     "totalMb": 0
+    },
+    {
+     "sampleRate": 96000,
+     "label": "96 kHz",
+     "perPlayerMb": 14.6,
+     "totalMb": 0
+    },
+    {
+     "sampleRate": 192000,
+     "label": "192 kHz",
+     "perPlayerMb": 29.3,
+     "totalMb": 0
+    }
+   ]
+  }
+ },
+ {
+  "call": "PUT /settings/buffer {\"bufferSeconds\": 7}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Buffer size must be 5, 10, 15, 20, 25, or 30 seconds."
+  }
+ },
+ {
+  "call": "POST /players {\"name\": \"Küche 1\", \"device\": \"alsa_output.pci-0000_00_1f.3.analog-stereo\", \"volume\": 40}",
+  "status": 500,
+  "answer": null
+ },
+ {
+  "call": "POST /players {\"name\": \"Küche 1\"}",
+  "status": 409,
+  "answer": {
+   "success": false,
+   "message": "Player 'Küche 1' already exists"
+  }
+ },
+ {
+  "call": "POST /players {\"name\": \"\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Player name cannot be empty or whitespace-only. (Parameter 'Name')"
+  }
+ },
+ {
+  "call": "GET /players ",
+  "status": 200,
+  "answer": {
+   "players": [
+    {
+     "name": "Küche 1",
+     "state": "Starting",
+     "device": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "clientId": "sendspin-kche-1-03e70425",
+     "serverUrl": null,
+     "serverName": null,
+     "connectedAddress": null,
+     "volume": 40,
+     "startupVolume": 40,
+     "isMuted": false,
+     "delayMs": 0,
+     "outputLatencyMs": 50,
+     "createdAt": "2026-12-24T14:46:15.69227Z",
+     "connectedAt": null,
+     "errorMessage": null,
+     "isClockSynced": false,
+     "metrics": null,
+     "deviceCapabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "isPendingReconnection": false,
+     "autoResume": false,
+     "reconnectionAttempts": null,
+     "nextReconnectionAttempt": null,
+     "advertisedFormat": null,
+     "currentTrack": null,
+     "preferredFormatLabel": "PCM 192kHz 32-bit",
+     "receivingFormatLabel": null
+    }
+   ],
+   "count": 1
+  }
+ },
+ {
+  "call": "GET /players/Küche 1 ",
+  "status": 200,
+  "answer": {
+   "name": "Küche 1",
+   "state": "Starting",
+   "device": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "clientId": "sendspin-kche-1-03e70425",
+   "serverUrl": null,
+   "serverName": null,
+   "connectedAddress": null,
+   "volume": 40,
+   "startupVolume": 40,
+   "isMuted": false,
+   "delayMs": 0,
+   "outputLatencyMs": 50,
+   "createdAt": "2026-12-24T14:46:15.69227Z",
+   "connectedAt": null,
+   "errorMessage": null,
+   "isClockSynced": false,
+   "metrics": null,
+   "deviceCapabilities": {
+    "supportedSampleRates": [
+     44100,
+     48000,
+     96000,
+     192000
+    ],
+    "supportedBitDepths": [
+     16,
+     24,
+     32
+    ],
+    "maxChannels": 2,
+    "preferredSampleRate": 48000,
+    "preferredBitDepth": 24
+   },
+   "isPendingReconnection": false,
+   "autoResume": false,
+   "reconnectionAttempts": null,
+   "nextReconnectionAttempt": null,
+   "advertisedFormat": null,
+   "currentTrack": null,
+   "preferredFormatLabel": "PCM 192kHz 32-bit",
+   "receivingFormatLabel": null
+  }
+ },
+ {
+  "call": "GET /players/Küche 1/stats ",
+  "status": 200,
+  "answer": {
+   "playerName": "Küche 1",
+   "audioFormat": {
+    "inputFormat": "--",
+    "inputSampleRate": 0,
+    "inputChannels": 0,
+    "inputBitrate": null,
+    "outputFormat": "--",
+    "outputSampleRate": 0,
+    "outputChannels": 2,
+    "outputBitDepth": 32,
+    "hardwareFormat": null,
+    "hardwareSampleRate": 48000,
+    "hardwareBitDepth": null
+   },
+   "sync": {
+    "syncErrorMs": 0,
+    "isWithinTolerance": true,
+    "isPlaybackActive": false
+   },
+   "buffer": {
+    "bufferedMs": 0,
+    "targetMs": 5000,
+    "underruns": 0,
+    "overruns": 0
+   },
+   "clockSync": {
+    "isSynchronized": false,
+    "clockOffsetMs": 0,
+    "uncertaintyMs": 1000,
+    "driftRatePpm": 0,
+    "isDriftReliable": false,
+    "measurementCount": 0,
+    "outputLatencyMs": 50,
+    "staticDelayMs": 0,
+    "timingSource": "unknown"
+   },
+   "throughput": {
+    "samplesWritten": 0,
+    "samplesRead": 0,
+    "samplesDroppedOverflow": 0
+   },
+   "correction": {
+    "mode": "None",
+    "framesDropped": 0,
+    "framesInserted": 0,
+    "thresholdMs": 15
+   },
+   "diagnostics": {
+    "state": "Empty",
+    "fillPercent": 0,
+    "hasReceivedSamples": false,
+    "elapsedSinceFirstReadMs": -1,
+    "elapsedSinceLastSuccessMs": -1,
+    "droppedOverflow": 0,
+    "pipelineState": "Idle",
+    "smoothedSyncErrorUs": 0
+   },
+   "sdkVersion": "10.1.0",
+   "serverTime": "14:46:15"
+  }
+ },
+ {
+  "call": "GET /players/none ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Player 'none' not found"
+  }
+ },
+ {
+  "call": "GET /players/none/stats ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Player 'none' not found"
+  }
+ },
+ {
+  "call": "PUT /players/Küche 1 {\"volume\": 30}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Player updated successfully.",
+   "needsRestart": false,
+   "playerName": "Küche 1"
+  }
+ },
+ {
+  "call": "PUT /players/Küche 1 {\"name\": \"Bad\", \"advertisedFormat\": \"opus-48000\"}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Configuration updated. Restart required for changes to take effect.",
+   "needsRestart": true,
+   "playerName": "Bad"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/volume {\"volume\": 35}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Volume set to 35"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/volume {\"volume\": 135}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Volume set to 135"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/startup-volume {\"volume\": 25}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Startup volume set to 25% (takes effect on next restart)"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/offset {\"delayMs\": 120}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Output delay set to 120ms"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/offset {\"delayMs\": 9000}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "DelayMs must be between 0 and 5000 milliseconds."
+  }
+ },
+ {
+  "call": "PUT /players/Bad/mute {\"muted\": true}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Muted"
+  }
+ },
+ {
+  "call": "PUT /players/Bad/auto-resume {\"enabled\": true}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Auto-resume enabled"
+  }
+ },
+ {
+  "call": "POST /players/Bad/restart ",
+  "status": 200,
+  "answer": {
+   "name": "Bad",
+   "state": "Starting",
+   "device": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "clientId": "sendspin-bad-7ff3e75c",
+   "serverUrl": null,
+   "serverName": null,
+   "connectedAddress": null,
+   "volume": 25,
+   "startupVolume": 25,
+   "isMuted": false,
+   "delayMs": 120,
+   "outputLatencyMs": 50,
+   "createdAt": "2026-12-24T14:46:16.0135522Z",
+   "connectedAt": null,
+   "errorMessage": null,
+   "isClockSynced": false,
+   "metrics": null,
+   "deviceCapabilities": {
+    "supportedSampleRates": [
+     44100,
+     48000,
+     96000,
+     192000
+    ],
+    "supportedBitDepths": [
+     16,
+     24,
+     32
+    ],
+    "maxChannels": 2,
+    "preferredSampleRate": 48000,
+    "preferredBitDepth": 24
+   },
+   "isPendingReconnection": false,
+   "autoResume": true,
+   "reconnectionAttempts": null,
+   "nextReconnectionAttempt": null,
+   "advertisedFormat": "opus-48000",
+   "currentTrack": null,
+   "preferredFormatLabel": "OPUS 48kHz",
+   "receivingFormatLabel": null
+  }
+ },
+ {
+  "call": "POST /players/Bad/stop ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Player 'Bad' stopped"
+  }
+ },
+ {
+  "call": "GET /players ",
+  "status": 200,
+  "answer": {
+   "players": [
+    {
+     "name": "Bad",
+     "state": "Stopped",
+     "device": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "clientId": "sendspin-bad-7ff3e75c",
+     "serverUrl": null,
+     "serverName": null,
+     "connectedAddress": null,
+     "volume": 25,
+     "startupVolume": 25,
+     "isMuted": false,
+     "delayMs": 120,
+     "outputLatencyMs": 50,
+     "createdAt": "2026-12-24T14:46:16.0135522Z",
+     "connectedAt": null,
+     "errorMessage": null,
+     "isClockSynced": false,
+     "metrics": null,
+     "deviceCapabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "isPendingReconnection": false,
+     "autoResume": true,
+     "reconnectionAttempts": null,
+     "nextReconnectionAttempt": null,
+     "advertisedFormat": "opus-48000",
+     "currentTrack": null,
+     "preferredFormatLabel": "OPUS 48kHz",
+     "receivingFormatLabel": null
+    }
+   ],
+   "count": 1
+  }
+ },
+ {
+  "call": "POST /players/Bad/start ",
+  "status": 200,
+  "answer": {
+   "name": "Bad",
+   "state": "Starting",
+   "device": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "clientId": "sendspin-bad-7ff3e75c",
+   "serverUrl": null,
+   "serverName": null,
+   "connectedAddress": null,
+   "volume": 25,
+   "startupVolume": 25,
+   "isMuted": false,
+   "delayMs": 120,
+   "outputLatencyMs": 50,
+   "createdAt": "2026-12-24T14:46:16.0571002Z",
+   "connectedAt": null,
+   "errorMessage": null,
+   "isClockSynced": false,
+   "metrics": null,
+   "deviceCapabilities": {
+    "supportedSampleRates": [
+     44100,
+     48000,
+     96000,
+     192000
+    ],
+    "supportedBitDepths": [
+     16,
+     24,
+     32
+    ],
+    "maxChannels": 2,
+    "preferredSampleRate": 48000,
+    "preferredBitDepth": 24
+   },
+   "isPendingReconnection": false,
+   "autoResume": true,
+   "reconnectionAttempts": null,
+   "nextReconnectionAttempt": null,
+   "advertisedFormat": "opus-48000",
+   "currentTrack": null,
+   "preferredFormatLabel": "OPUS 48kHz",
+   "receivingFormatLabel": null
+  }
+ },
+ {
+  "call": "POST /players/none/stop ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Player 'none' not found"
+  }
+ },
+ {
+  "call": "PUT /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/alias {\"alias\": \"Verstärker\"}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "deviceKey": "path__devices_pci0000_00_0000_00_1f_3_sound_card0",
+   "alias": "Verstärker",
+   "message": "Alias set to 'Verstärker'"
+  }
+ },
+ {
+  "call": "PUT /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/hidden {\"hidden\": true}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "deviceKey": "path__devices_pci0000_00_0000_00_1f_3_sound_card0",
+   "hidden": true,
+   "message": "Device hidden from player creation"
+  }
+ },
+ {
+  "call": "PUT /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/max-volume {\"maxVolume\": 80}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "deviceKey": "path__devices_pci0000_00_0000_00_1f_3_sound_card0",
+   "maxVolume": 80,
+   "message": "Max volume set to 80%"
+  }
+ },
+ {
+  "call": "PUT /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/max-volume {\"maxVolume\": 180}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "deviceKey": "path__devices_pci0000_00_0000_00_1f_3_sound_card0",
+   "maxVolume": 180,
+   "message": "Max volume set to 180%"
+  }
+ },
+ {
+  "call": "PUT /devices/none/alias {\"alias\": \"x\"}",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Device 'none' not found"
+  }
+ },
+ {
+  "call": "GET /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/hid-status ",
+  "status": 200,
+  "answer": {
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "hidButtonsAvailable": false,
+   "hidButtonsEnabled": false,
+   "inputDevicePath": null,
+   "moduleIndex": null,
+   "errorMessage": null
+  }
+ },
+ {
+  "call": "POST /devices/alsa_output.pci-0000_00_1f.3.analog-stereo/test-tone {\"durationMs\": 100}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Test tone played successfully",
+   "deviceId": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "deviceName": "Built-in Audio Analog Stereo",
+   "frequencyHz": 1000,
+   "durationMs": 100,
+   "channelName": null
+  }
+ },
+ {
+  "call": "POST /devices/refresh ",
+  "status": 200,
+  "answer": {
+   "message": "Device list refreshed",
+   "devices": [
+    {
+     "index": 0,
+     "id": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "name": "Built-in Audio Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": true,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1f.3/sound/card0",
+      "vendorId": "8086",
+      "productId": "a170",
+      "alsaLongCardName": "Built-in Audio",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": "Verstärker",
+     "hidden": true,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 0,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 1,
+     "id": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+     "name": "Xonar DX Analog Surround 7.1",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1c.4/0000:05:04.0/sound/card1",
+      "vendorId": "1043",
+      "productId": "8275",
+      "alsaLongCardName": "CMI8788 [Oxygen HD Audio]",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 1,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 2,
+     "id": "alsa_output.usb-Schiit_Audio_Schiit_Modi_3-00.analog-stereo",
+     "name": "Schiit Modi 3 Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "0001",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/sound/card2",
+      "vendorId": "30be",
+      "productId": "0101",
+      "alsaLongCardName": "Schiit Modi 3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 2,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 3,
+     "id": "alsa_output.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo",
+     "name": "Scarlett 2i2 USB Analog Stereo",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "Y7XXXXXX00XXXX",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/sound/card3",
+      "vendorId": "1235",
+      "productId": "8210",
+      "alsaLongCardName": "Scarlett 2i2 USB",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 3,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 4,
+     "id": "bluez_sink.00_1A_7D_DA_71_13.a2dp_sink",
+     "name": "JBL Flip 5",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "00:1A:7D:DA:71:13",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "JBL Flip 5",
+      "bluetoothMac": "00:1A:7D:DA:71:13",
+      "bluetoothCodec": "sbc"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 4,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 5,
+     "id": "bluez_sink.38_18_4C_E9_85_B2.a2dp_sink",
+     "name": "WH-1000XM4",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "38:18:4C:E9:85:B2",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "WH-1000XM4",
+      "bluetoothMac": "38:18:4C:E9:85:B2",
+      "bluetoothCodec": "ldac"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 5,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 6,
+     "id": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+     "name": "HDA NVidia Digital Stereo (HDMI)",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:01.0/0000:01:00.1/sound/card6",
+      "vendorId": "10de",
+      "productId": "0fb9",
+      "alsaLongCardName": "HDA NVidia",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 6,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    }
+   ],
+   "count": 7,
+   "backend": "mock"
+  }
+ },
+ {
+  "call": "GET /devices ",
+  "status": 200,
+  "answer": {
+   "devices": [
+    {
+     "index": 0,
+     "id": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "name": "Built-in Audio Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": true,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1f.3/sound/card0",
+      "vendorId": "8086",
+      "productId": "a170",
+      "alsaLongCardName": "Built-in Audio",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": "Verstärker",
+     "hidden": true,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 0,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 1,
+     "id": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+     "name": "Xonar DX Analog Surround 7.1",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1c.4/0000:05:04.0/sound/card1",
+      "vendorId": "1043",
+      "productId": "8275",
+      "alsaLongCardName": "CMI8788 [Oxygen HD Audio]",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 1,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 2,
+     "id": "alsa_output.usb-Schiit_Audio_Schiit_Modi_3-00.analog-stereo",
+     "name": "Schiit Modi 3 Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "0001",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/sound/card2",
+      "vendorId": "30be",
+      "productId": "0101",
+      "alsaLongCardName": "Schiit Modi 3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 2,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 3,
+     "id": "alsa_output.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo",
+     "name": "Scarlett 2i2 USB Analog Stereo",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "Y7XXXXXX00XXXX",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/sound/card3",
+      "vendorId": "1235",
+      "productId": "8210",
+      "alsaLongCardName": "Scarlett 2i2 USB",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 3,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 4,
+     "id": "bluez_sink.00_1A_7D_DA_71_13.a2dp_sink",
+     "name": "JBL Flip 5",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "00:1A:7D:DA:71:13",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "JBL Flip 5",
+      "bluetoothMac": "00:1A:7D:DA:71:13",
+      "bluetoothCodec": "sbc"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 4,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 5,
+     "id": "bluez_sink.38_18_4C_E9_85_B2.a2dp_sink",
+     "name": "WH-1000XM4",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "38:18:4C:E9:85:B2",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "WH-1000XM4",
+      "bluetoothMac": "38:18:4C:E9:85:B2",
+      "bluetoothCodec": "ldac"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 5,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 6,
+     "id": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+     "name": "HDA NVidia Digital Stereo (HDMI)",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:01.0/0000:01:00.1/sound/card6",
+      "vendorId": "10de",
+      "productId": "0fb9",
+      "alsaLongCardName": "HDA NVidia",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 6,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    }
+   ],
+   "count": 7,
+   "defaultDevice": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "backend": "mock"
+  }
+ },
+ {
+  "call": "GET /logs?skip=0&take=5&newestFirst=true ",
+  "status": 200,
+  "answer": {
+   "entries": [
+    {
+     "timestamp": "2026-12-24T14:46:16.3237786Z",
+     "level": "Information",
+     "category": "API",
+     "message": "Audio device enumeration found 7 output devices",
+     "exception": null
+    },
+    {
+     "timestamp": "2026-12-24T14:46:16.3236729Z",
+     "level": "Warning",
+     "category": "System",
+     "message": "pactl list cards returned empty output",
+     "exception": null
+    },
+    {
+     "timestamp": "2026-12-24T14:46:16.3160735Z",
+     "level": "Information",
+     "category": "API",
+     "message": "Audio device refresh complete. Found 7 devices",
+     "exception": null
+    },
+    {
+     "timestamp": "2026-12-24T14:46:16.3158766Z",
+     "level": "Warning",
+     "category": "System",
+     "message": "pactl list cards returned empty output",
+     "exception": null
+    },
+    {
+     "timestamp": "2026-12-24T14:46:16.3126850Z",
+     "level": "Information",
+     "category": "API",
+     "message": "Refreshing audio device list via mock backend...",
+     "exception": null
+    }
+   ],
+   "totalCount": 175,
+   "skip": 0,
+   "take": 5
+  }
+ },
+ {
+  "call": "GET /logs?level=warning&category=Player&search=x&skip=0&take=5&newestFirst=false ",
+  "status": 200,
+  "answer": {
+   "entries": [
+    {
+     "timestamp": "2026-12-24T14:46:15.7594403Z",
+     "level": "Error",
+     "category": "Player",
+     "message": "Failed to create player 'Küche 1'",
+     "exception": "MultiRoomAudio.Exceptions.EntityAlreadyExistsException: Player 'Küche 1' already exists\n   at MultiRoomAudio.Services.PlayerManagerService.CreatePlayerAsync(PlayerCreateRequest request, CancellationToken ct) in /src/MultiRoomAudio/Services/PlayerManagerService.cs:line 912"
+    }
+   ],
+   "totalCount": 1,
+   "skip": 0,
+   "take": 5
+  }
+ },
+ {
+  "call": "DELETE /logs ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Logs cleared"
+  }
+ },
+ {
+  "call": "POST /onboarding/create-players {\"players\": [{\"name\": \"Zwei\", \"device\": \"alsa_output.pci-0000_00_1f.3.analog-stereo\"}, {\"name\": \"Bad\"}]}",
+  "status": 200,
+  "answer": {
+   "success": false,
+   "message": "Created 1 of 2 players, started 1",
+   "created": [
+    "Zwei"
+   ],
+   "started": [
+    "Zwei"
+   ],
+   "failed": [
+    {
+     "name": "Bad",
+     "error": "Player already exists"
+    }
+   ],
+   "createdCount": 1,
+   "startedCount": 1,
+   "failedCount": 1
+  }
+ },
+ {
+  "call": "POST /onboarding/create-players {\"players\": []}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "No players specified"
+  }
+ },
+ {
+  "call": "POST /onboarding/complete {\"devicesConfigured\": 1, \"playersCreated\": 1}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Onboarding completed",
+   "status": {
+    "completed": true,
+    "completedAt": "2026-12-24T14:46:16.4266658Z",
+    "devicesConfigured": 1,
+    "playersCreated": 1,
+    "appVersion": "1.0.0.0",
+    "shouldShow": false
+   }
+  }
+ },
+ {
+  "call": "POST /onboarding/skip ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Onboarding skipped",
+   "status": {
+    "completed": true,
+    "completedAt": "2026-12-24T14:46:16.4569316Z",
+    "devicesConfigured": 0,
+    "playersCreated": 0,
+    "appVersion": "1.0.0.0",
+    "shouldShow": false
+   }
+  }
+ },
+ {
+  "call": "POST /onboarding/reset ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Onboarding reset. Wizard will show on next page load.",
+   "status": {
+    "completed": false,
+    "completedAt": null,
+    "devicesConfigured": 0,
+    "playersCreated": 0,
+    "appVersion": null,
+    "shouldShow": false
+   }
+  }
+ },
+ {
+  "call": "DELETE /players/Zwei ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Player 'Zwei' deleted"
+  }
+ },
+ {
+  "call": "DELETE /players/Bad ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Player 'Bad' deleted"
+  }
+ },
+ {
+  "call": "DELETE /players/Bad ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Player 'Bad' not found"
+  }
+ }
+]

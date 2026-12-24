@@ -93,11 +93,11 @@ Ordner kopieren. Ein laufender Multi-Room-Container muss gestoppt sein, weil nur
 öffnen kann.
 
 ```
-bash dac-test.sh                          # zeigt die Ausgänge, „usage“ am Ende ist normal
-bash dac-test.sh IP_VON_MA SINK1 SINK2    # spielt mit 20 % Lautstärke bis Strg+C
+bash dac-test.sh
 ```
 
-Das Protokoll steht in `dac.log`. `VOLUME=30` vor dem Befehl ändert die Startlautstärke.
+Dann `http://HOST:8096` öffnen und zwei Player anlegen. Das Protokoll steht in `dac.log`, die Einstellungen in
+`mss-config/`, Strg+C beendet den Test. (Der Hörtest in Phase 0 lief noch mit einem Programm ohne Web-UI.)
 In Music Assistant die beiden neuen Player gruppieren und Musik mit klaren Anschlägen abspielen.
 
 Darauf achten:

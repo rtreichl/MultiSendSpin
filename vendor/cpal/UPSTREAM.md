@@ -10,8 +10,9 @@ Local changes in `src/host/pulseaudio/`, each marked "Local change":
   its own disappears, and the wrong room plays.
 - The minimum request is a quarter of the buffer instead of half. With half, PulseAudio sets
   the sink latency to zero and used 36 to 49 % CPU for four players instead of about 4 %.
-
 - The first callback reports the requested buffer as latency instead of zero. With zero, the
   first 3.8 s of every stream played 150 ms off and then jumped.
+- Dropping a playback stream whose sink is gone no longer waits forever. PulseAudio answers
+  the delete with an error, and the driver thread never learned that it is over.
 
-Drop this copy when cpal covers all three.
+Drop this copy when cpal covers all four.

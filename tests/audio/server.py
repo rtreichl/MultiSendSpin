@@ -68,5 +68,6 @@ async def main(players: int, out: Path) -> None:
     await play(group, pcm, out)
 
 
-logging.basicConfig(level=logging.INFO)
-asyncio.run(main(int(sys.argv[1]), Path(sys.argv[2])))
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main(int(sys.argv[1]), Path(sys.argv[2])))

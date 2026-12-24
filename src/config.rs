@@ -1,0 +1,316 @@
+//! The YAML files in the config folder. Names and keys match the C# version.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use parking_lot::Mutex;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_yaml_ng::Value;
+
+use crate::error::{Error, Result};
+
+/// One YAML file, kept in memory and written back on every change.
+pub struct YamlFile<T> {
+    path: PathBuf,
+    data: Mutex<T>,
+    /// Why the file could not be read. It is then never overwritten.
+    broken: Option<String>,
+}
+
+impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
+    pub fn load(dir: &Path, name: &str) -> Self {
+        let path = dir.join(name);
+        let (data, broken) = match std::fs::read_to_string(&path) {
+            Ok(text) if text.trim().is_empty() => (T::default(), None),
+            Ok(text) => match serde_yaml_ng::from_str(&text) {
+                Ok(data) => (data, None),
+                Err(error) => (T::default(), Some(error.to_string())),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (T::default(), None),
+            Err(error) => (T::default(), Some(error.to_string())),
+        };
+        if let Some(error) = &broken {
+            tracing::error!(
+                "{} is not readable, changes will not be saved: {error}",
+                path.display()
+            );
+        }
+        Self {
+            path,
+            data: Mutex::new(data),
+            broken,
+        }
+    }
+
+    pub fn read<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        read(&self.data.lock())
+    }
+
+    /// Changes the data and saves it. Nothing changes when saving fails.
+    pub fn update<R>(&self, change: impl FnOnce(&mut T) -> R) -> Result<R> {
+        if let Some(error) = &self.broken {
+            return Err(Error::internal(format!(
+                "{} is not readable, repair or remove it and restart: {error}",
+                self.path.display()
+            )));
+        }
+        let mut data = self.data.lock();
+        let mut next = data.clone();
+        let result = change(&mut next);
+        self.write(&next).map_err(|error| {
+            Error::internal(format!("saving {} failed: {error}", self.path.display()))
+        })?;
+        *data = next;
+        Ok(result)
+    }
+
+    fn write(&self, data: &T) -> std::io::Result<()> {
+        let text = serde_yaml_ng::to_string(data).map_err(std::io::Error::other)?;
+        let staged = self.path.with_extension("yaml.tmp");
+        let mut file = std::fs::File::create(&staged)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(staged, &self.path)
+    }
+}
+
+pub type Players = BTreeMap<String, PlayerConfig>;
+pub type Devices = BTreeMap<String, DeviceConfig>;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayerConfig {
+    /// Names the folder with the key that identifies the player to the server.
+    pub identity_id: String,
+    pub name: String,
+    pub device: String,
+    pub provider: String,
+    pub autostart: bool,
+    pub auto_resume: bool,
+    /// Written by old versions with the opposite sign, see `normalize`.
+    pub delay_ms: i32,
+    pub output_delay_ms: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    pub volume: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advertised_format: Option<String>,
+    pub buffer_size_ms: i32,
+    // Only kept so that the C# version can still read its own settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port_audio_device_index: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Value>,
+}
+
+impl Default for PlayerConfig {
+    fn default() -> Self {
+        Self {
+            identity_id: String::new(),
+            name: String::new(),
+            device: String::new(),
+            provider: "sendspin".into(),
+            autostart: true,
+            auto_resume: false,
+            delay_ms: 0,
+            output_delay_ms: None,
+            server: None,
+            volume: Some(75),
+            advertised_format: None,
+            buffer_size_ms: 100,
+            port_audio_device_index: None,
+            extra: None,
+        }
+    }
+}
+
+impl PlayerConfig {
+    pub fn delay(&self) -> u16 {
+        self.output_delay_ms
+            .unwrap_or(-self.delay_ms)
+            .clamp(0, 5000) as u16
+    }
+
+    pub fn volume(&self) -> u8 {
+        self.volume.unwrap_or(75).clamp(0, 100) as u8
+    }
+}
+
+/// Fills in what older files lack. Returns whether anything changed.
+pub fn normalize(players: &mut Players) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut changed = false;
+    for (name, player) in players {
+        if player.name != *name {
+            player.name.clone_from(name);
+            changed = true;
+        }
+        if player.output_delay_ms.is_none() {
+            player.output_delay_ms = Some(player.delay().into());
+            player.delay_ms = 0;
+            changed = true;
+        }
+        // The id becomes a folder name, so nothing but a real id may pass.
+        let id = &player.identity_id;
+        let valid = id.len() == 36
+            && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+            && id.chars().any(|c| c != '0' && c != '-');
+        if !valid || !seen.insert(id.clone()) {
+            player.identity_id = new_id();
+            seen.insert(player.identity_id.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
+pub fn new_id() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/uuid")
+        .expect("Linux provides random ids")
+        .trim()
+        .into()
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeviceConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    pub last_known_sink_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identifiers: Option<IdentifiersConfig>,
+    pub first_seen: Option<String>,
+    pub last_seen: Option<String>,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_volume: Option<i32>,
+    // Volume buttons are not supported, but the setting survives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hid_buttons: Option<Value>,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdentifiersConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bus_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vendor_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alsa_long_card_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bluetooth_mac: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bluetooth_codec: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub buffer_seconds: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let from_env = std::env::var("BUFFER_SECONDS").ok();
+        Self {
+            buffer_seconds: from_env
+                .and_then(|value| value.parse().ok())
+                .map_or(30, |seconds: u32| seconds.clamp(5, 30)),
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Onboarding {
+    pub completed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<String>,
+    pub devices_configured: u32,
+    pub players_created: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Written by the C# version, with numbers that are really text.
+    const DEVICES: &str = "
+path_card3:
+  alias: Büro
+  last_known_sink_name: alsa_output.usb-Focusrite
+  identifiers:
+    serial: 0001
+    vendor_id: 1235
+    product_id: 0101
+  first_seen: 2026-12-24T14:42:04.2609230Z
+  hidden: false
+  max_volume: 80
+  hid_buttons:
+    enabled: true
+";
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mss-{name}-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn device_ids_keep_leading_zeros() {
+        let dir = scratch("devices");
+        std::fs::write(dir.join("devices.yaml"), DEVICES).unwrap();
+        YamlFile::<Devices>::load(&dir, "devices.yaml")
+            .update(|_| ())
+            .unwrap();
+        YamlFile::<Devices>::load(&dir, "devices.yaml").read(|devices| {
+            let device = &devices["path_card3"];
+            let ids = device.identifiers.as_ref().unwrap();
+            assert_eq!(ids.serial.as_deref(), Some("0001"));
+            assert_eq!(ids.vendor_id.as_deref(), Some("1235"));
+            assert_eq!(ids.product_id.as_deref(), Some("0101"));
+            assert_eq!(device.alias.as_deref(), Some("Büro"));
+            assert!(device.hid_buttons.is_some());
+        });
+    }
+
+    #[test]
+    fn unreadable_file_is_not_overwritten() {
+        let dir = scratch("broken");
+        std::fs::write(dir.join("players.yaml"), "Bad: [").unwrap();
+        let file = YamlFile::<Players>::load(&dir, "players.yaml");
+        assert!(file.update(|players| players.clear()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("players.yaml")).unwrap(),
+            "Bad: ["
+        );
+    }
+
+    #[test]
+    fn old_players_are_migrated() {
+        let mut players: Players = serde_yaml_ng::from_str(
+            "Early: {name: Early, device: a, delay_ms: -120}
+Late: {name: Late, device: b, delay_ms: 40, identity_id: ../../etc}
+New: {name: New, device: c, delay_ms: -9, output_delay_ms: 20, identity_id: 3dc8a05f-407d-41e7-a5a9-ebe495beffbb}
+Copy: {name: Copy, device: d, output_delay_ms: 0, identity_id: 3dc8a05f-407d-41e7-a5a9-ebe495beffbb}",
+        )
+        .unwrap();
+        assert!(normalize(&mut players));
+        assert_eq!(players["Early"].delay(), 120);
+        assert_eq!(players["Late"].delay(), 0);
+        assert_eq!(players["New"].delay(), 20);
+        let ids: std::collections::HashSet<_> = players.values().map(|p| &p.identity_id).collect();
+        assert_eq!(ids.len(), 4);
+        assert!(ids.iter().all(|id| id.len() == 36 && !id.contains('.')));
+        assert!(!normalize(&mut players));
+    }
+}

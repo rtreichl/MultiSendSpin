@@ -28,19 +28,15 @@ if [ -n "${WARM:-}" ]; then
 fi
 
 until (: </dev/tcp/127.0.0.1/8927) 2>/dev/null; do sleep 0.2; done
-if [ "$impl" = rust ]; then
-    VOLUME=100 multisendspin ws://127.0.0.1:8927/sendspin "$codec" "$bits" /tmp/data "${sinks[@]}" >$out/app.log 2>&1 &
-    app=$!
-else
-    (cd /app && exec ./MultiRoomAudio) >$out/app.log 2>&1 &
-    app=$!
-    until curl -fs localhost:8096/api/health >/dev/null; do sleep 0.3; done
-    for sink in "${sinks[@]}"; do
-        curl -fsS -X POST localhost:8096/api/players -H 'Content-Type: application/json' -d "{
-            \"name\":\"$sink\",\"device\":\"$sink\",\"serverUrl\":\"ws://127.0.0.1:8927/sendspin\",
-            \"volume\":100,\"advertisedFormat\":\"$codec-48000-$bits\"}" >>$out/api.log
-    done
-fi
+[ "$impl" = rust ] && program=multisendspin || program=./MultiRoomAudio
+(cd /app && exec $program) >$out/app.log 2>&1 &
+app=$!
+until curl -fs localhost:8096/api/startup | grep -q '"complete":true'; do sleep 0.3; done
+for sink in "${sinks[@]}"; do
+    curl -fsS -X POST localhost:8096/api/players -H 'Content-Type: application/json' -d "{
+        \"name\":\"$sink\",\"device\":\"$sink\",\"serverUrl\":\"ws://127.0.0.1:8927/sendspin\",
+        \"volume\":100,\"advertisedFormat\":\"$codec-48000-$bits\"}" >>$out/api.log
+done
 fail() { echo "$1" >&2; tail -n 30 $out/*.log >&2; exit 1; }
 for _ in $(seq 300); do [ -s $out/play_start_us ] && break; sleep 0.1; done
 [ -s $out/play_start_us ] || fail "stream did not start"

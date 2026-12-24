@@ -1,0 +1,561 @@
+//! The audio outputs: who they are, what they can do and what the user set for them.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{watch, Notify};
+
+use crate::app::App;
+use crate::audio::formats::Capabilities;
+use crate::audio::pactl;
+use crate::config::{DeviceConfig, Devices as Saved, IdentifiersConfig};
+use crate::error::{Error, Result};
+
+/// Leaves headroom on sound cards that clip at full volume.
+const DEFAULT_HARDWARE_VOLUME: i32 = 80;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Identifiers {
+    pub serial: Option<String>,
+    pub bus_path: Option<String>,
+    pub vendor_id: Option<String>,
+    pub product_id: Option<String>,
+    pub alsa_long_card_name: Option<String>,
+    pub bluetooth_mac: Option<String>,
+    pub bluetooth_codec: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Device {
+    pub index: u32,
+    /// The PulseAudio sink name.
+    pub id: String,
+    pub name: String,
+    pub max_channels: u8,
+    pub default_sample_rate: u32,
+    pub default_low_latency_ms: u32,
+    pub default_high_latency_ms: u32,
+    pub is_default: bool,
+    pub capabilities: Option<Capabilities>,
+    pub identifiers: Option<Identifiers>,
+    pub alias: Option<String>,
+    pub hidden: bool,
+    pub channel_map: Option<Vec<String>>,
+    pub sample_format: Option<String>,
+    pub card_index: Option<u32>,
+    pub sink_type: Option<String>,
+    pub capability_source: Option<String>,
+    pub is_off_profile: bool,
+    pub card_name: Option<String>,
+    pub bit_depth: Option<u8>,
+}
+
+impl Default for Device {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            id: String::new(),
+            name: String::new(),
+            max_channels: 2,
+            default_sample_rate: 48_000,
+            default_low_latency_ms: 50,
+            default_high_latency_ms: 200,
+            is_default: false,
+            capabilities: None,
+            identifiers: None,
+            alias: None,
+            hidden: false,
+            channel_map: None,
+            sample_format: None,
+            card_index: None,
+            sink_type: None,
+            capability_source: None,
+            is_off_profile: false,
+            card_name: None,
+            bit_depth: None,
+        }
+    }
+}
+
+impl Device {
+    /// The key in devices.yaml. It stays the same when the sink gets a new name.
+    pub fn key(&self) -> String {
+        let ids = self.identifiers.clone().unwrap_or_default();
+        match (ids.bus_path, ids.serial, ids.vendor_id, ids.product_id) {
+            (Some(path), ..) => format!("path_{}", sanitize(&path)),
+            (_, Some(serial), ..) => format!("serial_{}", sanitize(&serial)),
+            (.., Some(vendor), Some(product)) => format!("usb_{vendor}_{product}"),
+            _ => format!("sink_{}", sanitize(&self.id)),
+        }
+    }
+}
+
+fn sanitize(text: &str) -> String {
+    text.to_lowercase().replace(['/', ':', '.', '-'], "_")
+}
+
+pub struct Devices {
+    list: watch::Sender<Vec<Device>>,
+    /// One refresh at a time, they change saved files.
+    refreshing: tokio::sync::Mutex<()>,
+}
+
+impl Default for Devices {
+    fn default() -> Self {
+        Self {
+            list: watch::channel(Vec::new()).0,
+            refreshing: Default::default(),
+        }
+    }
+}
+
+impl Devices {
+    pub fn subscribe(&self) -> watch::Receiver<Vec<Device>> {
+        self.list.subscribe()
+    }
+
+    pub fn list(&self) -> Vec<Device> {
+        self.list.borrow().clone()
+    }
+
+    /// Only the exact name counts, a similar one could be another room.
+    pub fn get(&self, id: &str) -> Result<Device> {
+        self.find(id)
+            .ok_or_else(|| Error::not_found(format!("Device '{id}' not found")))
+    }
+
+    pub fn find(&self, id: &str) -> Option<Device> {
+        self.list
+            .borrow()
+            .iter()
+            .find(|device| device.id == id)
+            .cloned()
+    }
+
+    /// What a player with this setting would use; an empty setting means the default sink.
+    pub fn for_player(&self, setting: &str) -> Option<Device> {
+        if setting.is_empty() {
+            self.list
+                .borrow()
+                .iter()
+                .find(|device| device.is_default)
+                .cloned()
+        } else {
+            self.find(setting)
+        }
+    }
+}
+
+/// Reads the sinks again and carries settings over to sinks that got a new name.
+pub async fn refresh(app: &App) -> Result<Vec<Device>> {
+    let _one_at_a_time = app.devices.refreshing.lock().await;
+    let mut found = if app.env.mock {
+        serde_json::from_str(include_str!("mock_devices.json")).expect("valid mock devices")
+    } else {
+        pactl::sinks().await.map_err(Error::internal)?
+    };
+    make_keys_unique(&mut found);
+    let before = app.devices.list();
+    let changed = before.len() != found.len()
+        || found
+            .iter()
+            .any(|new| !before.iter().any(|old| old.id == new.id));
+    if changed {
+        remember(app, &found);
+    }
+    app.saved_devices.read(|saved| {
+        for device in &mut found {
+            if let Some(settings) = saved.get(&device.key()) {
+                device.alias.clone_from(&settings.alias);
+                device.hidden = settings.hidden;
+            }
+            if device.capabilities.is_none() {
+                let (capabilities, source) = capabilities(device);
+                device.capabilities = Some(capabilities);
+                device.capability_source = Some(source.into());
+            }
+        }
+    });
+    if changed {
+        for device in &found {
+            if !before.iter().any(|old| old.id == device.id) {
+                set_start_volume(app, device).await;
+            }
+        }
+        let names: Vec<_> = found.iter().map(|device| device.id.as_str()).collect();
+        tracing::info!(
+            "Audio outputs: {}",
+            if names.is_empty() {
+                "none".into()
+            } else {
+                names.join(", ")
+            }
+        );
+    }
+    app.devices.list.send_if_modified(|list| {
+        let modified = *list != found;
+        list.clone_from(&found);
+        modified
+    });
+    if changed {
+        app.status.send("DeviceListChanged", &[]);
+        app.players.changed();
+    }
+    Ok(found)
+}
+
+/// Sinks of one card share the bus path. All but the first get a key of their own.
+fn make_keys_unique(devices: &mut [Device]) {
+    let mut seen = std::collections::HashSet::new();
+    for device in devices {
+        if !seen.insert(device.key()) {
+            let path = format!("sink:{}", device.id);
+            device.identifiers.get_or_insert_default().bus_path = Some(path);
+            seen.insert(device.key());
+        }
+    }
+}
+
+/// Updates devices.yaml and lets players follow their sound card.
+fn remember(app: &App, found: &[Device]) {
+    let now = jiff::Timestamp::now().to_string();
+    let renamed = match app
+        .saved_devices
+        .update(|saved| rematch(saved, found, &now))
+    {
+        Ok(renamed) => renamed,
+        Err(error) => return tracing::error!("{error}"),
+    };
+    if renamed.is_empty() {
+        return;
+    }
+    let result = app.saved_players.update(|players| {
+        for player in players.values_mut() {
+            if let Some((old, new)) = renamed.iter().find(|(old, _)| *old == player.device) {
+                tracing::info!(
+                    "Player '{}' follows its device from {old} to {new}",
+                    player.name
+                );
+                player.device.clone_from(new);
+            }
+        }
+    });
+    if let Err(error) = result {
+        tracing::error!("{error}");
+    }
+}
+
+/// Matches saved devices with the present sinks. Returns sinks that changed their name.
+fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, String)> {
+    let mut renamed = Vec::new();
+    for device in found.iter().filter(|device| device.identifiers.is_some()) {
+        let key = device.key();
+        let serial = device
+            .identifiers
+            .as_ref()
+            .and_then(|ids| ids.serial.clone());
+        if !saved.contains_key(&key) {
+            // The same device on another USB port. Cheap devices share serial numbers,
+            // so the number must be unique on both sides.
+            let same = |ids: Option<&String>| serial.is_some() && ids == serial.as_ref();
+            let old: Vec<String> = saved
+                .iter()
+                .filter(|(_, entry)| {
+                    same(
+                        entry
+                            .identifiers
+                            .as_ref()
+                            .and_then(|ids| ids.serial.as_ref()),
+                    )
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            let present = found
+                .iter()
+                .filter(|other| {
+                    same(
+                        other
+                            .identifiers
+                            .as_ref()
+                            .and_then(|ids| ids.serial.as_ref()),
+                    )
+                })
+                .count();
+            if let ([old], 1) = (old.as_slice(), present) {
+                let entry = saved.remove(old).expect("key was just listed");
+                saved.insert(key.clone(), entry);
+            }
+        }
+        let entry = saved.entry(key).or_insert_with(|| DeviceConfig {
+            first_seen: Some(now.into()),
+            ..DeviceConfig::default()
+        });
+        if let Some(old) = entry.last_known_sink_name.replace(device.id.clone()) {
+            if old != device.id && !found.iter().any(|other| other.id == old) {
+                renamed.push((old, device.id.clone()));
+            }
+        }
+        entry.last_seen = Some(now.into());
+        entry.identifiers = device.identifiers.clone().map(|ids| IdentifiersConfig {
+            serial: ids.serial,
+            bus_path: ids.bus_path,
+            vendor_id: ids.vendor_id,
+            product_id: ids.product_id,
+            alsa_long_card_name: ids.alsa_long_card_name,
+            bluetooth_mac: ids.bluetooth_mac,
+            bluetooth_codec: ids.bluetooth_codec,
+        });
+    }
+    renamed
+}
+
+/// Applies the saved limit, or the default to sinks that a player uses.
+async fn set_start_volume(app: &App, device: &Device) {
+    let limit = app.saved_devices.read(|saved| {
+        saved
+            .get(&device.key())
+            .and_then(|settings| settings.max_volume)
+    });
+    let used = app
+        .saved_players
+        .read(|players| players.values().any(|player| player.device == device.id));
+    if let Some(percent) = limit.or(used.then_some(DEFAULT_HARDWARE_VOLUME)) {
+        if let Err(error) = set_volume(app, &device.id, percent).await {
+            tracing::warn!("{error}");
+        }
+    }
+}
+
+pub async fn set_volume(app: &App, sink: &str, percent: i32) -> Result<()> {
+    let percent = percent.clamp(0, 100);
+    if !app.env.mock {
+        pactl::run(&["set-sink-volume", sink, &format!("{percent}%")])
+            .await
+            .map_err(Error::internal)?;
+    }
+    tracing::info!("Hardware volume of {sink} set to {percent}%");
+    Ok(())
+}
+
+/// Changes the saved settings of a device and shows them in the list.
+pub fn change_settings(
+    app: &App,
+    id: &str,
+    change: impl FnOnce(&mut DeviceConfig),
+) -> Result<Device> {
+    let device = app.devices.get(id)?;
+    let settings = app.saved_devices.update(|saved| {
+        let entry = saved.entry(device.key()).or_default();
+        entry.last_known_sink_name = Some(id.into());
+        change(entry);
+        entry.clone()
+    })?;
+    app.devices.list.send_modify(|list| {
+        if let Some(device) = list.iter_mut().find(|device| device.id == id) {
+            device.alias = settings.alias;
+            device.hidden = settings.hidden;
+        }
+    });
+    Ok(device)
+}
+
+/// Follows PulseAudio for as long as the program runs.
+pub async fn watch(app: Arc<App>) {
+    if app.env.mock {
+        return;
+    }
+    let changed = Notify::new();
+    loop {
+        let refreshing = async {
+            loop {
+                changed.notified().await;
+                // One card brings several events.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                if let Err(error) = refresh(&app).await {
+                    tracing::warn!("{error}");
+                }
+            }
+        };
+        let reason = tokio::select! {
+            ended = pactl::watch_sinks(&changed) => ended.unwrap_err(),
+            () = refreshing => unreachable!("the loop above never ends"),
+        };
+        // Without PulseAudio there are no outputs. Players wait until it is back.
+        if !app.devices.list.send_replace(Vec::new()).is_empty() {
+            tracing::warn!("{reason}");
+            app.status.send("DeviceListChanged", &[]);
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+/// Asks ALSA what the card can do. PulseAudio only knows the current format.
+fn capabilities(device: &Device) -> (Capabilities, &'static str) {
+    let from_alsa = device.card_index.and_then(|card| {
+        ["/host/asound", "/proc/asound"].iter().find_map(|root| {
+            let read = |file| std::fs::read_to_string(format!("{root}/card{card}/{file}")).ok();
+            read("codec#0")
+                .and_then(|text| parse_hda(&text))
+                .or_else(|| read("stream0").and_then(|text| parse_usb(&text)))
+        })
+    });
+    let (source, (rates, depths)) = match from_alsa {
+        Some(found) => ("Alsa", found),
+        None => (
+            "PulseAudioMax",
+            (
+                vec![device.default_sample_rate],
+                vec![device.bit_depth.unwrap_or(32)],
+            ),
+        ),
+    };
+    let capabilities = Capabilities {
+        max_channels: device.max_channels,
+        preferred_sample_rate: rates.last().copied().unwrap_or(48_000),
+        preferred_bit_depth: depths.last().copied().unwrap_or(16),
+        supported_sample_rates: rates,
+        supported_bit_depths: depths,
+    };
+    (capabilities, source)
+}
+
+type RatesAndDepths = (Vec<u32>, Vec<u8>);
+
+fn parse_hda(text: &str) -> Option<RatesAndDepths> {
+    let numbers = |name| numbers(text, &format!(r"{name}\s+\[0x[0-9a-fA-F]+\]:([ \d]+)"));
+    known(
+        numbers("rates"),
+        numbers("bits").into_iter().map(|bits| bits as u8).collect(),
+    )
+}
+
+fn parse_usb(text: &str) -> Option<RatesAndDepths> {
+    let depths = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Format: "))
+        .filter_map(|format| match format {
+            f if f.contains("16") => Some(16),
+            f if f.contains("24") => Some(24),
+            f if f.contains("32") || f.starts_with("FLOAT") => Some(32),
+            _ => None,
+        })
+        .collect();
+    known(numbers(text, r"Rates:([ ,\d]+)"), depths)
+}
+
+fn numbers(text: &str, pattern: &str) -> Vec<u32> {
+    Regex::new(pattern)
+        .expect("valid pattern")
+        .captures_iter(text)
+        .flat_map(|found| {
+            let list = found[1].to_string();
+            list.split([' ', ','])
+                .filter_map(|n| n.parse().ok())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn known(mut rates: Vec<u32>, mut depths: Vec<u8>) -> Option<RatesAndDepths> {
+    if rates.is_empty() || depths.is_empty() {
+        return None;
+    }
+    rates.sort_unstable();
+    rates.dedup();
+    depths.sort_unstable();
+    depths.dedup();
+    Some((rates, depths))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(id: &str, path: &str, serial: &str) -> Device {
+        Device {
+            id: id.into(),
+            identifiers: Some(Identifiers {
+                bus_path: Some(path.into()),
+                serial: Some(serial.into()).filter(|serial: &String| !serial.is_empty()),
+                ..Identifiers::default()
+            }),
+            ..Device::default()
+        }
+    }
+
+    #[test]
+    fn keys_match_the_csharp_version() {
+        let mut card = device("a", "/devices/pci0000:00/0000:00:1f.3/sound/card0", "");
+        assert_eq!(
+            card.key(),
+            "path__devices_pci0000_00_0000_00_1f_3_sound_card0"
+        );
+        card.identifiers = Some(Identifiers {
+            serial: Some("00:1A:7D".into()),
+            ..Identifiers::default()
+        });
+        assert_eq!(card.key(), "serial_00_1a_7d");
+        card.identifiers = None;
+        assert_eq!(card.key(), "sink_a");
+    }
+
+    #[test]
+    fn settings_follow_the_device() {
+        let mut saved = Saved::new();
+        assert!(rematch(&mut saved, &[device("dac.analog", "usb1", "S1")], "1").is_empty());
+        saved.get_mut("path_usb1").unwrap().alias = Some("Küche".into());
+
+        // Another profile on the same port.
+        let renamed = rematch(&mut saved, &[device("dac.surround", "usb1", "S1")], "2");
+        assert_eq!(renamed, [("dac.analog".into(), "dac.surround".into())]);
+
+        // Plugged into another port.
+        let renamed = rematch(&mut saved, &[device("dac.2", "usb2", "S1")], "3");
+        assert_eq!(renamed, [("dac.surround".into(), "dac.2".into())]);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved["path_usb2"].alias.as_deref(), Some("Küche"));
+        assert_eq!(saved["path_usb2"].first_seen.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn twins_with_one_serial_are_never_confused() {
+        let mut saved = Saved::new();
+        rematch(
+            &mut saved,
+            &[device("a", "usb1", "0001"), device("b", "usb2", "0001")],
+            "1",
+        );
+        assert!(rematch(&mut saved, &[device("c", "usb3", "0001")], "2").is_empty());
+        assert_eq!(
+            saved["path_usb1"].last_known_sink_name.as_deref(),
+            Some("a")
+        );
+    }
+
+    #[test]
+    fn sinks_of_one_card_get_their_own_keys() {
+        let mut found = [device("hdmi0", "pci1", ""), device("hdmi1", "pci1", "")];
+        make_keys_unique(&mut found);
+        assert_eq!(found[0].key(), "path_pci1");
+        assert_eq!(found[1].key(), "path_sink_hdmi1");
+    }
+
+    #[test]
+    fn reads_what_cards_can_do() {
+        let hda = "    rates [0x5e0]: 44100 48000 96000\n    bits [0xe]: 16 20 24\n    formats [0x1]: PCM\n";
+        assert_eq!(
+            parse_hda(hda),
+            Some((vec![44_100, 48_000, 96_000], vec![16, 20, 24]))
+        );
+        let usb = "Playback:\n  Interface 1\n    Format: S32_LE\n    Rates: 44100, 48000, 384000\n    Bits: 24\n    Format: S16_LE\n    Rates: 44100\n";
+        assert_eq!(
+            parse_usb(usb),
+            Some((vec![44_100, 48_000, 384_000], vec![16, 32]))
+        );
+        assert_eq!(parse_usb("Rates: 5000 - 48000 (continuous)"), None);
+    }
+}
