@@ -8,6 +8,8 @@ pub struct Env {
     pub haos: bool,
     /// Simulated devices instead of PulseAudio, for work without sound cards.
     pub mock: bool,
+    /// Suspends and resumes the sound cards once at the start.
+    pub reset_sinks: bool,
     pub config_dir: PathBuf,
     pub web_root: PathBuf,
     pub port: u16,
@@ -29,6 +31,10 @@ impl Env {
             haos,
             mock: var("MOCK_HARDWARE")
                 .is_some_and(|value| matches!(value.to_lowercase().as_str(), "true" | "1" | "yes")),
+            reset_sinks: options["reset_sinks"].as_bool().unwrap_or(true)
+                && !var("RESET_SINKS").is_some_and(|value| {
+                    matches!(value.to_lowercase().as_str(), "false" | "0" | "no")
+                }),
             config_dir: match var("CONFIG_PATH") {
                 _ if haos => "/data".into(),
                 Some(path) => path.into(),

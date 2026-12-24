@@ -10,8 +10,10 @@ use tokio::sync::{watch, Notify};
 use crate::app::App;
 use crate::audio::formats::Capabilities;
 use crate::audio::pactl;
+use crate::cards;
 use crate::config::{DeviceConfig, Devices as Saved, IdentifiersConfig};
 use crate::error::{Error, Result};
+use crate::sinks;
 
 /// Leaves headroom on sound cards that clip at full volume.
 const DEFAULT_HARDWARE_VOLUME: i32 = 80;
@@ -52,6 +54,11 @@ pub struct Device {
     pub is_off_profile: bool,
     pub card_name: Option<String>,
     pub bit_depth: Option<u8>,
+    /// The PulseAudio module that made the sink.
+    #[serde(skip)]
+    pub owner_module: Option<u32>,
+    #[serde(skip)]
+    pub muted: bool,
 }
 
 impl Default for Device {
@@ -77,6 +84,24 @@ impl Default for Device {
             is_off_profile: false,
             card_name: None,
             bit_depth: None,
+            owner_module: None,
+            muted: false,
+        }
+    }
+}
+
+impl Identifiers {
+    pub fn key(&self) -> Option<String> {
+        match (
+            &self.bus_path,
+            &self.serial,
+            &self.vendor_id,
+            &self.product_id,
+        ) {
+            (Some(path), ..) => Some(format!("path_{}", sanitize(path))),
+            (_, Some(serial), ..) => Some(format!("serial_{}", sanitize(serial))),
+            (.., Some(vendor), Some(product)) => Some(format!("usb_{vendor}_{product}")),
+            _ => None,
         }
     }
 }
@@ -84,17 +109,13 @@ impl Default for Device {
 impl Device {
     /// The key in devices.yaml. It stays the same when the sink gets a new name.
     pub fn key(&self) -> String {
-        let ids = self.identifiers.clone().unwrap_or_default();
-        match (ids.bus_path, ids.serial, ids.vendor_id, ids.product_id) {
-            (Some(path), ..) => format!("path_{}", sanitize(&path)),
-            (_, Some(serial), ..) => format!("serial_{}", sanitize(&serial)),
-            (.., Some(vendor), Some(product)) => format!("usb_{vendor}_{product}"),
-            _ => format!("sink_{}", sanitize(&self.id)),
-        }
+        let ids = self.identifiers.as_ref();
+        ids.and_then(Identifiers::key)
+            .unwrap_or_else(|| format!("sink_{}", sanitize(&self.id)))
     }
 }
 
-fn sanitize(text: &str) -> String {
+pub fn sanitize(text: &str) -> String {
     text.to_lowercase().replace(['/', ':', '.', '-'], "_")
 }
 
@@ -156,22 +177,31 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
     let mut found = if app.env.mock {
         serde_json::from_str(include_str!("mock_devices.json")).expect("valid mock devices")
     } else {
-        pactl::sinks().await.map_err(Error::internal)?
+        ready_sinks(app).await.map_err(Error::internal)?
     };
     make_keys_unique(&mut found);
     let before = app.devices.list();
-    let changed = before.len() != found.len()
-        || found
-            .iter()
-            .any(|new| !before.iter().any(|old| old.id == new.id));
-    if changed {
+    let differs = |found: &[Device]| {
+        let known = |new: &Device| before.iter().any(|old| old.id == new.id);
+        before.len() != found.len() || !found.iter().all(known)
+    };
+    if differs(&found) {
         remember(app, &found);
     }
+    sinks::load(app, &mut found)
+        .await
+        .map_err(Error::internal)?;
+    make_keys_unique(&mut found);
+    let changed = differs(&found);
     app.saved_devices.read(|saved| {
         for device in &mut found {
             if let Some(settings) = saved.get(&device.key()) {
                 device.alias.clone_from(&settings.alias);
                 device.hidden = settings.hidden;
+            }
+            if let Some(kind) = app.sinks.kind(&device.id) {
+                device.sink_type = Some(format!("{kind:?}"));
+                device.alias = device.alias.take().or(app.sinks.description(&device.id));
             }
             if device.capabilities.is_none() {
                 let (capabilities, source) = capabilities(device);
@@ -208,6 +238,25 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
     Ok(found)
 }
 
+/// The sinks, after every card got its saved profile.
+async fn ready_sinks(app: &App) -> std::result::Result<Vec<Device>, String> {
+    let cards = cards::restore(app).await?;
+    let found = pactl::sinks().await?;
+    let is_ready = |sink: &Device| {
+        sink.owner_module
+            .is_none_or(|module| cards.contains(&module))
+    };
+    if found
+        .iter()
+        .all(|sink| sink.card_index.is_none() || is_ready(sink))
+    {
+        return Ok(found);
+    }
+    // A card was plugged in just now. Its first sink must not replace the one of its saved profile.
+    cards::restore(app).await?;
+    pactl::sinks().await
+}
+
 /// Sinks of one card share the bus path. All but the first get a key of their own.
 fn make_keys_unique(devices: &mut [Device]) {
     let mut seen = std::collections::HashSet::new();
@@ -234,6 +283,7 @@ fn remember(app: &App, found: &[Device]) {
         return;
     }
     app.triggers.rename_sinks(&renamed);
+    app.sinks.rename(&renamed);
     let result = app.saved_players.update(|players| {
         for player in players.values_mut() {
             if let Some((old, new)) = renamed.iter().find(|(old, _)| *old == player.device) {
@@ -319,16 +369,19 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
     renamed
 }
 
-/// Applies the saved limit, or the default to sinks that a player uses.
+/// Applies the saved limit, or the default to sinks that a player or a zone uses.
+/// A zone has its own volume and must not get quieter twice.
 async fn set_start_volume(app: &App, device: &Device) {
     let limit = app.saved_devices.read(|saved| {
         saved
             .get(&device.key())
             .and_then(|settings| settings.max_volume)
     });
-    let used = app
-        .saved_players
-        .read(|players| players.values().any(|player| player.device == device.id));
+    let used = device.sink_type.is_none()
+        && (app.sinks.plays_on(&device.id)
+            || app
+                .saved_players
+                .read(|players| players.values().any(|player| player.device == device.id)));
     if let Some(percent) = limit.or(used.then_some(DEFAULT_HARDWARE_VOLUME)) {
         if let Err(error) = set_volume(app, &device.id, percent).await {
             tracing::warn!("{error}");
@@ -362,7 +415,7 @@ pub fn change_settings(
     })?;
     app.devices.list.send_modify(|list| {
         if let Some(device) = list.iter_mut().find(|device| device.id == id) {
-            device.alias = settings.alias;
+            device.alias = settings.alias.or(app.sinks.description(id));
             device.hidden = settings.hidden;
         }
     });
@@ -391,6 +444,7 @@ pub async fn watch(app: Arc<App>) {
             () = refreshing => unreachable!("the loop above never ends"),
         };
         // Without PulseAudio there are no outputs. Players wait until it is back.
+        app.cards.forget().await;
         if !app.devices.list.send_replace(Vec::new()).is_empty() {
             tracing::warn!("{reason}");
             app.status.send("DeviceListChanged", &[]);

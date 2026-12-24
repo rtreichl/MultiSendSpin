@@ -18,6 +18,19 @@ from pathlib import Path
 FIXTURES = Path(__file__).parent / "fixtures.json"
 SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo"
 DEVICE = "/devices/" + SINK
+CARD = "/cards/alsa_card.pci-0000_05_04.0"
+SURROUND = "alsa_output.pci-0000_05_04.0.analog-surround-71"
+ZONE = {
+    "name": "zone",
+    "description": "Küche Süd",
+    "masterSink": SURROUND,
+    "channels": 2,
+    "channelMappings": [
+        {"outputChannel": "front-left", "masterChannel": "rear-left"},
+        {"outputChannel": "front-right", "masterChannel": "rear-right"},
+    ],
+    "remix": False,
+}
 
 CALLS = [
     ("GET", "", None),
@@ -77,6 +90,44 @@ CALLS = [
     ("DELETE", "/players/Zwei", None),
     ("DELETE", "/players/Bad", None),
     ("DELETE", "/players/Bad", None),
+    ("GET", CARD, None),
+    ("GET", "/cards/1", None),
+    ("GET", "/cards/none", None),
+    ("PUT", CARD + "/profile", {"profile": "output:analog-surround-51"}),
+    ("PUT", CARD + "/profile", {"profile": "none"}),
+    ("PUT", "/cards/none/profile", {"profile": "off"}),
+    ("PUT", CARD + "/mute", {"muted": True}),
+    ("PUT", CARD + "/boot-mute", {"muted": True}),
+    ("PUT", CARD + "/max-volume", {"maxVolume": 60}),
+    ("PUT", CARD + "/max-volume", {"maxVolume": 160}),
+    ("GET", "/cards/saved", None),
+    ("GET", "/cards", None),
+    ("DELETE", CARD + "/saved", None),
+    ("GET", "/sinks/channels", None),
+    ("POST", "/sinks/remap", ZONE),
+    ("POST", "/sinks/remap", ZONE),
+    ("POST", "/sinks/remap", {**ZONE, "name": "bad name"}),
+    ("POST", "/sinks/remap", {**ZONE, "name": "lost", "masterSink": ""}),
+    ("POST", "/sinks/combine", {"name": "both", "slaves": [SINK, SURROUND]}),
+    ("POST", "/sinks/combine", {"name": "one", "slaves": [SINK]}),
+    ("GET", "/sinks", None),
+    ("GET", "/sinks/zone", None),
+    ("GET", "/sinks/none", None),
+    ("GET", "/sinks/zone/status", None),
+    ("POST", "/sinks/zone/reload", None),
+    ("POST", "/sinks/none/reload", None),
+    ("PUT", "/sinks/zone/volume", {"volume": 60}),
+    ("PUT", "/sinks/zone/volume", {"volume": 160}),
+    ("PUT", "/sinks/none/volume", {"volume": 60}),
+    ("POST", "/sinks/zone/test-tone", {"durationMs": 100, "channelName": "front-left"}),
+    ("POST", "/sinks/zone/test-tone", {"durationMs": 100}),
+    ("GET", "/sinks/import/status", None),
+    ("GET", "/sinks/import/scan", None),
+    ("POST", "/sinks/import", {"lineNumbers": [9999]}),
+    ("GET", "/devices", None),
+    ("DELETE", "/sinks/zone", None),
+    ("DELETE", "/sinks/zone", None),
+    ("DELETE", "/sinks/both", None),
     ("GET", "/triggers/devices/all", None),
     ("PUT", "/triggers/enabled", {"enabled": True}),
     ("POST", "/triggers/boards", {"boardId": "MOCK001", "displayName": "Rack", "channelCount": 8, "boardType": "Ftdi"}),
@@ -112,6 +163,18 @@ INTENDED = {
     # The baseline accepts values that amplify above 100 %.
     'PUT /players/Bad/volume {"volume": 135}': (400, False),
     'PUT %s/max-volume {"maxVolume": 180}' % DEVICE: (400, False),
+    'PUT %s/max-volume {"maxVolume": 160}' % CARD: (400, False),
+    # The baseline cannot do these in mock mode.
+    "GET %s " % CARD: (200, False),
+    "GET /cards/1 ": (200, False),
+    'PUT /sinks/zone/volume {"volume": 60}': (200, False),
+    'PUT /sinks/zone/volume {"volume": 160}': (400, False),
+    # The baseline saves all cards at the start, this version only what the user changed.
+    "GET /cards/saved ": (200, False),
+    "DELETE %s/saved " % CARD: (200, False),
+    # The baseline accepts a combination of one output.
+    'POST /sinks/combine {"name": "one", "slaves": ["%s"]}' % SINK: (400, False),
+    "POST /sinks/remap " + json.dumps({**ZONE, "name": "lost", "masterSink": ""}, ensure_ascii=False): (400, False),
 }
 # Not part of version 1, see docs/design.md.
 DROPPED = {"$.endpoints.swagger is missing", "$.endpoints.providers is missing"}

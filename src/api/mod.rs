@@ -1,9 +1,11 @@
 //! The REST API of the web UI, compatible with the C# version.
 
+mod cards;
 mod devices;
 mod diagnostics;
 mod logs;
 mod players;
+mod sinks;
 mod system;
 mod triggers;
 
@@ -30,18 +32,12 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(system::routes())
         .merge(players::routes())
         .merge(devices::routes())
+        .merge(cards::routes())
+        .merge(sinks::routes())
         .merge(logs::routes())
         .merge(diagnostics::routes())
         .merge(triggers::routes())
-        // shortcut: empty lists for what is not built yet, replace with phases 2 to 4 of docs/design.md.
-        .route(
-            "/cards",
-            get(|| async { Json(json!({ "cards": [], "count": 0 })) }),
-        )
-        .route(
-            "/sinks",
-            get(|| async { Json(json!({ "sinks": [], "count": 0 })) }),
-        )
+        // shortcut: empty lists for what is not built yet, replace with phase 4 of docs/design.md.
         .route("/line-ins", get(|| async { Json(json!([])) }))
         .route("/line-ins/devices", get(|| async { Json(json!([])) }))
         .fallback(unknown)
@@ -70,7 +66,7 @@ async fn unknown(request: Request) -> Error {
         .next()
         .unwrap_or_default();
     match area {
-        "cards" | "sinks" | "triggers" | "line-ins" => Error::new(
+        "triggers" | "line-ins" => Error::new(
             StatusCode::NOT_IMPLEMENTED,
             "Not supported yet in this version.",
         ),

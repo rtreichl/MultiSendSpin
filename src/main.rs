@@ -3,7 +3,9 @@
 mod api;
 mod app;
 mod audio;
+mod cards;
 mod config;
+mod default_pa;
 mod devices;
 mod discovery;
 mod env;
@@ -11,9 +13,11 @@ mod error;
 mod logs;
 mod player;
 mod signalr;
+mod sinks;
 mod triggers;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::signal::unix::{signal, SignalKind};
 use tracing_subscriber::layer::SubscriberExt;
@@ -88,6 +92,9 @@ async fn main() {
     app.status.send("ServerShuttingDown", &[]);
     app.players.stop_all().await;
     app.triggers.shutdown().await;
+    if app.env.haos {
+        let _ = tokio::time::timeout(Duration::from_secs(3), sinks::unload_wanted(&app)).await;
+    }
     // Returning would wait for threads that are stuck in PulseAudio.
     std::process::exit(0);
 }

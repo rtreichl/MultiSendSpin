@@ -3,6 +3,7 @@
 # Usage: player.sh rust|baseline CODEC BIT_DEPTH LOAD SECONDS SINK...
 # LOSE=1 instead removes the first sink while it plays and listens on an unused one.
 # RESTART=pause|skip measures after a pause of 5 s or a track change, use with SETTLE=0.
+# ZONES=1 makes the first two sinks zones of one 7.1 card and records the channels of the card.
 # WARM=1 keeps the sinks running like a sound card; an idle null sink renders 2 s ahead.
 # The container gets three cores: the last one for the server, the others for players and load.
 set -euo pipefail
@@ -19,7 +20,17 @@ taskset -cp "$c1,$c2" $$ >/dev/null
 pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-target=stderr --log-level=error 2>$out/pulse.log
 until pactl info >/dev/null 2>&1; do sleep 0.2; done
 # norewinds: otherwise PulseAudio keeps back up to 12.5 ms of a recording without reporting it.
-for sink in "${sinks[@]}" ${LOSE:+unused}; do
+record=("${sinks[@]}")
+if [ -n "${ZONES:-}" ]; then
+    all=front-left,front-right,rear-left,rear-right,front-center,lfe,side-left,side-right
+    pactl load-module module-null-sink sink_name=card rate=48000 channels=8 channel_map=$all format=float32le norewinds=1 >/dev/null
+    for i in 0 1; do
+        [ $i = 0 ] && pair=rear-left,rear-right || pair=side-left,side-right
+        pactl load-module module-remap-sink sink_name="${sinks[$i]}" master=card channels=2 channel_map=front-left,front-right master_channel_map=$pair remix=false >/dev/null
+        record[$i]=${sinks[$i]}@card@$pair
+    done
+fi
+for sink in "${sinks[@]:${ZONES:+2}+0}" ${LOSE:+unused}; do
     pactl load-module module-null-sink sink_name="$sink" rate=48000 channels=2 format=float32le norewinds=1 >/dev/null
 done
 
@@ -65,7 +76,7 @@ ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 percent() { awk "BEGIN {printf \"%.2f\", ($(ticks "$1") - $2) * 100 / $seconds / $(getconf CLK_TCK)}"; }
 pulse=$(pgrep -x pulseaudio)
 app_before=$(ticks $app) pulse_before=$(ticks "$pulse")
-monrec "$seconds" $out "${sinks[@]}" || fail "recording failed"
+monrec "$seconds" $out "${record[@]}" || fail "recording failed"
 cpu=$(percent $app "$app_before") pulse_cpu=$(percent "$pulse" "$pulse_before")
 [ "$load" = 0 ] || kill $hogs
 curl -s localhost:8096/api/players >$out/players.json

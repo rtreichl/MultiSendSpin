@@ -1,5 +1,6 @@
 // Records PulseAudio monitors and notes when each frame leaves the sink.
 // Usage: monrec SECONDS OUT_DIR SINK...
+// NAME@SINK@LEFT,RIGHT records two channels of a sink with more channels.
 // Writes SINK.f32 (stereo, 48 kHz) and SINK.idx with lines "frame now_us sink_us source_us".
 // The clock is CLOCK_MONOTONIC_RAW, the one aiosendspin stamps audio with.
 #include <pulse/pulseaudio.h>
@@ -8,7 +9,7 @@
 #include <string.h>
 #include <time.h>
 
-typedef struct { char name[128]; FILE *raw, *idx; pa_stream *stream; } rec;
+typedef struct { char name[128]; const char *sink, *map; FILE *raw, *idx; pa_stream *stream; } rec;
 
 static pa_mainloop *loop;
 static rec *recs;
@@ -68,14 +69,16 @@ static void on_context(pa_context *c, void *user) {
     if (pa_context_get_state(c) != PA_CONTEXT_READY) return;
     for (int i = 0; i < count; i++) {
         char source[160];
-        snprintf(source, sizeof source, "%s.monitor", recs[i].name);
-        pa_stream *s = pa_stream_new(c, recs[i].name, &spec, NULL);
+        snprintf(source, sizeof source, "%s.monitor", recs[i].sink);
+        pa_channel_map map;
+        if (recs[i].map && !pa_channel_map_parse(&map, recs[i].map)) { pa_mainloop_quit(loop, 2); return; }
+        pa_stream *s = pa_stream_new(c, recs[i].name, &spec, recs[i].map ? &map : NULL);
         pa_stream_set_read_callback(s, on_read, &recs[i]);
         pa_stream_set_latency_update_callback(s, on_timing, &recs[i]);
         pa_stream_set_state_callback(s, on_stream, &recs[i]);
         // 100 ms fragments; asking for less would shorten the players' own sink latency.
         pa_buffer_attr attr = {(uint32_t)-1, (uint32_t)-1, (uint32_t)-1, (uint32_t)-1, 38400};
-        pa_stream_connect_record(s, source, &attr, PA_STREAM_DONT_MOVE);
+        pa_stream_connect_record(s, source, &attr, PA_STREAM_DONT_MOVE | (recs[i].map ? PA_STREAM_NO_REMIX_CHANNELS : 0));
         recs[i].stream = s;
     }
     pa_context_rttime_new(c, pa_rtclock_now() + 100000, on_tick, c);
@@ -91,6 +94,15 @@ int main(int argc, char **argv) {
     recs = calloc(count, sizeof *recs);
     for (int i = 0; i < count; i++) {
         char path[512];
+        char *sink = strchr(argv[3 + i], '@');
+        if (sink) {
+            *sink++ = 0;
+            char *map = strchr(sink, '@');
+            if (!map) return 2;
+            *map++ = 0;
+            recs[i].map = map;
+        }
+        recs[i].sink = sink ? sink : argv[3 + i];
         snprintf(recs[i].name, sizeof recs[i].name, "%s", argv[3 + i]);
         snprintf(path, sizeof path, "%s/%s.f32", argv[2], argv[3 + i]);
         recs[i].raw = fopen(path, "wb");

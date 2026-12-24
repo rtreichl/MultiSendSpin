@@ -1,0 +1,368 @@
+[
+  {
+    "index": 0,
+    "name": "alsa_card.pci-0000_00_1f.3",
+    "driver": "module-alsa-card.c",
+    "description": "Built-in Audio",
+    "profiles": [
+      {
+        "name": "output:analog-stereo+input:analog-stereo",
+        "description": "Analog Stereo Duplex",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6565,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-stereo",
+        "description": "Analog Stereo Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6500,
+        "isAvailable": true
+      },
+      {
+        "name": "output:hdmi-stereo",
+        "description": "Digital Stereo (HDMI)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5900,
+        "isAvailable": true
+      },
+      {
+        "name": "output:hdmi-stereo-extra1",
+        "description": "Digital Stereo (HDMI 2)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5700,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "output:analog-stereo+input:analog-stereo",
+    "identifiers": {
+      "serial": "mock_serial_0000",
+      "busPath": "pci-mock-usb-0:0:1.0",
+      "vendorId": "mock",
+      "productId": "0000",
+      "alsaLongCardName": "Mock Card 0 at usb-mock-0",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+    }
+  },
+  {
+    "index": 1,
+    "name": "alsa_card.pci-0000_05_04.0",
+    "driver": "module-alsa-card.c",
+    "description": "Xonar DX",
+    "profiles": [
+      {
+        "name": "output:analog-surround-71+input:analog-stereo",
+        "description": "Analog Surround 7.1 Output + Analog Stereo Input",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 7171,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-surround-71",
+        "description": "Analog Surround 7.1 Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 7100,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-surround-51",
+        "description": "Analog Surround 5.1 Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6100,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-stereo+input:analog-stereo",
+        "description": "Analog Stereo Duplex",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6065,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-stereo",
+        "description": "Analog Stereo Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6000,
+        "isAvailable": true
+      },
+      {
+        "name": "output:iec958-stereo+input:analog-stereo",
+        "description": "Digital Stereo (S/PDIF) Output + Analog Stereo Input",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5565,
+        "isAvailable": true
+      },
+      {
+        "name": "output:iec958-stereo",
+        "description": "Digital Stereo (S/PDIF) Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5500,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "output:analog-surround-71+input:analog-stereo",
+    "identifiers": {
+      "serial": "mock_serial_0001",
+      "busPath": "pci-mock-usb-0:1:1.0",
+      "vendorId": "mock",
+      "productId": "0001",
+      "alsaLongCardName": "Mock Card 1 at usb-mock-1",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+    }
+  },
+  {
+    "index": 2,
+    "name": "alsa_card.usb-Schiit_Audio_Schiit_Modi_3-00",
+    "driver": "module-alsa-card.c",
+    "description": "Schiit Modi 3",
+    "profiles": [
+      {
+        "name": "output:analog-stereo",
+        "description": "Analog Stereo Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6500,
+        "isAvailable": true
+      },
+      {
+        "name": "output:iec958-stereo",
+        "description": "Digital Stereo (IEC958) Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5500,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "output:analog-stereo",
+    "identifiers": {
+      "serial": "mock_serial_0002",
+      "busPath": "pci-mock-usb-0:2:1.0",
+      "vendorId": "mock",
+      "productId": "0002",
+      "alsaLongCardName": "Mock Card 2 at usb-mock-2",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+    }
+  },
+  {
+    "index": 3,
+    "name": "alsa_card.usb-Focusrite_Scarlett_2i2_USB-00",
+    "driver": "module-alsa-card.c",
+    "description": "Scarlett 2i2 USB",
+    "profiles": [
+      {
+        "name": "output:analog-surround-71",
+        "description": "Analog Surround 7.1 Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 7100,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-surround-51",
+        "description": "Analog Surround 5.1 Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6100,
+        "isAvailable": true
+      },
+      {
+        "name": "output:analog-stereo",
+        "description": "Analog Stereo Output",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 6000,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "output:analog-surround-71",
+    "identifiers": {
+      "serial": "mock_serial_0003",
+      "busPath": "pci-mock-usb-0:3:1.0",
+      "vendorId": "mock",
+      "productId": "0003",
+      "alsaLongCardName": "Mock Card 3 at usb-mock-3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+    }
+  },
+  {
+    "index": 4,
+    "name": "bluez_card.00_1A_7D_DA_71_13",
+    "driver": "module-bluez5-device.c",
+    "description": "JBL Flip 5",
+    "profiles": [
+      {
+        "name": "a2dp-sink",
+        "description": "High Fidelity Playback (A2DP Sink)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 40,
+        "isAvailable": true
+      },
+      {
+        "name": "headset-head-unit",
+        "description": "Headset Head Unit (HSP/HFP)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 30,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "a2dp-sink",
+    "identifiers": {
+      "serial": "mock_serial_0004",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 4 at usb-mock-4",
+      "bluetoothMac": "00:11:22:33:44:04",
+      "bluetoothCodec": "sbc"
+    }
+  },
+  {
+    "index": 5,
+    "name": "bluez_card.38_18_4C_E9_85_B2",
+    "driver": "module-bluez5-device.c",
+    "description": "WH-1000XM4",
+    "profiles": [
+      {
+        "name": "a2dp-sink",
+        "description": "High Fidelity Playback (A2DP Sink)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 40,
+        "isAvailable": true
+      },
+      {
+        "name": "headset-head-unit",
+        "description": "Headset Head Unit (HSP/HFP)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 30,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "a2dp-sink",
+    "identifiers": {
+      "serial": "mock_serial_0005",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 5 at usb-mock-5",
+      "bluetoothMac": "00:11:22:33:44:05",
+      "bluetoothCodec": "sbc"
+    }
+  },
+  {
+    "index": 6,
+    "name": "alsa_card.pci-0000_01_00.1",
+    "driver": "module-alsa-card.c",
+    "description": "HDA NVidia",
+    "profiles": [
+      {
+        "name": "output:hdmi-stereo",
+        "description": "Digital Stereo (HDMI)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5900,
+        "isAvailable": true
+      },
+      {
+        "name": "output:hdmi-surround",
+        "description": "Digital Surround 5.1 (HDMI)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5800,
+        "isAvailable": true
+      },
+      {
+        "name": "output:hdmi-surround71",
+        "description": "Digital Surround 7.1 (HDMI)",
+        "sinks": 1,
+        "sources": 0,
+        "priority": 5700,
+        "isAvailable": true
+      },
+      {
+        "name": "off",
+        "description": "Off",
+        "sinks": 0,
+        "sources": 0,
+        "priority": 0,
+        "isAvailable": true
+      }
+    ],
+    "activeProfile": "output:hdmi-stereo",
+    "identifiers": {
+      "serial": "mock_serial_0006",
+      "busPath": "pci-mock-usb-0:6:1.0",
+      "vendorId": "mock",
+      "productId": "0006",
+      "alsaLongCardName": "Mock Card 6 at usb-mock-6",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+    }
+  }
+]

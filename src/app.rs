@@ -6,6 +6,8 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::audio::pactl;
+use crate::cards::Cards;
 use crate::config::{
     self, Devices as SavedDevices, Onboarding, Players as SavedPlayers, Settings, YamlFile,
 };
@@ -15,6 +17,7 @@ use crate::env::Env;
 use crate::logs::Logs;
 use crate::player::Players;
 use crate::signalr::{self, Hub};
+use crate::sinks::Sinks;
 use crate::triggers::Triggers;
 
 pub struct App {
@@ -27,6 +30,8 @@ pub struct App {
     pub settings: YamlFile<Settings>,
     pub onboarding: YamlFile<Onboarding>,
     pub devices: Devices,
+    pub cards: Cards,
+    pub sinks: Sinks,
     pub players: Players,
     pub discovery: Discovery,
     pub triggers: Arc<Triggers>,
@@ -65,6 +70,8 @@ impl App {
             saved_devices: YamlFile::load(&dir, "devices.yaml"),
             settings: YamlFile::load(&dir, "settings.yaml"),
             onboarding: YamlFile::load(&dir, "onboarding.yaml"),
+            cards: Cards::new(&dir),
+            sinks: Sinks::new(&dir),
             triggers: Arc::new(Triggers::new(&dir, env.mock)),
             env,
             logs,
@@ -75,6 +82,7 @@ impl App {
             test_tone: Default::default(),
             startup: Mutex::new(vec![
                 phase("devices", "Detecting audio devices"),
+                phase("sinkreset", "Resetting audio sinks"),
                 phase("players", "Starting audio players"),
             ]),
         }
@@ -88,6 +96,19 @@ impl App {
             Err(error) => {
                 tracing::error!("{error}");
                 self.set_phase("devices", "Failed", Some(error.message));
+            }
+        }
+        self.set_phase("sinkreset", "InProgress", None);
+        let reset = if self.env.reset_sinks && !self.env.mock {
+            pactl::cycle_outputs().await
+        } else {
+            Ok(())
+        };
+        match reset {
+            Ok(()) => self.set_phase("sinkreset", "Completed", None),
+            Err(error) => {
+                tracing::warn!("{error}");
+                self.set_phase("sinkreset", "Failed", Some(error));
             }
         }
         self.set_phase("players", "InProgress", None);

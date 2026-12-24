@@ -11,7 +11,7 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
 
 ## Was noch fehlt
 - USB-HID, Modbus, LCUS und GPIO. Einträge bleiben in der Datei erhalten, das Board zeigt einen Fehler.
-- In der Web-UI lassen sich nur Custom Sinks zuordnen, also erst mit Phase 2. Über die API geht jeder Sink.
+- In der Web-UI lassen sich nur Custom Sinks zuordnen, über die API jeder Sink.
 
 ## Zu beachten
 - **Relais, das den DAC selbst versorgt:** nicht dem Player zuordnen. Ohne Strom gibt es keinen Ausgang,

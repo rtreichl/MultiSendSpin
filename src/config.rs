@@ -241,6 +241,107 @@ pub struct Onboarding {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct CardConfig {
+    pub card_name: String,
+    pub profile_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boot_muted: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum SinkType {
+    Combine,
+    #[default]
+    Remap,
+}
+
+/// The YAML file says `output_channel`, the API says `outputChannel`.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChannelMapping {
+    #[serde(alias = "outputChannel")]
+    pub output_channel: String,
+    #[serde(alias = "masterChannel")]
+    pub master_channel: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SinkConfig {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: SinkType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slaves: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_sink: Option<String>,
+    pub channels: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_mappings: Option<Vec<ChannelMapping>>,
+    pub remix: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remix_explicit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<i32>,
+    // Only kept so that the C# version can still find the sound cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slave_identifiers: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_sink_identifiers: Option<Value>,
+}
+
+impl Default for SinkConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            kind: SinkType::Remap,
+            description: None,
+            slaves: None,
+            master_sink: None,
+            channels: 2,
+            channel_mappings: None,
+            remix: false,
+            remix_explicit: None,
+            volume: None,
+            slave_identifiers: None,
+            master_sink_identifiers: None,
+        }
+    }
+}
+
+impl SinkConfig {
+    /// The outputs that this one plays to.
+    pub fn inputs(&self) -> Vec<&str> {
+        let slaves = self.slaves.iter().flatten();
+        let master = self.master_sink.iter();
+        match self.kind {
+            SinkType::Combine => slaves.map(String::as_str).collect(),
+            SinkType::Remap => master.map(String::as_str).collect(),
+        }
+    }
+}
+
+/// Old versions let a mono sink play on all channels of its card by default. Returns whether anything changed.
+pub fn normalize_sinks(sinks: &mut BTreeMap<String, SinkConfig>) -> bool {
+    let mut changed = false;
+    for (name, sink) in sinks {
+        if sink.name != *name {
+            sink.name.clone_from(name);
+            changed = true;
+        }
+        let mono = sink.channels == 1
+            && matches!(sink.channel_mappings.as_deref(), Some([map]) if map.output_channel == "mono");
+        if sink.kind == SinkType::Remap && mono && sink.remix && sink.remix_explicit != Some(true) {
+            sink.remix = false;
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Triggers {
     pub enabled: bool,
     pub boards: Vec<BoardConfig>,

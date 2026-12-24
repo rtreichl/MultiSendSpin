@@ -25,7 +25,7 @@
   "status": 200,
   "answer": {
    "status": "healthy",
-   "timestamp": "2026-12-24T17:03:33.2680626Z",
+   "timestamp": "2026-12-24T19:00:17.7451037Z",
    "version": "sha-7c9f0f3"
   }
  },
@@ -1216,7 +1216,7 @@
      "isMuted": false,
      "delayMs": 0,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-24T17:03:33.8758749Z",
+     "createdAt": "2026-12-24T19:00:17.9795957Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1266,7 +1266,7 @@
    "isMuted": false,
    "delayMs": 0,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T17:03:33.8758749Z",
+   "createdAt": "2026-12-24T19:00:17.9795957Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1359,7 +1359,7 @@
     "smoothedSyncErrorUs": 0
    },
    "sdkVersion": "10.1.0",
-   "serverTime": "17:03:34"
+   "serverTime": "19:00:18"
   }
  },
  {
@@ -1470,7 +1470,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T17:03:34.4120542Z",
+   "createdAt": "2026-12-24T19:00:18.2846091Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1527,7 +1527,7 @@
      "isMuted": false,
      "delayMs": 120,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-24T17:03:34.4120542Z",
+     "createdAt": "2026-12-24T19:00:18.2846091Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1577,7 +1577,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T17:03:34.4902525Z",
+   "createdAt": "2026-12-24T19:00:18.2975479Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -2371,42 +2371,42 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-24T17:03:34.8501206Z",
+     "timestamp": "2026-12-24T19:00:18.4893160Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device enumeration found 7 output devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T17:03:34.8499155Z",
+     "timestamp": "2026-12-24T19:00:18.4891623Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T17:03:34.8197641Z",
+     "timestamp": "2026-12-24T19:00:18.4814125Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device refresh complete. Found 7 devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T17:03:34.8195767Z",
+     "timestamp": "2026-12-24T19:00:18.4812654Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T17:03:34.8088273Z",
+     "timestamp": "2026-12-24T19:00:18.4768639Z",
      "level": "Information",
      "category": "API",
      "message": "Refreshing audio device list via mock backend...",
      "exception": null
     }
    ],
-   "totalCount": 175,
+   "totalCount": 177,
    "skip": 0,
    "take": 5
   }
@@ -2417,7 +2417,7 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-24T17:03:34.0943930Z",
+     "timestamp": "2026-12-24T19:00:18.0810860Z",
      "level": "Error",
      "category": "Player",
      "message": "Failed to create player 'Küche 1'",
@@ -2476,7 +2476,7 @@
    "message": "Onboarding completed",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-24T17:03:35.0044429Z",
+    "completedAt": "2026-12-24T19:00:18.5782778Z",
     "devicesConfigured": 1,
     "playersCreated": 1,
     "appVersion": "1.0.0.0",
@@ -2492,7 +2492,7 @@
    "message": "Onboarding skipped",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-24T17:03:35.0250858Z",
+    "completedAt": "2026-12-24T19:00:18.6008342Z",
     "devicesConfigured": 0,
     "playersCreated": 0,
     "appVersion": "1.0.0.0",
@@ -2538,6 +2538,1398 @@
   "answer": {
    "success": false,
    "message": "Player 'Bad' not found"
+  }
+ },
+ {
+  "call": "GET /cards/alsa_card.pci-0000_05_04.0 ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Card 'alsa_card.pci-0000_05_04.0' not found"
+  }
+ },
+ {
+  "call": "GET /cards/1 ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Card '1' not found"
+  }
+ },
+ {
+  "call": "GET /cards/none ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Card 'none' not found"
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/profile {\"profile\": \"output:analog-surround-51\"}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Profile changed to 'output:analog-surround-51'.",
+   "status": "Success",
+   "cardName": "alsa_card.pci-0000_05_04.0",
+   "activeProfile": "output:analog-surround-51",
+   "previousProfile": "output:analog-surround-71+input:analog-stereo"
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/profile {\"profile\": \"none\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Invalid profile 'none'. Available profiles: output:analog-surround-71+input:analog-stereo, output:analog-surround-71, output:analog-surround-51, output:analog-stereo+input:analog-stereo, output:analog-stereo, output:iec958-stereo+input:analog-stereo, output:iec958-stereo, off"
+  }
+ },
+ {
+  "call": "PUT /cards/none/profile {\"profile\": \"off\"}",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Card 'none' not found."
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/mute {\"muted\": true}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Card muted.",
+   "status": "Success",
+   "cardName": "alsa_card.pci-0000_05_04.0",
+   "isMuted": true
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/boot-mute {\"muted\": true}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Card will boot muted.",
+   "cardName": "alsa_card.pci-0000_05_04.0",
+   "bootMuted": true
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/max-volume {\"maxVolume\": 60}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Max volume set to 60%.",
+   "cardName": "alsa_card.pci-0000_05_04.0",
+   "maxVolume": 60
+  }
+ },
+ {
+  "call": "PUT /cards/alsa_card.pci-0000_05_04.0/max-volume {\"maxVolume\": 160}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Max volume set to 160%.",
+   "cardName": "alsa_card.pci-0000_05_04.0",
+   "maxVolume": 160
+  }
+ },
+ {
+  "call": "GET /cards/saved ",
+  "status": 200,
+  "answer": {
+   "profiles": {
+    "path_pci_mock_usb_0_0_1_0": {
+     "cardName": "path_pci_mock_usb_0_0_1_0",
+     "profileName": "output:analog-stereo+input:analog-stereo",
+     "bootMuted": null
+    },
+    "path_pci_mock_usb_0_1_1_0": {
+     "cardName": "path_pci_mock_usb_0_1_1_0",
+     "profileName": "output:analog-surround-51",
+     "bootMuted": true
+    },
+    "path_pci_mock_usb_0_2_1_0": {
+     "cardName": "path_pci_mock_usb_0_2_1_0",
+     "profileName": "output:analog-stereo",
+     "bootMuted": null
+    },
+    "path_pci_mock_usb_0_3_1_0": {
+     "cardName": "path_pci_mock_usb_0_3_1_0",
+     "profileName": "output:analog-surround-71",
+     "bootMuted": null
+    },
+    "serial_mock_serial_0004": {
+     "cardName": "serial_mock_serial_0004",
+     "profileName": "a2dp-sink",
+     "bootMuted": null
+    },
+    "serial_mock_serial_0005": {
+     "cardName": "serial_mock_serial_0005",
+     "profileName": "a2dp-sink",
+     "bootMuted": null
+    },
+    "path_pci_mock_usb_0_6_1_0": {
+     "cardName": "path_pci_mock_usb_0_6_1_0",
+     "profileName": "output:hdmi-stereo",
+     "bootMuted": null
+    }
+   },
+   "count": 7
+  }
+ },
+ {
+  "call": "GET /cards ",
+  "status": 200,
+  "answer": {
+   "cards": [
+    {
+     "index": 0,
+     "name": "alsa_card.pci-0000_00_1f.3",
+     "driver": "module-alsa-card.c",
+     "description": "Built-in Audio",
+     "profiles": [
+      {
+       "name": "output:analog-stereo+input:analog-stereo",
+       "description": "Analog Stereo Duplex",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6565,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6500,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-stereo",
+       "description": "Digital Stereo (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5900,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-stereo-extra1",
+       "description": "Digital Stereo (HDMI 2)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5700,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-stereo+input:analog-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0000",
+      "busPath": "pci-mock-usb-0:0:1.0",
+      "vendorId": "mock",
+      "productId": "0000",
+      "alsaLongCardName": "Mock Card 0 at usb-mock-0",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 1,
+     "name": "alsa_card.pci-0000_05_04.0",
+     "driver": "module-alsa-card.c",
+     "description": "Xonar DX",
+     "profiles": [
+      {
+       "name": "output:analog-surround-71+input:analog-stereo",
+       "description": "Analog Surround 7.1 Output + Analog Stereo Input",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7171,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-71",
+       "description": "Analog Surround 7.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-51",
+       "description": "Analog Surround 5.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo+input:analog-stereo",
+       "description": "Analog Stereo Duplex",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6065,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6000,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo+input:analog-stereo",
+       "description": "Digital Stereo (S/PDIF) Output + Analog Stereo Input",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5565,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo",
+       "description": "Digital Stereo (S/PDIF) Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5500,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-surround-51",
+     "identifiers": {
+      "serial": "mock_serial_0001",
+      "busPath": "pci-mock-usb-0:1:1.0",
+      "vendorId": "mock",
+      "productId": "0001",
+      "alsaLongCardName": "Mock Card 1 at usb-mock-1",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": true,
+     "bootMuted": true,
+     "bootMuteMatchesCurrent": true,
+     "maxVolume": null
+    },
+    {
+     "index": 2,
+     "name": "alsa_card.usb-Schiit_Audio_Schiit_Modi_3-00",
+     "driver": "module-alsa-card.c",
+     "description": "Schiit Modi 3",
+     "profiles": [
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6500,
+       "isAvailable": true
+      },
+      {
+       "name": "output:iec958-stereo",
+       "description": "Digital Stereo (IEC958) Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5500,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0002",
+      "busPath": "pci-mock-usb-0:2:1.0",
+      "vendorId": "mock",
+      "productId": "0002",
+      "alsaLongCardName": "Mock Card 2 at usb-mock-2",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 3,
+     "name": "alsa_card.usb-Focusrite_Scarlett_2i2_USB-00",
+     "driver": "module-alsa-card.c",
+     "description": "Scarlett 2i2 USB",
+     "profiles": [
+      {
+       "name": "output:analog-surround-71",
+       "description": "Analog Surround 7.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 7100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-surround-51",
+       "description": "Analog Surround 5.1 Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6100,
+       "isAvailable": true
+      },
+      {
+       "name": "output:analog-stereo",
+       "description": "Analog Stereo Output",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 6000,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:analog-surround-71",
+     "identifiers": {
+      "serial": "mock_serial_0003",
+      "busPath": "pci-mock-usb-0:3:1.0",
+      "vendorId": "mock",
+      "productId": "0003",
+      "alsaLongCardName": "Mock Card 3 at usb-mock-3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 4,
+     "name": "bluez_card.00_1A_7D_DA_71_13",
+     "driver": "module-bluez5-device.c",
+     "description": "JBL Flip 5",
+     "profiles": [
+      {
+       "name": "a2dp-sink",
+       "description": "High Fidelity Playback (A2DP Sink)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 40,
+       "isAvailable": true
+      },
+      {
+       "name": "headset-head-unit",
+       "description": "Headset Head Unit (HSP/HFP)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 30,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "a2dp-sink",
+     "identifiers": {
+      "serial": "mock_serial_0004",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 4 at usb-mock-4",
+      "bluetoothMac": "00:11:22:33:44:04",
+      "bluetoothCodec": "sbc"
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 5,
+     "name": "bluez_card.38_18_4C_E9_85_B2",
+     "driver": "module-bluez5-device.c",
+     "description": "WH-1000XM4",
+     "profiles": [
+      {
+       "name": "a2dp-sink",
+       "description": "High Fidelity Playback (A2DP Sink)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 40,
+       "isAvailable": true
+      },
+      {
+       "name": "headset-head-unit",
+       "description": "Headset Head Unit (HSP/HFP)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 30,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "a2dp-sink",
+     "identifiers": {
+      "serial": "mock_serial_0005",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "Mock Card 5 at usb-mock-5",
+      "bluetoothMac": "00:11:22:33:44:05",
+      "bluetoothCodec": "sbc"
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    },
+    {
+     "index": 6,
+     "name": "alsa_card.pci-0000_01_00.1",
+     "driver": "module-alsa-card.c",
+     "description": "HDA NVidia",
+     "profiles": [
+      {
+       "name": "output:hdmi-stereo",
+       "description": "Digital Stereo (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5900,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-surround",
+       "description": "Digital Surround 5.1 (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5800,
+       "isAvailable": true
+      },
+      {
+       "name": "output:hdmi-surround71",
+       "description": "Digital Surround 7.1 (HDMI)",
+       "sinks": 1,
+       "sources": 0,
+       "priority": 5700,
+       "isAvailable": true
+      },
+      {
+       "name": "off",
+       "description": "Off",
+       "sinks": 0,
+       "sources": 0,
+       "priority": 0,
+       "isAvailable": true
+      }
+     ],
+     "activeProfile": "output:hdmi-stereo",
+     "identifiers": {
+      "serial": "mock_serial_0006",
+      "busPath": "pci-mock-usb-0:6:1.0",
+      "vendorId": "mock",
+      "productId": "0006",
+      "alsaLongCardName": "Mock Card 6 at usb-mock-6",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "isMuted": false,
+     "bootMuted": null,
+     "bootMuteMatchesCurrent": false,
+     "maxVolume": null
+    }
+   ],
+   "count": 7
+  }
+ },
+ {
+  "call": "DELETE /cards/alsa_card.pci-0000_05_04.0/saved ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "No saved profile found for card 'alsa_card.pci-0000_05_04.0'"
+  }
+ },
+ {
+  "call": "GET /sinks/channels ",
+  "status": 200,
+  "answer": {
+   "stereo": [
+    "front-left",
+    "front-right"
+   ],
+   "quad": [
+    "front-left",
+    "front-right",
+    "rear-left",
+    "rear-right"
+   ],
+   "surround51": [
+    "front-left",
+    "front-right",
+    "front-center",
+    "lfe",
+    "rear-left",
+    "rear-right"
+   ],
+   "surround71": [
+    "front-left",
+    "front-right",
+    "front-center",
+    "lfe",
+    "rear-left",
+    "rear-right",
+    "side-left",
+    "side-right"
+   ],
+   "all": [
+    "front-left",
+    "front-right",
+    "front-center",
+    "lfe",
+    "rear-left",
+    "rear-right",
+    "rear-center",
+    "side-left",
+    "side-right",
+    "mono",
+    "left",
+    "right",
+    "center",
+    "subwoofer"
+   ]
+  }
+ },
+ {
+  "call": "POST /sinks/remap {\"name\": \"zone\", \"description\": \"Küche Süd\", \"masterSink\": \"alsa_output.pci-0000_05_04.0.analog-surround-71\", \"channels\": 2, \"channelMappings\": [{\"outputChannel\": \"front-left\", \"masterChannel\": \"rear-left\"}, {\"outputChannel\": \"front-right\", \"masterChannel\": \"rear-right\"}], \"remix\": false}",
+  "status": 201,
+  "answer": {
+   "name": "zone",
+   "type": "Remap",
+   "state": "Loaded",
+   "description": "Küche Süd",
+   "moduleIndex": 100,
+   "pulseAudioSinkName": "zone",
+   "errorMessage": null,
+   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "slaves": null,
+   "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+   "channels": 2,
+   "channelMappings": [
+    {
+     "outputChannel": "front-left",
+     "masterChannel": "rear-left"
+    },
+    {
+     "outputChannel": "front-right",
+     "masterChannel": "rear-right"
+    }
+   ],
+   "volume": null
+  }
+ },
+ {
+  "call": "POST /sinks/remap {\"name\": \"zone\", \"description\": \"Küche Süd\", \"masterSink\": \"alsa_output.pci-0000_05_04.0.analog-surround-71\", \"channels\": 2, \"channelMappings\": [{\"outputChannel\": \"front-left\", \"masterChannel\": \"rear-left\"}, {\"outputChannel\": \"front-right\", \"masterChannel\": \"rear-right\"}], \"remix\": false}",
+  "status": 409,
+  "answer": {
+   "success": false,
+   "message": "PulseAudio sink 'zone' already exists"
+  }
+ },
+ {
+  "call": "POST /sinks/remap {\"name\": \"bad name\", \"description\": \"Küche Süd\", \"masterSink\": \"alsa_output.pci-0000_05_04.0.analog-surround-71\", \"channels\": 2, \"channelMappings\": [{\"outputChannel\": \"front-left\", \"masterChannel\": \"rear-left\"}, {\"outputChannel\": \"front-right\", \"masterChannel\": \"rear-right\"}], \"remix\": false}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Name 'bad name' does not match expected format (alphanumeric, dots, hyphens, underscores only). (Parameter 'name')"
+  }
+ },
+ {
+  "call": "POST /sinks/remap {\"name\": \"lost\", \"description\": \"Küche Süd\", \"masterSink\": \"\", \"channels\": 2, \"channelMappings\": [{\"outputChannel\": \"front-left\", \"masterChannel\": \"rear-left\"}, {\"outputChannel\": \"front-right\", \"masterChannel\": \"rear-right\"}], \"remix\": false}",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Master sink '' not found. Use /api/devices to list available sinks."
+  }
+ },
+ {
+  "call": "POST /sinks/combine {\"name\": \"both\", \"slaves\": [\"alsa_output.pci-0000_00_1f.3.analog-stereo\", \"alsa_output.pci-0000_05_04.0.analog-surround-71\"]}",
+  "status": 201,
+  "answer": {
+   "name": "both",
+   "type": "Combine",
+   "state": "Loaded",
+   "description": null,
+   "moduleIndex": 101,
+   "pulseAudioSinkName": "both",
+   "errorMessage": null,
+   "createdAt": "2026-12-24T19:00:19.3500415Z",
+   "slaves": [
+    "alsa_output.pci-0000_00_1f.3.analog-stereo",
+    "alsa_output.pci-0000_05_04.0.analog-surround-71"
+   ],
+   "masterSink": null,
+   "channels": null,
+   "channelMappings": null,
+   "volume": null
+  }
+ },
+ {
+  "call": "POST /sinks/combine {\"name\": \"one\", \"slaves\": [\"alsa_output.pci-0000_00_1f.3.analog-stereo\"]}",
+  "status": 201,
+  "answer": {
+   "name": "one",
+   "type": "Combine",
+   "state": "Loaded",
+   "description": null,
+   "moduleIndex": 102,
+   "pulseAudioSinkName": "one",
+   "errorMessage": null,
+   "createdAt": "2026-12-24T19:00:19.365688Z",
+   "slaves": [
+    "alsa_output.pci-0000_00_1f.3.analog-stereo"
+   ],
+   "masterSink": null,
+   "channels": null,
+   "channelMappings": null,
+   "volume": null
+  }
+ },
+ {
+  "call": "GET /sinks ",
+  "status": 200,
+  "answer": {
+   "sinks": [
+    {
+     "name": "both",
+     "type": "Combine",
+     "state": "Loaded",
+     "description": null,
+     "moduleIndex": 101,
+     "pulseAudioSinkName": "both",
+     "errorMessage": null,
+     "createdAt": "2026-12-24T19:00:19.3500415Z",
+     "slaves": [
+      "alsa_output.pci-0000_00_1f.3.analog-stereo",
+      "alsa_output.pci-0000_05_04.0.analog-surround-71"
+     ],
+     "masterSink": null,
+     "channels": null,
+     "channelMappings": null,
+     "volume": null
+    },
+    {
+     "name": "one",
+     "type": "Combine",
+     "state": "Loaded",
+     "description": null,
+     "moduleIndex": 102,
+     "pulseAudioSinkName": "one",
+     "errorMessage": null,
+     "createdAt": "2026-12-24T19:00:19.365688Z",
+     "slaves": [
+      "alsa_output.pci-0000_00_1f.3.analog-stereo"
+     ],
+     "masterSink": null,
+     "channels": null,
+     "channelMappings": null,
+     "volume": null
+    },
+    {
+     "name": "zone",
+     "type": "Remap",
+     "state": "Loaded",
+     "description": "Küche Süd",
+     "moduleIndex": 100,
+     "pulseAudioSinkName": "zone",
+     "errorMessage": null,
+     "createdAt": "2026-12-24T19:00:19.3028609Z",
+     "slaves": null,
+     "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+     "channels": 2,
+     "channelMappings": [
+      {
+       "outputChannel": "front-left",
+       "masterChannel": "rear-left"
+      },
+      {
+       "outputChannel": "front-right",
+       "masterChannel": "rear-right"
+      }
+     ],
+     "volume": null
+    }
+   ],
+   "count": 3
+  }
+ },
+ {
+  "call": "GET /sinks/zone ",
+  "status": 200,
+  "answer": {
+   "name": "zone",
+   "type": "Remap",
+   "state": "Loaded",
+   "description": "Küche Süd",
+   "moduleIndex": 100,
+   "pulseAudioSinkName": "zone",
+   "errorMessage": null,
+   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "slaves": null,
+   "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+   "channels": 2,
+   "channelMappings": [
+    {
+     "outputChannel": "front-left",
+     "masterChannel": "rear-left"
+    },
+    {
+     "outputChannel": "front-right",
+     "masterChannel": "rear-right"
+    }
+   ],
+   "volume": null
+  }
+ },
+ {
+  "call": "GET /sinks/none ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Custom sink 'none' not found"
+  }
+ },
+ {
+  "call": "GET /sinks/zone/status ",
+  "status": 200,
+  "answer": {
+   "name": "zone",
+   "isLoaded": true,
+   "moduleIndex": 100,
+   "state": "Loaded"
+  }
+ },
+ {
+  "call": "POST /sinks/zone/reload ",
+  "status": 200,
+  "answer": {
+   "name": "zone",
+   "type": "Remap",
+   "state": "Loaded",
+   "description": "Küche Süd",
+   "moduleIndex": 103,
+   "pulseAudioSinkName": "zone",
+   "errorMessage": null,
+   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "slaves": null,
+   "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+   "channels": 2,
+   "channelMappings": [
+    {
+     "outputChannel": "front-left",
+     "masterChannel": "rear-left"
+    },
+    {
+     "outputChannel": "front-right",
+     "masterChannel": "rear-right"
+    }
+   ],
+   "volume": null
+  }
+ },
+ {
+  "call": "POST /sinks/none/reload ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Custom sink 'none' not found"
+  }
+ },
+ {
+  "call": "PUT /sinks/zone/volume {\"volume\": 60}",
+  "status": 500,
+  "answer": {
+   "type": "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+   "title": "Internal Server Error",
+   "status": 500,
+   "detail": "Failed to set volume for sink 'zone'"
+  }
+ },
+ {
+  "call": "PUT /sinks/zone/volume {\"volume\": 160}",
+  "status": 500,
+  "answer": {
+   "type": "https://tools.ietf.org/html/rfc9110#section-15.6.1",
+   "title": "Internal Server Error",
+   "status": 500,
+   "detail": "Failed to set volume for sink 'zone'"
+  }
+ },
+ {
+  "call": "PUT /sinks/none/volume {\"volume\": 60}",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Custom sink 'none' not found"
+  }
+ },
+ {
+  "call": "POST /sinks/zone/test-tone {\"durationMs\": 100, \"channelName\": \"front-left\"}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Test tone played successfully",
+   "sinkName": "zone",
+   "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+   "masterChannel": "rear-left",
+   "frequencyHz": 1000,
+   "durationMs": 100
+  }
+ },
+ {
+  "call": "POST /sinks/zone/test-tone {\"durationMs\": 100}",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Test tone played successfully",
+   "sinkName": "zone",
+   "pulseAudioSinkName": "zone",
+   "frequencyHz": 1000,
+   "durationMs": 100,
+   "channelName": null
+  }
+ },
+ {
+  "call": "GET /sinks/import/status ",
+  "status": 200,
+  "answer": {
+   "available": true,
+   "writable": true
+  }
+ },
+ {
+  "call": "GET /sinks/import/scan ",
+  "status": 200,
+  "answer": {
+   "found": 0,
+   "sinks": []
+  }
+ },
+ {
+  "call": "POST /sinks/import {\"lineNumbers\": [9999]}",
+  "status": 200,
+  "answer": {
+   "imported": [],
+   "errors": [
+    "Line 9999: not found"
+   ]
+  }
+ },
+ {
+  "call": "GET /devices ",
+  "status": 200,
+  "answer": {
+   "devices": [
+    {
+     "index": 0,
+     "id": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+     "name": "Built-in Audio Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": true,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1f.3/sound/card0",
+      "vendorId": "8086",
+      "productId": "a170",
+      "alsaLongCardName": "Built-in Audio",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": "Verstärker",
+     "hidden": true,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 0,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 1,
+     "id": "alsa_output.pci-0000_05_04.0.analog-surround-71",
+     "name": "Xonar DX Analog Surround 7.1",
+     "maxChannels": 6,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 6,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:1c.4/0000:05:04.0/sound/card1",
+      "vendorId": "1043",
+      "productId": "8275",
+      "alsaLongCardName": "CMI8788 [Oxygen HD Audio]",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 1,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 2,
+     "id": "alsa_output.usb-Schiit_Audio_Schiit_Modi_3-00.analog-stereo",
+     "name": "Schiit Modi 3 Analog Stereo",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "0001",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/sound/card2",
+      "vendorId": "30be",
+      "productId": "0101",
+      "alsaLongCardName": "Schiit Modi 3",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 2,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 3,
+     "id": "alsa_output.usb-Focusrite_Scarlett_2i2_USB-00.analog-stereo",
+     "name": "Scarlett 2i2 USB Analog Stereo",
+     "maxChannels": 8,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 8,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": "Y7XXXXXX00XXXX",
+      "busPath": "/devices/pci0000:00/0000:00:14.0/usb1/1-3/1-3:1.0/sound/card3",
+      "vendorId": "1235",
+      "productId": "8210",
+      "alsaLongCardName": "Scarlett 2i2 USB",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": [
+      "front-left",
+      "front-right",
+      "rear-left",
+      "rear-right",
+      "front-center",
+      "lfe",
+      "side-left",
+      "side-right"
+     ],
+     "sampleFormat": null,
+     "cardIndex": 3,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 4,
+     "id": "bluez_sink.00_1A_7D_DA_71_13.a2dp_sink",
+     "name": "JBL Flip 5",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "00:1A:7D:DA:71:13",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "JBL Flip 5",
+      "bluetoothMac": "00:1A:7D:DA:71:13",
+      "bluetoothCodec": "sbc"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 4,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 5,
+     "id": "bluez_sink.38_18_4C_E9_85_B2.a2dp_sink",
+     "name": "WH-1000XM4",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 50,
+     "defaultHighLatencyMs": 200,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000
+      ],
+      "supportedBitDepths": [
+       16
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 16
+     },
+     "identifiers": {
+      "serial": "38:18:4C:E9:85:B2",
+      "busPath": null,
+      "vendorId": null,
+      "productId": null,
+      "alsaLongCardName": "WH-1000XM4",
+      "bluetoothMac": "38:18:4C:E9:85:B2",
+      "bluetoothCodec": "ldac"
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 5,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": 6,
+     "id": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+     "name": "HDA NVidia Digital Stereo (HDMI)",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 20,
+     "defaultHighLatencyMs": 100,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": {
+      "serial": null,
+      "busPath": "/devices/pci0000:00/0000:00:01.0/0000:01:00.1/sound/card6",
+      "vendorId": "10de",
+      "productId": "0fb9",
+      "alsaLongCardName": "HDA NVidia",
+      "bluetoothMac": null,
+      "bluetoothCodec": null
+     },
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": 6,
+     "sinkType": null,
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": -1,
+     "id": "both",
+     "name": "both",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 0,
+     "defaultHighLatencyMs": 0,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": null,
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": null,
+     "sinkType": "Combine",
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": -1,
+     "id": "one",
+     "name": "one",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 0,
+     "defaultHighLatencyMs": 0,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": null,
+     "alias": null,
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": null,
+     "sinkType": "Combine",
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    },
+    {
+     "index": -1,
+     "id": "zone",
+     "name": "zone",
+     "maxChannels": 2,
+     "defaultSampleRate": 48000,
+     "defaultLowLatencyMs": 0,
+     "defaultHighLatencyMs": 0,
+     "isDefault": false,
+     "capabilities": {
+      "supportedSampleRates": [
+       44100,
+       48000,
+       96000,
+       192000
+      ],
+      "supportedBitDepths": [
+       16,
+       24,
+       32
+      ],
+      "maxChannels": 2,
+      "preferredSampleRate": 48000,
+      "preferredBitDepth": 24
+     },
+     "identifiers": null,
+     "alias": "Küche Süd",
+     "hidden": false,
+     "channelMap": null,
+     "sampleFormat": null,
+     "cardIndex": null,
+     "sinkType": "Remap",
+     "capabilitySource": null,
+     "isOffProfile": false,
+     "cardName": null,
+     "bitDepth": null
+    }
+   ],
+   "count": 10,
+   "defaultDevice": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+   "backend": "mock"
+  }
+ },
+ {
+  "call": "DELETE /sinks/zone ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Sink 'zone' deleted"
+  }
+ },
+ {
+  "call": "DELETE /sinks/zone ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Custom sink 'zone' not found"
+  }
+ },
+ {
+  "call": "DELETE /sinks/both ",
+  "status": 200,
+  "answer": {
+   "success": true,
+   "message": "Sink 'both' deleted"
   }
  },
  {
@@ -3016,7 +4408,7 @@
        "zoneName": null,
        "relayState": "On",
        "isActive": true,
-       "lastActivated": "2026-12-24T17:03:35.3437294Z",
+       "lastActivated": "2026-12-24T19:00:19.8329865Z",
        "scheduledOffTime": null,
        "isOverridden": true,
        "onDelaySeconds": 0.5
@@ -3160,8 +4552,8 @@
      "zoneName": null,
      "relayState": "On",
      "isActive": true,
-     "lastActivated": "2026-12-24T17:03:35.3437294Z",
-     "scheduledOffTime": "2026-12-24T17:03:40.3437294Z",
+     "lastActivated": "2026-12-24T19:00:19.8329865Z",
+     "scheduledOffTime": "2026-12-24T19:00:24.8329865Z",
      "isOverridden": false,
      "onDelaySeconds": 0.5
     },
@@ -3530,7 +4922,7 @@
   "call": "POST /triggers/boards {\"channelCount\": 2, \"boardType\": \"Virtual\"}",
   "status": 201,
   "answer": {
-   "boardId": "VIRTUAL:07cc0759",
+   "boardId": "VIRTUAL:29bf6669",
    "displayName": null,
    "boardType": "Virtual",
    "isConnected": true,
@@ -3648,7 +5040,7 @@
    "currentRelayStates": 0,
    "startupBehavior": "AllOff",
    "shutdownBehavior": "AllOff",
-   "serialNumber": "VIRTUAL:07cc0759",
+   "serialNumber": "VIRTUAL:29bf6669",
    "gpio": null
   }
  },
@@ -3675,7 +5067,7 @@
    "enabled": false,
    "boards": [
     {
-     "boardId": "VIRTUAL:07cc0759",
+     "boardId": "VIRTUAL:29bf6669",
      "displayName": null,
      "boardType": "Virtual",
      "isConnected": false,
