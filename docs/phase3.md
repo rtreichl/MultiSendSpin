@@ -29,5 +29,6 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
   Rechten wie in `dac-test.sh`. Pins je Kanal, 400 Schaltvorgänge, dreimal abziehen, Neustart.
 - `tests/audio/recovery.sh`: ein Relais ohne Verzögerung folgt der Wiedergabe in allen Ausfalltests.
 - `tests/contract/contract.py`: 83 von 83 Aufrufen wie die Baseline.
-- **Nicht geprüft:** ein echtes Board.
-- **Nicht geprüft:** ob der serielle Kernel-Treiber `ftdi_sio` das Board sauber abgibt, der Testkernel hat ihn nicht.
+- Echtes FT245R-Board am Raspberry Pi (arm64, Docker): vom Nutzer am 2026-12-24 bestätigt, Wiedergabe ohne
+  bemerktes Stocken. Umstecken des DACs während der Wiedergabe ist noch nicht zurückgemeldet.
+- **Offen:** ob auf dem Host der serielle Kernel-Treiber `ftdi_sio` geladen war und das Board abgeben musste.
