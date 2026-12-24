@@ -233,6 +233,7 @@ fn remember(app: &App, found: &[Device]) {
     if renamed.is_empty() {
         return;
     }
+    app.triggers.rename_sinks(&renamed);
     let result = app.saved_players.update(|players| {
         for player in players.values_mut() {
             if let Some((old, new)) = renamed.iter().find(|(old, _)| *old == player.device) {

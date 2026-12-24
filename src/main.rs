@@ -11,6 +11,7 @@ mod error;
 mod logs;
 mod player;
 mod signalr;
+mod triggers;
 
 use std::sync::Arc;
 
@@ -75,6 +76,7 @@ async fn main() {
             },
             app.players.broadcast(&app),
             app.discovery.run(),
+            app.triggers.run(&app.status),
         )
     };
     tokio::select! {
@@ -85,6 +87,7 @@ async fn main() {
     tracing::info!("Shutting down");
     app.status.send("ServerShuttingDown", &[]);
     app.players.stop_all().await;
+    app.triggers.shutdown().await;
     // Returning would wait for threads that are stuck in PulseAudio.
     std::process::exit(0);
 }

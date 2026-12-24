@@ -15,6 +15,7 @@ use crate::env::Env;
 use crate::logs::Logs;
 use crate::player::Players;
 use crate::signalr::{self, Hub};
+use crate::triggers::Triggers;
 
 pub struct App {
     pub env: Env,
@@ -28,6 +29,7 @@ pub struct App {
     pub devices: Devices,
     pub players: Players,
     pub discovery: Discovery,
+    pub triggers: Arc<Triggers>,
     pub test_tone: tokio::sync::Mutex<()>,
     startup: Mutex<Vec<Phase>>,
 }
@@ -63,6 +65,7 @@ impl App {
             saved_devices: YamlFile::load(&dir, "devices.yaml"),
             settings: YamlFile::load(&dir, "settings.yaml"),
             onboarding: YamlFile::load(&dir, "onboarding.yaml"),
+            triggers: Arc::new(Triggers::new(&dir, env.mock)),
             env,
             logs,
             status: Hub::default(),

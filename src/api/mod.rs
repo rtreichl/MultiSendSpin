@@ -5,6 +5,7 @@ mod diagnostics;
 mod logs;
 mod players;
 mod system;
+mod triggers;
 
 use std::sync::Arc;
 
@@ -31,6 +32,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(devices::routes())
         .merge(logs::routes())
         .merge(diagnostics::routes())
+        .merge(triggers::routes())
         // shortcut: empty lists for what is not built yet, replace with phases 2 to 4 of docs/design.md.
         .route(
             "/cards",
@@ -39,14 +41,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/sinks",
             get(|| async { Json(json!({ "sinks": [], "count": 0 })) }),
-        )
-        .route(
-            "/triggers",
-            get(|| async { Json(json!({ "enabled": false, "boards": [], "totalChannels": 0 })) }),
-        )
-        .route(
-            "/triggers/devices/all",
-            get(|| async { Json(json!({ "devices": [], "count": 0 })) }),
         )
         .route("/line-ins", get(|| async { Json(json!([])) }))
         .route("/line-ins/devices", get(|| async { Json(json!([])) }))

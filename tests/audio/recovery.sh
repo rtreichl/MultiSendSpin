@@ -46,7 +46,14 @@ api localhost:8096/api/devices | grep -q 'Küche Süd' || fail "device name is w
 api -X POST localhost:8096/api/players -H 'Content-Type: application/json' \
     -d "{\"name\":\"Küche\",\"device\":\"dac\",\"volume\":80${url:+,\"serverUrl\":\"$url\"}}" >/dev/null
 api -X PUT localhost:8096/api/players/K%C3%BCche/auto-resume -H 'Content-Type: application/json' -d '{"enabled":true}' >/dev/null
+# A relay without delays has to follow the player in every scenario.
+json() { api -X "$1" "localhost:8096/api/triggers$2" -H 'Content-Type: application/json' -d "$3" >/dev/null; }
+relay() { api localhost:8096/api/triggers | grep -q "\"relayState\":\"$1\""; }
+json PUT /enabled '{"enabled":true}'
+json POST /boards '{"boardId":"VIRTUAL:1","boardType":"Virtual","channelCount":1}'
+json PUT /boards/VIRTUAL:1/1 '{"customSinkNames":["dac"],"offDelaySeconds":0}'
 wait_for 25 "playing" is state Playing
+wait_for 2 "relay on" relay On
 wait_for 5 "sound" sounds
 wait_for 10 "volume from the server" is volume 42
 api -X PUT localhost:8096/api/players/K%C3%BCche/volume -H 'Content-Type: application/json' -d '{"volume":55}' >/dev/null
@@ -70,7 +77,7 @@ two)    # One room breaks, then PulseAudio hangs. The rest must go on.
             sleep 0.5
         done
         echo "ok   $scenario: PulseAudio hangs, the web server does not" ;;
-server) kill -9 "$server"; wait_for 10 "loss noticed" isnt state Playing; sleep 3; server again ;;
+server) kill -9 "$server"; wait_for 10 "loss noticed" isnt state Playing; wait_for 2 "relay off" relay Off; sleep 3; server again ;;
 frozen) kill -STOP "$server"; wait_for 40 "loss noticed" isnt state Playing; kill -9 "$server"; server again ;;
 sink)   # Several times, because the teardown races with PulseAudio's own.
         for round in 1 2 3 4 5; do
@@ -83,6 +90,7 @@ esac
 if [ "$scenario" != mdns ] && [ "$scenario" != two ]; then
     wait_for 45 "playing again" is state Playing
     wait_for 5 "sound again" sounds
+    wait_for 2 "relay on again" relay On
     is volume 55 || fail "the volume changed to $(field volume)"
 fi
 threads=$(ls /proc/$app/task | wc -l); [ "$threads" -lt 60 ] || fail "$threads threads"

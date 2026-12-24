@@ -494,9 +494,28 @@ impl Players {
     }
 
     /// Tells the browsers about changes, at most ten times a second.
+    /// Name and sink of every player that plays right now.
+    fn playing(&self, app: &App) -> Vec<(String, String)> {
+        let playing = |player: &Player| player.status.lock().state == State::Playing;
+        let names: Vec<String> = {
+            let list = self.list.lock();
+            let playing = list.iter().filter(|(_, player)| playing(player));
+            playing.map(|(name, _)| name.clone()).collect()
+        };
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let setting = saved(app, &name).ok()?.device;
+                let device = app.devices.for_player(&setting);
+                Some((name, device.map_or(setting, |device| device.id)))
+            })
+            .collect()
+    }
+
     pub async fn broadcast(&self, app: &App) {
         loop {
             self.changed.notified().await;
+            app.triggers.sync(self.playing(app));
             app.status.send(
                 "PlayerStatusUpdate",
                 &[json!({ "players": self.views(app) })],

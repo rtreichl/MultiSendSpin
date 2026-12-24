@@ -1,0 +1,1052 @@
+//! Switches amplifiers with relay boards while music plays.
+//!
+//! Everything only changes which channels should be on. `apply` brings the boards in line with that,
+//! so a board that was unplugged gets its relays back without anybody asking.
+
+mod ftdi;
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+use tokio::time::Instant;
+
+use crate::config::{
+    self, Behavior, BoardConfig, BoardType, TriggerConfig, Triggers as Saved, YamlFile,
+};
+use crate::error::{Error, Result};
+use crate::signalr::Hub;
+
+/// How often boards are looked for. USB events do not reach a container.
+const INTERVAL: Duration = Duration::from_secs(2);
+
+/// A relay board that is plugged in.
+#[derive(Clone)]
+struct Found {
+    id: String,
+    /// Names the USB port. Boards that were set up by port keep this id.
+    port_id: Option<String>,
+    kind: BoardType,
+    serial: Option<String>,
+    description: String,
+    channels: u8,
+    channels_known: bool,
+    usb_path: Option<String>,
+    path_based: bool,
+    access_error: Option<String>,
+    /// Different after every plugging.
+    plugged: String,
+    /// None for simulated boards.
+    usb: Option<nusb::DeviceInfo>,
+}
+
+enum Hardware {
+    Usb,
+    Mock(Mutex<Vec<Found>>),
+}
+
+impl Hardware {
+    /// The boards that are plugged in, under the ids that the settings use for them.
+    fn list(&self, boards: &[BoardConfig]) -> std::result::Result<Vec<Found>, String> {
+        let mut found = match self {
+            Self::Usb => ftdi::list()?,
+            Self::Mock(boards) => boards.lock().clone(),
+        };
+        let configured = |id: &str| boards.iter().any(|board| board.board_id == id);
+        for board in &mut found {
+            if let Some(port) = board.port_id.as_ref().filter(|id| configured(id)) {
+                board.id.clone_from(port);
+                board.path_based = true;
+            } else if let Some(serial) = board.serial.as_ref().filter(|id| configured(id)) {
+                // Old versions used the plain serial number.
+                if !board.path_based {
+                    board.id.clone_from(serial);
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// An open board.
+struct Link {
+    /// None for virtual and simulated boards.
+    usb: Option<ftdi::Link>,
+    plugged: String,
+    channel_count: u8,
+    written: u16,
+}
+
+impl Link {
+    fn open(
+        found: Option<&Found>,
+        channel_count: u8,
+        wanted: u16,
+    ) -> std::result::Result<Self, String> {
+        let usb = found.and_then(|found| found.usb.as_ref());
+        Ok(Self {
+            usb: usb
+                .map(|usb| ftdi::Link::open(usb, ftdi::pins(channel_count, wanted)))
+                .transpose()?,
+            plugged: found.map(|found| found.plugged.clone()).unwrap_or_default(),
+            channel_count,
+            written: wanted,
+        })
+    }
+
+    fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
+        if (channel_count, wanted) != (self.channel_count, self.written) {
+            if let Some(usb) = &mut self.usb {
+                usb.set(ftdi::pins(channel_count, wanted))?;
+            }
+            (self.channel_count, self.written) = (channel_count, wanted);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default)]
+struct Channel {
+    /// Whether the relay should be on.
+    on: bool,
+    /// Whether playback or the override wants it on. A manual test does not change this.
+    active: bool,
+    overridden: bool,
+    players: BTreeSet<String>,
+    on_at: Option<Instant>,
+    off_at: Option<Instant>,
+    last_activated: Option<String>,
+}
+
+impl Channel {
+    fn activate(&mut self) {
+        self.on_at = None;
+        self.off_at = None;
+        self.on = true;
+        self.active = true;
+        self.last_activated = Some(jiff::Timestamp::now().to_string());
+    }
+
+    fn deactivate(&mut self) {
+        self.on_at = None;
+        self.off_at = None;
+        self.on = false;
+        self.active = false;
+    }
+
+    /// Switches off after the delay, if playback had switched it on.
+    fn release(&mut self, config: &TriggerConfig, now: Instant) {
+        self.on_at = None;
+        if self.active {
+            if config.off_delay_seconds == 0 {
+                self.deactivate();
+            } else {
+                self.off_at = Some(now + Duration::from_secs(config.off_delay_seconds.into()));
+            }
+        }
+    }
+
+    /// Only a player that starts or the last one that stops changes the relay.
+    fn follow(&mut self, players: BTreeSet<String>, config: &TriggerConfig, now: Instant) {
+        let started = players.difference(&self.players).next().is_some();
+        let stopped = players.is_empty() && !self.players.is_empty();
+        self.players = players;
+        if self.overridden {
+            return;
+        }
+        if started {
+            self.off_at = None;
+            if self.active || config.on_delay_seconds == 0.0 {
+                self.activate();
+            } else if self.on_at.is_none() {
+                self.on_at = Some(
+                    now + Duration::try_from_secs_f64(config.on_delay_seconds).unwrap_or_default(),
+                );
+            }
+        } else if stopped {
+            self.release(config, now);
+        }
+    }
+
+    fn expire(&mut self, now: Instant) {
+        if self.on_at.is_some_and(|at| at <= now) {
+            self.activate();
+        }
+        if self.off_at.is_some_and(|at| at <= now) {
+            self.deactivate();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Board {
+    channels: [Channel; 16],
+    connected: bool,
+    /// Whether it was ever open, to tell a return from the first time.
+    known: bool,
+    error: Option<String>,
+    serial: Option<String>,
+    usb_path: Option<String>,
+    path_based: bool,
+}
+
+impl Board {
+    fn new(startup: Behavior) -> Self {
+        let mut board = Self::default();
+        // shortcut: NoChange also starts with all relays off like the C# version, read the pins
+        // before the chip is reset if somebody needs it.
+        for channel in &mut board.channels {
+            channel.on = startup == Behavior::AllOn;
+        }
+        board
+    }
+
+    fn wanted(&self, channel_count: u8) -> u16 {
+        (0..usize::from(channel_count))
+            .filter(|index| self.channels[*index].on)
+            .fold(0, |bits, index| bits | 1 << index)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    boards: HashMap<String, Board>,
+    /// Player and sink of everything that plays right now.
+    playing: Vec<(String, String)>,
+    /// Set at the end of the program, when playback no longer counts.
+    closing: bool,
+}
+
+pub struct Triggers {
+    saved: YamlFile<Saved>,
+    hardware: Hardware,
+    state: Mutex<State>,
+    /// Held while boards are used, which can take seconds. Locked before `state`, never after it.
+    links: Mutex<HashMap<String, Link>>,
+    wake: Notify,
+}
+
+/// What a board can be changed to. Missing values stay as they are.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BoardChange {
+    display_name: Option<String>,
+    channel_count: Option<u8>,
+    startup_behavior: Option<Behavior>,
+    shutdown_behavior: Option<Behavior>,
+}
+
+impl Triggers {
+    pub fn new(dir: &Path, mock: bool) -> Self {
+        let saved = YamlFile::<Saved>::load(dir, "triggers.yaml");
+        if saved.read(|config| config::normalize_triggers(&mut config.clone())) {
+            if let Err(error) = saved.update(config::normalize_triggers) {
+                tracing::error!("{error}");
+            }
+        }
+        let triggers = Self {
+            hardware: if mock {
+                Hardware::Mock(Mutex::new(mock_boards()))
+            } else {
+                Hardware::Usb
+            },
+            state: Mutex::default(),
+            links: Mutex::default(),
+            wake: Notify::new(),
+            saved,
+        };
+        triggers.start_boards();
+        triggers
+    }
+
+    /// Prepares every board with its startup behavior.
+    fn start_boards(&self) {
+        let config = self.saved.read(Clone::clone);
+        let mut state = self.state.lock();
+        if config.enabled {
+            for board in &config.boards {
+                state
+                    .boards
+                    .entry(board.board_id.clone())
+                    .or_insert_with(|| Board::new(board.startup_behavior));
+            }
+        }
+    }
+
+    /// Watches the timers and the boards until the program ends.
+    pub async fn run(self: &Arc<Self>, hub: &Hub) {
+        loop {
+            for (id, name) in self.apply().await {
+                let message = format!("Relay board '{name}' reconnected");
+                hub.send(
+                    "TriggerBoardReconnected",
+                    &[json!({ "boardId": id, "message": message })],
+                );
+            }
+            let next = Instant::now() + INTERVAL;
+            let timer = {
+                let state = self.state.lock();
+                let channels = state.boards.values().flat_map(|board| &board.channels);
+                channels.flat_map(|c| [c.on_at, c.off_at]).flatten().min()
+            };
+            tokio::select! {
+                () = self.wake.notified() => {}
+                () = tokio::time::sleep_until(timer.map_or(next, |timer| timer.min(next))) => {}
+            }
+        }
+    }
+
+    /// Brings the boards in line with what is wanted. Returns id and name of boards that came back.
+    async fn apply(self: &Arc<Self>) -> Vec<(String, String)> {
+        // On its own thread it also finishes when nobody waits for the result any more.
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.apply_now(Instant::now()))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!("Switching relays failed: {error}");
+                Vec::new()
+            })
+    }
+
+    fn apply_now(&self, now: Instant) -> Vec<(String, String)> {
+        let mut links = self.links.lock();
+        let config = self.saved.read(Clone::clone);
+        let boards = if config.enabled {
+            config.boards
+        } else {
+            Vec::new()
+        };
+        for state in self.state.lock().boards.values_mut() {
+            state.channels.iter_mut().for_each(|c| c.expire(now));
+        }
+        // Boards that were removed or switched off as a whole.
+        links.retain(|id, link| {
+            let used = boards.iter().any(|board| board.board_id == *id);
+            if !used {
+                if let Err(error) = link.set(link.channel_count, 0) {
+                    tracing::warn!("Relay board '{id}': {error}");
+                }
+            }
+            used
+        });
+        if boards.is_empty() {
+            return Vec::new();
+        }
+        let found = self.hardware.list(&boards);
+        let mut returned = Vec::new();
+        for board in &boards {
+            let id = &board.board_id;
+            let Some(wanted) = self
+                .state
+                .lock()
+                .boards
+                .get(id)
+                .map(|state| state.wanted(board.channel_count))
+            else {
+                continue;
+            };
+            let device = match &found {
+                Ok(found) => found.iter().find(|device| device.id == *id),
+                Err(_) => None,
+            };
+            let link = links.remove(id);
+            let result = if board.board_type == BoardType::Virtual || device.is_some() {
+                let plugged = device
+                    .map(|device| device.plugged.as_str())
+                    .unwrap_or_default();
+                match link.filter(|link| link.plugged == plugged) {
+                    Some(mut link) => link.set(board.channel_count, wanted).map(|()| link),
+                    None => Link::open(device, board.channel_count, wanted),
+                }
+            } else if let Err(error) = &found {
+                Err(error.clone())
+            } else if matches!(board.board_type, BoardType::Ftdi | BoardType::Unknown) {
+                Err("The relay board is not plugged in.".into())
+            } else {
+                Err(unsupported(board.board_type))
+            };
+            let mut state = self.state.lock();
+            let Some(state) = state.boards.get_mut(id) else {
+                continue;
+            };
+            if let Some(device) = device {
+                state.serial.clone_from(&device.serial);
+                state.usb_path.clone_from(&device.usb_path);
+                state.path_based = device.path_based;
+            }
+            let name = board.display_name.as_ref().unwrap_or(id);
+            match result {
+                Ok(link) => {
+                    if !state.connected {
+                        tracing::info!("Relay board '{name}' connected, relays {wanted:#b}");
+                        if state.known {
+                            returned.push((id.clone(), name.clone()));
+                        }
+                    }
+                    state.connected = true;
+                    state.known = true;
+                    state.error = None;
+                    links.insert(id.clone(), link);
+                }
+                Err(error) => {
+                    // It is tried again every few seconds, one message is enough.
+                    if state.error.as_ref() != Some(&error) {
+                        tracing::warn!("Relay board '{name}': {error}");
+                    }
+                    state.connected = false;
+                    state.error = Some(error);
+                }
+            }
+        }
+        returned
+    }
+
+    /// Takes over what plays right now, as pairs of player and sink.
+    pub fn sync(&self, playing: Vec<(String, String)>) {
+        self.state.lock().playing = playing;
+        self.follow_players();
+        self.wake.notify_one();
+    }
+
+    fn follow_players(&self) {
+        let config = self.saved.read(Clone::clone);
+        let now = Instant::now();
+        let state = &mut *self.state.lock();
+        if state.closing {
+            return;
+        }
+        for board in &config.boards {
+            let Some(channels) = state.boards.get_mut(&board.board_id) else {
+                continue;
+            };
+            for (channel, number) in channels.channels.iter_mut().zip(1..=board.channel_count) {
+                let trigger = board.trigger(number);
+                let players = state
+                    .playing
+                    .iter()
+                    .filter(|(_, sink)| {
+                        let mut names = trigger.custom_sink_names.iter();
+                        names.any(|name| name.eq_ignore_ascii_case(sink))
+                    })
+                    .map(|(player, _)| player.clone())
+                    .collect();
+                channel.follow(players, &trigger, now);
+            }
+        }
+    }
+
+    /// A sink got a new name, for example after its card was plugged in again.
+    pub fn rename_sinks(&self, renamed: &[(String, String)]) {
+        let new_name = |name: &str| renamed.iter().find(|(old, _)| old == name);
+        let affected = self.saved.read(|config| {
+            let mut triggers = config.boards.iter().flat_map(|board| &board.triggers);
+            triggers.any(|t| t.custom_sink_names.iter().any(|n| new_name(n).is_some()))
+        });
+        if !affected {
+            return;
+        }
+        let result = self.saved.update(|config| {
+            for trigger in config.boards.iter_mut().flat_map(|b| &mut b.triggers) {
+                for name in &mut trigger.custom_sink_names {
+                    if let Some((_, new)) = new_name(name) {
+                        name.clone_from(new);
+                    }
+                }
+            }
+        });
+        if let Err(error) = result {
+            tracing::error!("{error}");
+        }
+    }
+
+    pub async fn set_enabled(self: &Arc<Self>, enabled: bool) -> Result<()> {
+        self.saved.update(|config| config.enabled = enabled)?;
+        tracing::info!("Relays {}", if enabled { "enabled" } else { "disabled" });
+        if !enabled {
+            self.state.lock().boards.clear();
+        }
+        self.start_boards();
+        self.follow_players();
+        self.changed().await;
+        Ok(())
+    }
+
+    /// Switches the relays now and lets `run` look at the timers again.
+    async fn changed(self: &Arc<Self>) {
+        self.apply().await;
+        self.wake.notify_one();
+    }
+
+    pub async fn add(
+        self: &Arc<Self>,
+        id: Option<String>,
+        name: Option<String>,
+        kind: BoardType,
+        channel_count: u8,
+    ) -> Result<String> {
+        let id = match id.filter(|id| !id.trim().is_empty()) {
+            Some(id) => id,
+            None if kind == BoardType::Virtual => {
+                format!("VIRTUAL:{}", &config::new_id()[..8])
+            }
+            None if kind == BoardType::Gpio => return Err(not_supported(kind)),
+            None => return Err(Error::bad_request("Board ID is required")),
+        };
+        valid_count(kind, channel_count)?;
+        let mut board = BoardConfig {
+            board_id: id.clone(),
+            display_name: name.filter(|name| !name.trim().is_empty()),
+            board_type: kind,
+            channel_count,
+            ..BoardConfig::default()
+        };
+        if kind != BoardType::Virtual {
+            let this = self.clone();
+            let found = tokio::task::spawn_blocking(move || this.hardware.list(&[]))
+                .await
+                .map_err(|error| Error::internal(error.to_string()))?
+                .map_err(Error::internal)?;
+            let device = found.into_iter().find(|device| device.id == id);
+            if let Some(device) = device {
+                board.board_type = device.kind;
+                board.usb_path = device.usb_path;
+            } else if !matches!(kind, BoardType::Ftdi | BoardType::Unknown) {
+                return Err(not_supported(kind));
+            }
+        }
+        self.saved.update(|config| {
+            if config.boards.iter().any(|board| board.board_id == id) {
+                return Err(Error::conflict(format!("Board '{id}' already exists")));
+            }
+            config.boards.push(board);
+            Ok(())
+        })??;
+        tracing::info!("Relay board '{id}' added");
+        self.start_boards();
+        self.changed().await;
+        Ok(id)
+    }
+
+    pub async fn change(self: &Arc<Self>, id: &str, change: BoardChange) -> Result<()> {
+        let kind = self.board(id)?.board_type;
+        if let Some(count) = change.channel_count {
+            valid_count(kind, count)?;
+        }
+        self.saved.update(|config| {
+            if let Some(board) = config.boards.iter_mut().find(|b| b.board_id == id) {
+                if let Some(name) = change.display_name {
+                    board.display_name = Some(name).filter(|name| !name.trim().is_empty());
+                }
+                if let Some(count) = change.channel_count {
+                    board.channel_count = count;
+                    board.triggers.retain(|trigger| trigger.channel <= count);
+                }
+                board.startup_behavior = change.startup_behavior.unwrap_or(board.startup_behavior);
+                board.shutdown_behavior =
+                    change.shutdown_behavior.unwrap_or(board.shutdown_behavior);
+            }
+        })?;
+        if let Some(count) = change.channel_count {
+            if let Some(board) = self.state.lock().boards.get_mut(id) {
+                // Channels that no longer exist must not come back switched on.
+                board.channels[usize::from(count)..].fill(Channel::default());
+            }
+        }
+        self.changed().await;
+        Ok(())
+    }
+
+    pub async fn remove(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.board(id)?;
+        self.saved
+            .update(|config| config.boards.retain(|board| board.board_id != id))?;
+        self.state.lock().boards.remove(id);
+        tracing::info!("Relay board '{id}' removed");
+        self.changed().await;
+        Ok(())
+    }
+
+    /// Opens the board again and gives it the relays it had.
+    pub async fn reconnect(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.board(id)?;
+        let (this, board) = (self.clone(), id.to_string());
+        // The lock can be held for seconds by a board that does not answer.
+        let closed = tokio::task::spawn_blocking(move || this.links.lock().remove(&board));
+        drop(closed.await);
+        self.changed().await;
+        Ok(())
+    }
+
+    pub async fn configure(self: &Arc<Self>, id: &str, trigger: TriggerConfig) -> Result<()> {
+        let channel = trigger.channel;
+        self.channel(id, channel)?;
+        let unassigned = trigger.custom_sink_names.is_empty();
+        self.saved.update(|config| {
+            if let Some(board) = config.boards.iter_mut().find(|b| b.board_id == id) {
+                board.triggers.retain(|trigger| trigger.channel != channel);
+                board.triggers.push(trigger);
+                board.triggers.sort_by_key(|trigger| trigger.channel);
+            }
+        })?;
+        self.follow_players();
+        if unassigned {
+            if let Some(board) = self.state.lock().boards.get_mut(id) {
+                let state = &mut board.channels[usize::from(channel) - 1];
+                // Only what playback switched on. A relay that is held on by hand stays.
+                if state.active && !state.overridden {
+                    state.deactivate();
+                }
+            }
+        }
+        self.changed().await;
+        Ok(())
+    }
+
+    /// Switches a relay by hand. Playback takes over again with the next start or stop.
+    pub async fn test(self: &Arc<Self>, id: &str, channel: u8, on: bool) -> Result<()> {
+        self.connected_channel(id, channel, |state| {
+            if state.on_at.take().is_some() {
+                state.active = on;
+            }
+            if on {
+                state.off_at = None;
+            }
+            state.on = on;
+        })?;
+        self.changed().await;
+        let failed = {
+            let state = self.state.lock();
+            let board = state.boards.get(id);
+            board.is_none_or(|board| !board.connected)
+        };
+        if failed {
+            return Err(Error::internal("Failed to control relay"));
+        }
+        tracing::info!(
+            "Relay {channel} of board '{id}' switched {} by hand",
+            if on { "on" } else { "off" }
+        );
+        Ok(())
+    }
+
+    /// Holds a relay on, whatever plays.
+    pub async fn hold(self: &Arc<Self>, id: &str, channel: u8, on: bool) -> Result<()> {
+        let trigger = self.board(id)?.trigger(channel);
+        self.connected_channel(id, channel, |state| {
+            if on {
+                state.overridden = true;
+                state.activate();
+            } else if std::mem::take(&mut state.overridden) {
+                if state.players.is_empty() {
+                    state.release(&trigger, Instant::now());
+                } else {
+                    state.activate();
+                }
+            }
+        })?;
+        tracing::info!(
+            "Relay {channel} of board '{id}' is {}",
+            if on { "held on" } else { "released" }
+        );
+        self.changed().await;
+        Ok(())
+    }
+
+    fn connected_channel(
+        &self,
+        id: &str,
+        channel: u8,
+        act: impl FnOnce(&mut Channel),
+    ) -> Result<()> {
+        self.channel(id, channel)?;
+        let mut state = self.state.lock();
+        match state.boards.get_mut(id).filter(|board| board.connected) {
+            Some(board) => act(&mut board.channels[usize::from(channel) - 1]),
+            None => return Err(Error::bad_request("Board not connected")),
+        }
+        Ok(())
+    }
+
+    fn board(&self, id: &str) -> Result<BoardConfig> {
+        self.saved
+            .read(|config| config.boards.iter().find(|b| b.board_id == id).cloned())
+            .ok_or_else(|| Error::not_found(format!("Board '{id}' not found")))
+    }
+
+    fn channel(&self, id: &str, channel: u8) -> Result<()> {
+        let count = self.board(id)?.channel_count;
+        if (1..=count).contains(&channel) {
+            Ok(())
+        } else {
+            Err(Error::bad_request(format!(
+                "Channel must be between 1 and {count}"
+            )))
+        }
+    }
+
+    /// Leaves the relays as the settings of each board ask for.
+    pub async fn shutdown(self: &Arc<Self>) {
+        let config = self.saved.read(Clone::clone);
+        {
+            let mut state = self.state.lock();
+            state.closing = true;
+            for board in &config.boards {
+                let Some(state) = state.boards.get_mut(&board.board_id) else {
+                    continue;
+                };
+                for channel in &mut state.channels {
+                    channel.on_at = None;
+                    channel.off_at = None;
+                    match board.shutdown_behavior {
+                        Behavior::AllOff => channel.on = false,
+                        Behavior::AllOn => channel.on = true,
+                        Behavior::NoChange => {}
+                    }
+                }
+            }
+        }
+        if tokio::time::timeout(Duration::from_secs(3), self.apply())
+            .await
+            .is_err()
+        {
+            tracing::warn!("The relay boards did not answer in time");
+        }
+    }
+
+    pub fn status(&self, sink_name: impl Fn(&str) -> String) -> Value {
+        let config = self.saved.read(Clone::clone);
+        let boards: Vec<_> = config
+            .boards
+            .iter()
+            .map(|board| self.view(board, config.enabled, &sink_name))
+            .collect();
+        let channels: u32 = config
+            .boards
+            .iter()
+            .map(|b| u32::from(b.channel_count))
+            .sum();
+        json!({ "enabled": config.enabled, "boards": boards, "totalChannels": channels })
+    }
+
+    pub fn board_status(&self, id: &str, sink_name: impl Fn(&str) -> String) -> Result<Value> {
+        let board = self.board(id)?;
+        Ok(self.view(&board, self.saved.read(|config| config.enabled), &sink_name))
+    }
+
+    fn view(&self, board: &BoardConfig, enabled: bool, name: &impl Fn(&str) -> String) -> Value {
+        let state = self.state.lock();
+        let off = Board::default();
+        let state = state.boards.get(&board.board_id).unwrap_or(&off);
+        let now = Instant::now();
+        let channels = (1..=board.channel_count).zip(&state.channels);
+        let triggers: Vec<_> = channels
+            .map(|(number, channel)| {
+                let trigger = board.trigger(number);
+                let names = &trigger.custom_sink_names;
+                json!({
+                    "channel": number,
+                    "customSinkNames": names,
+                    "customSinkDisplayNames": names.iter().map(|n| name(n)).collect::<Vec<_>>(),
+                    "offDelaySeconds": trigger.off_delay_seconds,
+                    "onDelaySeconds": trigger.on_delay_seconds,
+                    "zoneName": trigger.zone_name,
+                    "relayState": match (state.connected, channel.on) {
+                        (false, _) => "Unknown",
+                        (true, true) => "On",
+                        (true, false) => "Off",
+                    },
+                    "isActive": channel.active,
+                    "lastActivated": channel.last_activated,
+                    "scheduledOffTime": channel.off_at.map(|at| {
+                        (jiff::Timestamp::now() + at.saturating_duration_since(now)).to_string()
+                    }),
+                    "isOverridden": channel.overridden,
+                })
+            })
+            .collect();
+        json!({
+            "boardId": board.board_id,
+            "displayName": board.display_name,
+            "boardType": board.board_type,
+            "isConnected": state.connected,
+            "state": match (enabled, state.connected, &state.error) {
+                (false, ..) => "Disabled",
+                (_, true, _) => "Connected",
+                (_, _, Some(_)) => "Error",
+                _ => "Disconnected",
+            },
+            "channelCount": board.channel_count,
+            "usbPath": state.usb_path.as_ref().or(board.usb_path.as_ref()),
+            "isPortBased": state.path_based,
+            "errorMessage": state.error,
+            "triggers": triggers,
+            "currentRelayStates": if state.connected { state.wanted(board.channel_count) } else { 0 },
+            "startupBehavior": board.startup_behavior,
+            "shutdownBehavior": board.shutdown_behavior,
+            "serialNumber": state.serial,
+            "gpio": board.gpio,
+        })
+    }
+
+    /// Every board that is plugged in, also the ones that are not set up.
+    pub async fn devices(self: &Arc<Self>) -> Result<Value> {
+        let this = self.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let boards = this.saved.read(|config| config.boards.clone());
+            this.hardware.list(&boards)
+        })
+        .await
+        .map_err(|error| Error::internal(error.to_string()))?
+        .map_err(Error::internal)?;
+        let state = self.state.lock();
+        let count = |kind| found.iter().filter(|device| device.kind == kind).count();
+        let devices: Vec<_> = found
+            .iter()
+            .map(|device| {
+                json!({
+                    "boardId": device.id,
+                    "boardType": device.kind,
+                    "serialNumber": device.serial,
+                    "description": device.description,
+                    "channelCount": device.channels,
+                    "isInUse": state.boards.get(&device.id).is_some_and(|board| board.connected),
+                    "usbPath": device.usb_path,
+                    "isPathBased": device.path_based,
+                    "channelCountDetected": device.channels_known,
+                    "isAccessible": device.access_error.is_none(),
+                    "accessError": device.access_error,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "devices": devices,
+            "count": found.len(),
+            "ftdiCount": count(BoardType::Ftdi),
+            "hidCount": count(BoardType::UsbHid),
+            "modbusCount": count(BoardType::Modbus),
+        }))
+    }
+}
+
+fn unsupported(kind: BoardType) -> String {
+    format!("{kind:?} relay boards are not supported yet.")
+}
+
+fn not_supported(kind: BoardType) -> Error {
+    Error::new(axum::http::StatusCode::NOT_IMPLEMENTED, unsupported(kind))
+}
+
+fn valid_count(kind: BoardType, count: u8) -> Result<()> {
+    if !matches!(count, 1 | 2 | 4 | 8 | 16) {
+        return Err(Error::bad_request(
+            "Channel count must be one of: 1, 2, 4, 8, 16",
+        ));
+    }
+    if kind == BoardType::Ftdi && count > 8 {
+        return Err(Error::bad_request("FTDI boards have at most 8 channels."));
+    }
+    Ok(())
+}
+
+/// The same boards as the simulation of the C# version.
+fn mock_boards() -> Vec<Found> {
+    let board = |id: &str, kind, serial: Option<&str>, description: &str, channels, known| Found {
+        id: id.into(),
+        port_id: None,
+        kind,
+        serial: serial.map(String::from),
+        description: description.into(),
+        channels,
+        channels_known: known,
+        usb_path: id.strip_prefix("MODBUS:").map(String::from),
+        path_based: serial.is_none(),
+        access_error: None,
+        plugged: "1".into(),
+        usb: None,
+    };
+    let ftdi = "Mock 8-Channel FTDI Relay Board";
+    vec![
+        board("MOCK001", BoardType::Ftdi, Some("MOCK001"), ftdi, 8, false),
+        board("MOCK002", BoardType::Ftdi, Some("MOCK002"), ftdi, 8, false),
+        board(
+            "HID:QAAMZ",
+            BoardType::UsbHid,
+            Some("QAAMZ"),
+            "USBRelay4 - 4 Channel USB HID Relay",
+            4,
+            true,
+        ),
+        board(
+            "HID:MOCK8",
+            BoardType::UsbHid,
+            Some("MOCK8"),
+            "Generic 8-Channel USB HID Relay",
+            8,
+            true,
+        ),
+        board(
+            "MODBUS:/dev/ttyUSB0",
+            BoardType::Modbus,
+            None,
+            "Sainsmart 16-Channel Modbus Relay",
+            16,
+            false,
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn players(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| name.to_string()).collect()
+    }
+
+    fn delays(on: f64, off: u32) -> TriggerConfig {
+        TriggerConfig {
+            on_delay_seconds: on,
+            off_delay_seconds: off,
+            ..TriggerConfig::default()
+        }
+    }
+
+    #[test]
+    fn relay_follows_players() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let config = delays(2.0, 60);
+        let mut relay = Channel::default();
+        // Playback that ends before the on-delay never switches.
+        relay.follow(players(&["a"]), &config, at(0));
+        relay.follow(players(&[]), &config, at(1));
+        relay.expire(at(10));
+        assert!(!relay.on);
+        relay.follow(players(&["a"]), &config, at(20));
+        relay.expire(at(21));
+        assert!(!relay.on);
+        relay.expire(at(22));
+        assert!(relay.on);
+        // The second room keeps it on, and a new start cancels switching off.
+        relay.follow(players(&["a", "b"]), &config, at(30));
+        relay.follow(players(&["b"]), &config, at(40));
+        relay.expire(at(200));
+        assert!(relay.on);
+        relay.follow(players(&[]), &config, at(200));
+        relay.follow(players(&["a"]), &config, at(259));
+        relay.expire(at(300));
+        assert!(relay.on);
+        relay.follow(players(&[]), &config, at(300));
+        relay.expire(at(359));
+        assert!(relay.on);
+        relay.expire(at(360));
+        assert!(!relay.on);
+    }
+
+    async fn with_board(name: &str) -> (std::path::PathBuf, Arc<Triggers>) {
+        let dir = std::env::temp_dir().join(format!("mss-{name}-{}", config::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let triggers = Arc::new(Triggers::new(&dir, true));
+        triggers.set_enabled(true).await.unwrap();
+        triggers
+            .add(Some("MOCK001".into()), None, BoardType::Ftdi, 8)
+            .await
+            .unwrap();
+        (dir, triggers)
+    }
+
+    fn written(triggers: &Triggers) -> Option<u16> {
+        triggers
+            .links
+            .lock()
+            .get("MOCK001")
+            .map(|link| link.written)
+    }
+
+    fn plug(triggers: &Triggers, boards: Vec<Found>) {
+        let Hardware::Mock(present) = &triggers.hardware else {
+            unreachable!()
+        };
+        *present.lock() = boards;
+    }
+
+    #[tokio::test]
+    async fn a_board_that_returns_gets_its_relays_back() {
+        let (_, triggers) = with_board("replug").await;
+        triggers.hold("MOCK001", 3, true).await.unwrap();
+        assert_eq!(written(&triggers), Some(0b100));
+
+        plug(&triggers, Vec::new());
+        assert!(triggers.apply().await.is_empty());
+        assert_eq!(written(&triggers), None);
+        assert!(triggers.test("MOCK001", 1, true).await.is_err());
+
+        plug(&triggers, mock_boards());
+        assert_eq!(triggers.apply().await.len(), 1);
+        assert_eq!(written(&triggers), Some(0b100));
+
+        // Plugged in again so quickly that nobody saw it missing.
+        let mut boards = mock_boards();
+        boards[0].plugged = "2".into();
+        plug(&triggers, boards);
+        triggers.apply().await;
+        assert_eq!(triggers.links.lock()["MOCK001"].plugged, "2");
+        assert_eq!(written(&triggers), Some(0b100));
+    }
+
+    #[tokio::test]
+    async fn override_and_shutdown() {
+        let (dir, triggers) = with_board("override").await;
+        let trigger = TriggerConfig {
+            channel: 1,
+            custom_sink_names: vec!["dac".into()],
+            off_delay_seconds: 0,
+            ..TriggerConfig::default()
+        };
+        triggers.configure("MOCK001", trigger).await.unwrap();
+        let play = |names: &[&str]| {
+            names
+                .iter()
+                .map(|n| (n.to_string(), "dac".into()))
+                .collect()
+        };
+        triggers.sync(play(&["a"]));
+        triggers.apply().await;
+        assert_eq!(written(&triggers), Some(1));
+        // Held on: the end of playback does not matter until it is released.
+        triggers.hold("MOCK001", 1, true).await.unwrap();
+        triggers.sync(play(&[]));
+        triggers.apply().await;
+        assert_eq!(written(&triggers), Some(1));
+        triggers.hold("MOCK001", 1, false).await.unwrap();
+        assert_eq!(written(&triggers), Some(0));
+
+        triggers.test("MOCK001", 8, true).await.unwrap();
+        triggers.shutdown().await;
+        assert_eq!(written(&triggers), Some(0));
+        triggers.sync(play(&["a"]));
+        triggers.apply().await;
+        assert_eq!(written(&triggers), Some(0));
+
+        // "All ON" survives a restart of the program.
+        let change = BoardChange {
+            startup_behavior: Some(Behavior::AllOn),
+            shutdown_behavior: Some(Behavior::NoChange),
+            channel_count: Some(4),
+            ..BoardChange::default()
+        };
+        triggers.change("MOCK001", change).await.unwrap();
+        let again = Arc::new(Triggers::new(&dir, true));
+        again.apply().await;
+        assert_eq!(written(&again), Some(0b1111));
+        again.shutdown().await;
+        assert_eq!(written(&again), Some(0b1111));
+        again.set_enabled(false).await.unwrap();
+        assert_eq!(written(&again), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

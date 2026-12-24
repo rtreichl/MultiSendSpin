@@ -14,7 +14,9 @@ base64 = "0.22"
 cpal = { version = "0.18", features = ["pulseaudio"] }
 futures-util = { version = "0.3", default-features = false }
 jiff = "0.2"
+md5 = "0.8"
 mdns-sd = "0.20"
+nusb = "0.2"
 parking_lot = "0.12"
 regex = "1"
 sendspin = { path = "vendor/sendspin" }

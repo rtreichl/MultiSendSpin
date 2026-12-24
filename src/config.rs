@@ -239,6 +239,144 @@ pub struct Onboarding {
     pub app_version: Option<String>,
 }
 
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Triggers {
+    pub enabled: bool,
+    pub boards: Vec<BoardConfig>,
+    // One board at the top level, written by old versions, see `normalize_triggers`.
+    #[serde(skip_serializing)]
+    ftdi_serial_number: Option<String>,
+    #[serde(skip_serializing)]
+    channel_count: Option<u8>,
+    #[serde(skip_serializing)]
+    triggers: Vec<TriggerConfig>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum BoardType {
+    #[default]
+    Unknown,
+    Ftdi,
+    UsbHid,
+    Modbus,
+    Lcus,
+    Virtual,
+    Mock,
+    Gpio,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Behavior {
+    #[default]
+    AllOff,
+    AllOn,
+    NoChange,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoardConfig {
+    pub board_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    pub board_type: BoardType,
+    pub channel_count: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usb_path: Option<String>,
+    pub startup_behavior: Behavior,
+    pub shutdown_behavior: Behavior,
+    // GPIO is not supported yet, but the setting survives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpio: Option<Value>,
+    pub triggers: Vec<TriggerConfig>,
+}
+
+impl Default for BoardConfig {
+    fn default() -> Self {
+        Self {
+            board_id: String::new(),
+            display_name: None,
+            board_type: BoardType::Unknown,
+            channel_count: 8,
+            usb_path: None,
+            startup_behavior: Behavior::AllOff,
+            shutdown_behavior: Behavior::AllOff,
+            gpio: None,
+            triggers: Vec::new(),
+        }
+    }
+}
+
+impl BoardConfig {
+    pub fn trigger(&self, channel: u8) -> TriggerConfig {
+        let saved = self.triggers.iter().find(|t| t.channel == channel);
+        saved.cloned().unwrap_or(TriggerConfig {
+            channel,
+            ..TriggerConfig::default()
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TriggerConfig {
+    pub channel: u8,
+    pub custom_sink_names: Vec<String>,
+    /// Written by old versions, see `normalize_triggers`.
+    #[serde(skip_serializing)]
+    pub custom_sink_name: Option<String>,
+    pub off_delay_seconds: u32,
+    pub on_delay_seconds: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone_name: Option<String>,
+}
+
+impl Default for TriggerConfig {
+    fn default() -> Self {
+        Self {
+            channel: 0,
+            custom_sink_names: Vec::new(),
+            custom_sink_name: None,
+            off_delay_seconds: 60,
+            on_delay_seconds: 0.0,
+            zone_name: None,
+        }
+    }
+}
+
+/// Moves what older files have in other places. Returns whether anything changed.
+pub fn normalize_triggers(config: &mut Triggers) -> bool {
+    let mut changed = false;
+    let serial = config.ftdi_serial_number.take();
+    let old = std::mem::take(&mut config.triggers);
+    if config.boards.is_empty() && (serial.is_some() || !old.is_empty()) {
+        config.boards.push(BoardConfig {
+            board_id: serial.unwrap_or_default(),
+            board_type: BoardType::Ftdi,
+            channel_count: config.channel_count.unwrap_or(8),
+            triggers: old,
+            ..BoardConfig::default()
+        });
+        changed = true;
+    }
+    for board in &mut config.boards {
+        board.channel_count = board.channel_count.clamp(1, 16);
+        // Hand-written delays must not overflow a timer.
+        for trigger in &mut board.triggers {
+            trigger.off_delay_seconds = trigger.off_delay_seconds.min(3600);
+            trigger.on_delay_seconds = trigger.on_delay_seconds.clamp(0.0, 3600.0);
+            if let Some(name) = trigger.custom_sink_name.take() {
+                if trigger.custom_sink_names.is_empty() && !name.is_empty() {
+                    trigger.custom_sink_names.push(name);
+                }
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,5 +450,41 @@ Copy: {name: Copy, device: d, output_delay_ms: 0, identity_id: 3dc8a05f-407d-41e
         assert_eq!(ids.len(), 4);
         assert!(ids.iter().all(|id| id.len() == 36 && !id.contains('.')));
         assert!(!normalize(&mut players));
+    }
+
+    #[test]
+    fn old_and_unsupported_trigger_boards_survive() {
+        let mut old: Triggers = serde_yaml_ng::from_str(
+            "enabled: true
+ftdi_serial_number: AQ02IRSH
+channel_count: 4
+triggers:
+- channel: 2
+  custom_sink_name: zone
+",
+        )
+        .unwrap();
+        assert!(normalize_triggers(&mut old));
+        assert_eq!(old.boards[0].board_id, "AQ02IRSH");
+        assert_eq!(old.boards[0].channel_count, 4);
+        assert_eq!(old.boards[0].trigger(2).custom_sink_names, ["zone"]);
+
+        let gpio = "enabled: true
+boards:
+- board_id: GPIO:1234
+  board_type: Gpio
+  channel_count: 2
+  startup_behavior: AllOn
+  gpio:
+    lines: [17, 27]
+    active_low: true
+";
+        let mut read: Triggers = serde_yaml_ng::from_str(gpio).unwrap();
+        assert!(!normalize_triggers(&mut read));
+        let text = serde_yaml_ng::to_string(&read).unwrap();
+        let again: Triggers = serde_yaml_ng::from_str(&text).unwrap();
+        assert!(again.boards[0].board_type == BoardType::Gpio);
+        assert!(again.boards[0].startup_behavior == Behavior::AllOn);
+        assert_eq!(again.boards[0].gpio.as_ref().unwrap()["lines"][1], 27);
     }
 }

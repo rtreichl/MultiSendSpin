@@ -12,9 +12,11 @@ case $(uname -m) in x86_64) want=3e ;; aarch64) want=b7 ;; *) want=none ;; esac
 chmod +x multisendspin
 
 # The baseline image brings PulseAudio, finds the cards and has the web UI; our binary replaces its program.
-# The live folder and the rule for all sound devices let the container see cards that are plugged in later.
+# The live folders and the rules for all sound (116) and USB (189) devices let the container see
+# sound cards and relay boards that are plugged in later.
 # Without --init, Ctrl+C would not reach a program that runs as process 1.
-docker run --rm --init --name multisendspin-test --network host -v /dev/snd:/dev/snd --device-cgroup-rule 'c 116:* rmw' --cap-add SYS_NICE \
+docker run --rm --init --name multisendspin-test --network host -v /dev/snd:/dev/snd --device-cgroup-rule 'c 116:* rmw' \
+    -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw' --cap-add SYS_NICE \
     -e LOG_LEVEL="${LOG_LEVEL:-info}" -e NO_COLOR=1 \
     -v "$PWD/mss-config:/app/config" -v "$PWD/multisendspin:/app/MultiRoomAudio:ro" \
     ghcr.io/chrisuthe/multiroom-audio:dev@sha256:274cb94a832d3f99a24a69110e93a10f0bbf6fa9bf26116ca3f906dfcf681acf \
