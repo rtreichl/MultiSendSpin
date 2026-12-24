@@ -459,9 +459,12 @@ fn check(sink: &SinkConfig) -> Result<()> {
 }
 
 /// Saves a new sink only if it works.
+/// Its sound cards get the same volume that they will have after the next start.
 pub async fn create(app: &App, sink: SinkConfig) -> Result<Value> {
     check(&sink)?;
     let name = sink.name.clone();
+    let inputs = sink.slaves.iter().flatten().chain(&sink.master_sink);
+    let inputs: Vec<_> = inputs.cloned().collect();
     app.sinks.saved.update(|sinks| {
         if sinks.contains_key(&name) {
             return Err(Error::conflict(format!("Sink '{name}' already exists.")));
@@ -481,7 +484,12 @@ pub async fn create(app: &App, sink: SinkConfig) -> Result<Value> {
         }
     };
     match failure {
-        None => one(app, &name),
+        None => {
+            for device in inputs.iter().filter_map(|input| app.devices.find(input)) {
+                devices::set_start_volume(app, &device).await;
+            }
+            one(app, &name)
+        }
         Some(error) => {
             delete(app, &name).await?;
             Err(error)

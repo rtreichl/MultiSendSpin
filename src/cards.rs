@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -176,7 +177,7 @@ pub async fn restore(app: &App) -> std::result::Result<HashSet<u32>, String> {
         if !wanted.is_empty() && *wanted != card.active_profile {
             match card.profiles.iter().find(|p| p.name == *wanted) {
                 Some(profile) if profile.is_available => {
-                    match pactl::run(&["set-card-profile", &card.name, wanted]).await {
+                    match change_profile(&card.name, wanted).await {
                         Ok(_) => {
                             tracing::info!("Sound card {} is back to {wanted}", card.title())
                         }
@@ -196,6 +197,19 @@ pub async fn restore(app: &App) -> std::result::Result<HashSet<u32>, String> {
         }
     }
     Ok(modules)
+}
+
+/// A card that just got power may refuse at first, and no event tells when it is ready.
+async fn change_profile(card: &str, profile: &str) -> std::result::Result<String, String> {
+    let mut attempts = 0;
+    loop {
+        let result = pactl::run(&["set-card-profile", card, profile]).await;
+        attempts += 1;
+        if result.is_ok() || attempts == 5 {
+            return result;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }
 
 /// Returns how many outputs the card has.

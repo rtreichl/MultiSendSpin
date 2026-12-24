@@ -371,7 +371,7 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
 
 /// Applies the saved limit, or the default to sinks that a player or a zone uses.
 /// A zone has its own volume and must not get quieter twice.
-async fn set_start_volume(app: &App, device: &Device) {
+pub async fn set_start_volume(app: &App, device: &Device) {
     let limit = app.saved_devices.read(|saved| {
         saved
             .get(&device.key())

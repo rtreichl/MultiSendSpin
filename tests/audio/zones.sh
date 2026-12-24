@@ -54,6 +54,7 @@ case $scenario in
 channels)
     zone stereo card_2 2 "$rear" | grep -q '"state":"Loaded"' || fail "the zone was not created"
     zone mono card_2 1 '[{"outputChannel":"mono","masterChannel":"side-left"}]' | grep -q Loaded || fail "the mono zone was not created"
+    [ "$(volume card_2)" = 80% ] || fail "volume of the card is $(volume card_2)"
     pactl list sinks | grep -q 'Description: Küche Süd' || fail "the description is wrong"
     zone wrong card_2 1 '[{"outputChannel":"mono","masterChannel":"aux0"}]' | grep -q 'has no channel' || fail "a missing channel was accepted"
     zone card_2 card_2 2 "$rear" | grep -q '"success":false' || fail "the name of the card was accepted"
@@ -67,7 +68,14 @@ channels)
     api PUT /sinks/mono/volume '{"volume":50}' >/dev/null; api POST /sinks/mono/reload | grep -q Loaded || fail "reload"
     [ "$(volume mono)" = 50% ] || fail "the volume was lost"
     api DELETE /sinks/mono >/dev/null; modules mono 0 && modules stereo 1 || fail "delete"
-    ok "volume, reload and delete" ;;
+    ok "volume, reload and delete"
+    line="load-module module-remap-sink sink_name=hand master=card_2 channels=2 channel_map=front-left,front-right master_channel_map=side-left,side-right remix=no"
+    printf '# by hand\n%s\n' "$line" >/etc/pulse/default.pa; pactl ${line} >/dev/null
+    api GET /sinks/import/scan | grep -q '"lineNumber":2' || fail "scan"
+    api POST /sinks/import '{"lineNumbers":[2]}' | grep -q '"imported":\["hand"\]' || fail "import: $(api POST /sinks/import '{"lineNumbers":[2]}')"
+    modules hand 1 && state hand Loaded || fail "the imported zone is not loaded once"
+    grep -q '^# \[MRA-IMPORTED\] load-module' /etc/pulse/default.pa && grep -q "^$line" /etc/pulse/default.pa.mra-backup || fail "default.pa"
+    ok "import" ;;
 replug)
     zone z card_2 2 "$rear" >/dev/null; music z
     wait_for 25 "sound" heard card_2 rear-left rear-right
@@ -107,6 +115,7 @@ combine)
     wait_for 20 "sound on the returned zone" heard card_4 rear-left rear-right
     modules both 1 || fail "more than one module" ;;
 profile)
+    [ "$(cat /tmp/fake_card.suspend | tr '\n' ,)" = "alsa_output.alsa_card_2.analog-stereo 1,alsa_output.alsa_card_2.analog-stereo 0," ] || fail "outputs were not reset at the start"
     cards=/cards/alsa_card.alsa_card_2 surround=analog-surround-71
     master() { echo alsa_output.alsa_card_$1.$surround; }
     music alsa_output.alsa_card_2.analog-stereo
@@ -121,7 +130,7 @@ profile)
     wait_for 20 "sound in the zone only" heard $(master 2) rear-left rear-right
     # Like a card behind a relay: it comes back with its default profile and maybe another number.
     for next in 3 2; do
-        pactl unplug; wait_for 5 "zone lost" state z Error; sleep 1; pactl plug $next
+        pactl unplug; wait_for 5 "zone lost" state z Error; sleep 1; echo 3 >/tmp/fake_card.refuse; pactl plug $next
         wait_for 6 "zone on card $next" state z Loaded
         wait_for 20 "sound on card $next" heard $(master $next) rear-left rear-right
         [ "$(volume $(master $next))" = 80% ] || fail "volume of the card is $(volume $(master $next))"

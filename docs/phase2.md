@@ -27,6 +27,7 @@ Argumenten wird übernommen und nicht neu geladen, auch nach einem Neustart des 
   Buchsen. Danach dem Player seine Zone zuweisen.
 - Die Karte läuft mit 80 % oder ihrer gespeicherten Grenze, auch wenn nur Zonen sie benutzen.
   Zonen haben eine eigene Lautstärke.
+- Beim Bearbeiten in der Web-UI geht die Lautstärke der Zone verloren, sie steht danach auf 100 %.
 - Schlägt das Bearbeiten in der Web-UI fehl, ist der alte Sink gelöscht (wie in der Baseline).
 
 ## Geprüft
@@ -39,6 +40,9 @@ Argumenten wird übernommen und nicht neu geladen, auch nach einem Neustart des 
 | zwei Zonen einer Karte | 0,10 ms | 0,04 ms |
 | Zone und anderer Ausgang | 0,12 ms | 0,13 ms |
 
+- Eine Karte, die nach dem Einschalten das Profil dreimal ablehnt, bekommt es trotzdem (bis zu 5 Versuche).
+- Import aus `default.pa`, Reset der Ausgänge beim Start, `custom-sinks.yaml` und `card-profiles.yaml`
+  aus der Baseline.
 - Keine Aussetzer. `tests/contract/contract.py`: 121 von 121 Aufrufen wie erwartet, davon 12 absichtlich anders.
 - Web-UI im Browser: Profil wechseln, Zone anlegen und bearbeiten, kombinieren, Auswahl bei Player und Relais.
 - **Nicht geprüft:** echte Soundkarten. Der Docker-Kernel hat keine Sound-Treiber, Profile laufen im Test
