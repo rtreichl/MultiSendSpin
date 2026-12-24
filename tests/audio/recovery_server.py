@@ -1,4 +1,4 @@
-"""A server that plays once by itself and then only when a player asks for it, for recovery.sh.
+"""A server that plays once to every new player and then only when a player asks for it, for recovery.sh.
 
 Usage: recovery_server.py first|again [ADVERTISED_IP]
 `first` also sets the volume to 42.
@@ -25,8 +25,7 @@ async def main(set_volume: bool, advertise: list[str]) -> None:
         pairing_store=InMemoryServerPairingStore(), allow_unencrypted=True,
     )
     await server.start_server(port=8927, advertise_addresses=advertise, discover_clients=False)
-    start = True
-    approved, listening, tasks = set(), set(), {}
+    approved, started, listening, tasks = set(), set(), set(), {}
 
     def play_on(group):
         if old := tasks.get(id(group)):
@@ -48,8 +47,8 @@ async def main(set_volume: bool, advertise: list[str]) -> None:
                 client.group.add_event_listener(on_event)
                 controller = client.group.group_role("controller")
                 controller.set_supported_commands([MediaCommand.PLAY])
-                if start:
-                    start = False
+                if client.client_id not in started:
+                    started.add(client.client_id)
                     play_on(client.group)
                     if set_volume:
                         await asyncio.sleep(3)

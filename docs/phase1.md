@@ -9,22 +9,27 @@ nicht mit echten Karten, echtem Music Assistant oder arm64.
 |---|---|
 | API-Vertrag gegen die Baseline | 57 von 57 Aufrufen, drei davon absichtlich anders (unten) |
 | Unit-Tests, UI-Tests der Baseline | 15 und 24 bestanden |
-| Web-UI im Browser | Assistent, Player anlegen, ändern, umbenennen, stoppen, neu starten, löschen, Delay, Statistik, Logs, Puffer, Testton |
-| Ausfälle (`recovery.sh`) | Server-Neustart, eingefrorener Server, Ausgang fünfmal entfernt, PulseAudio-Absturz, mDNS, SIGTERM |
+| Web-UI im Browser | Assistent, Player anlegen, ändern, umbenennen, stoppen, neu starten, löschen, Delay, Statistik, Logs, Diagnose, Puffer, Testton; Karte und Statistik auch während der Wiedergabe |
+| Ausfälle (`recovery.sh`) | Server-Neustart, eingefrorener Server, Ausgang fünfmal entfernt mit Auto-Resume, PulseAudio abgestürzt und eingefroren, ein Raum fällt aus und der andere spielt weiter, mDNS, SIGTERM |
+| Einstellungen (`config.sh`) | YAML-Dateien der Baseline werden gelesen, Player behalten ihre Identität nach einem Neustart, Start mit kaputter Datei und ohne PulseAudio |
 
 | 4 Player, FLAC 48/24, unter Last | Rust | Baseline |
 |---|---|---|
-| RAM | 55–69 MB | 221–223 MB |
-| CPU, Programm + PulseAudio | 4,5–5,2 % | 5,6–6,7 % |
-| Versatz, Median / Maximum | ≤ 0,11 / 0,11 ms | ≤ 0,12 / 0,32 ms |
+| RAM | 55–69 MB | 221–230 MB |
+| CPU, Programm + PulseAudio | 4,5–5,2 % | 5,6–7,0 % |
+| Versatz, größter Median in drei Läufen | 0,07 / 0,11 / 0,20 ms | 0,12 / 0,10 / 3,7 ms |
 | Aussetzer | keine | keine |
 
-## Gefundener Fehler
+Die 3,7 ms der Baseline stammen aus einem einzelnen Lauf und sind nicht untersucht, also kein Beleg für einen Nachteil.
+Beim Titelwechsel ist Rust weiterhin rund 0,45 s still, die Baseline rund 0,2 s.
 
-Verschwand ein Ausgang während der Wiedergabe, blieb das ganze Programm stehen, also alle Räume und die UI.
-`cpal` wartete beim Abbau auf ein Ende, das PulseAudio für einen schon beendeten Stream nie meldet.
-Behoben in `vendor/cpal`, siehe `UPSTREAM.md`. Phase 0 prüfte nur, dass kein Ton woanders landet, und übersah
-das. Das Programm aus dem Hörtest hatte den Fehler auch.
+## Gefundene Fehler, alle behoben
+
+1. Verschwand ein Ausgang während der Wiedergabe, blieb das ganze Programm stehen, also alle Räume und die UI.
+   `cpal` wartete beim Abbau auf ein Ende, das PulseAudio für einen schon beendeten Stream nie meldet
+   (`vendor/cpal/UPSTREAM.md`). Der Abbau läuft jetzt außerdem in einem eigenen Thread. Phase 0 prüfte nur, dass
+   kein Ton woanders landet. Das Programm aus dem Hörtest enthielt denselben `cpal`-Code.
+2. „Auto-resume“ ging verloren, wenn PulseAudio den Verlust vor der Geräteliste meldete.
 
 ## Absichtlich anders als die Baseline
 
@@ -42,6 +47,7 @@ das. Das Programm aus dem Hörtest hatte den Fehler auch.
 ```
 docker build -f tests/audio/Dockerfile -t mss-test .
 bash tests/audio/recovery.sh
+bash tests/contract/config.sh
 docker run --rm --init -e MOCK_HARDWARE=true -v "$PWD/wwwroot:/app/wwwroot:ro" -p 127.0.0.1:18097:8096 mss-test multisendspin
 python tests/contract/contract.py check http://127.0.0.1:18097
 cd tests/js && npm ci && npm test

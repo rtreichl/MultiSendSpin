@@ -75,4 +75,6 @@ async fn main() {
     tracing::info!("Shutting down");
     app.status.send("ServerShuttingDown", &[]);
     app.players.stop_all().await;
+    // Returning would wait for threads that are stuck in PulseAudio.
+    std::process::exit(0);
 }

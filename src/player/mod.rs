@@ -554,8 +554,9 @@ async fn halt(player: &Player, reason: StopReason) {
             .await
             .is_err()
         {
+            // Without a limit, a player stuck in PulseAudio would also block all others.
             handle.abort();
-            let _ = handle.await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
         }
     }
     player.update(|status| {
@@ -617,14 +618,12 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
             ),
             buffer_seconds: app.settings.read(|settings| settings.buffer_seconds),
             mock: app.env.mock,
-            resume,
         };
-        let result = session::run(job, &app, &player, &mut stop).await;
+        let result = session::run(job, &mut resume, &app, &player, &mut stop).await;
         let was_playing = player.status.lock().state == State::Playing;
         let was_connected = player.status.lock().connected_at.is_some();
         if was_connected {
             failures = 0;
-            resume = false;
         }
         let error = match result {
             Ok(End::Stopped) => return,

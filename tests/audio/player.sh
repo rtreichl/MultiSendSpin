@@ -68,7 +68,9 @@ app_before=$(ticks $app) pulse_before=$(ticks "$pulse")
 monrec "$seconds" $out "${sinks[@]}" || fail "recording failed"
 cpu=$(percent $app "$app_before") pulse_cpu=$(percent "$pulse" "$pulse_before")
 [ "$load" = 0 ] || kill $hogs
+curl -s localhost:8096/api/players >$out/players.json
+curl -s "localhost:8096/api/players/${sinks[0]}/stats" >$out/stats.json
 pss=$(awk '/^Pss:/ {print int($2 / 1024)}' /proc/$app/smaps_rollup)
 PYTHONPATH=/tests /venv/bin/python /tests/measure.py $out "${sinks[@]}" >$out/result.json || fail "analysis failed"
 echo "{\"impl\":\"$impl\",\"codec\":\"$codec\",\"bits\":$bits,\"load\":$load,\"seconds\":$seconds,\"cpu_percent\":$cpu,\"pulse_cpu_percent\":$pulse_cpu,\"pss_mb\":$pss,\"sinks\":$(cat $out/result.json)}"
-[ ! -d /out ] || { mkdir -p "/out/$impl-$codec-$load"; cp $out/*.log ${KEEP:+$out/*.f32 $out/*.idx $out/play_start_us} "/out/$impl-$codec-$load/"; }
+[ ! -d /out ] || { mkdir -p "/out/$impl-$codec-$load"; cp $out/*.log $out/{players,stats}.json ${KEEP:+$out/*.f32 $out/*.idx $out/play_start_us} "/out/$impl-$codec-$load/"; }

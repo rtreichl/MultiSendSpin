@@ -31,6 +31,7 @@ pub const CHANNELS: u8 = 2;
 /// Audio that PulseAudio holds: two halves of 100 ms. Shorter ones stuttered under load.
 pub const BUFFER_MS: u32 = 200;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const RESUME_WITHIN: Duration = Duration::from_secs(15);
 /// The library measures the server's clock every 4 s, so this is several missed answers.
 const FROZEN_AFTER: Duration = Duration::from_secs(20);
 
@@ -44,8 +45,6 @@ pub struct Job {
     pub format: Format,
     pub buffer_seconds: u32,
     pub mock: bool,
-    /// Ask the server to continue the music.
-    pub resume: bool,
 }
 
 /// Why a session ended without an error.
@@ -56,8 +55,10 @@ pub enum End {
     Frozen,
 }
 
+/// `resume` asks the server to continue the music. It stays set until that has happened.
 pub async fn run(
     job: Job,
+    resume: &mut bool,
     app: &App,
     player: &Player,
     stop: &mut oneshot::Receiver<StopReason>,
@@ -101,19 +102,21 @@ pub async fn run(
         output: None,
         decoder: None,
         format: None,
+        lost: false,
         frames_received: 0,
     };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut last_answer = Instant::now();
-    let mut resume = job.resume;
+    let connected = Instant::now();
+    let mut last_answer = connected;
 
     let result = loop {
         tokio::select! {
             event = session.recv() => match event {
                 None => break Ok(End::Closed),
                 Some(event) => if let Err(error) = playback.handle(&mut session, player, event) {
-                    break Err(error);
+                    // PulseAudio may report the loss before the list of sinks changes.
+                    break if playback.lost { Ok(End::SinkGone) } else { Err(error) };
                 },
             },
             // From the web UI. The library reports the change to the server.
@@ -158,7 +161,11 @@ pub async fn run(
                 if synced != was_synced {
                     player.changed.notify_one();
                 }
-                if synced && std::mem::take(&mut resume) {
+                // The server ignores the request until it lists it. Later on it would surprise the user.
+                *resume &= connected.elapsed() < RESUME_WITHIN;
+                let can_play = server_state.borrow().controller.as_ref()
+                    .is_some_and(|c| c.supported_commands.iter().any(|command| command == "play"));
+                if synced && can_play && std::mem::take(resume) {
                     tracing::info!("Player '{}' asks the server to continue", job.name);
                     if let Err(error) = conn.controller.play().await {
                         tracing::warn!("Player '{}' could not continue: {error}", job.name);
@@ -284,15 +291,28 @@ fn track(state: &MetadataState) -> Track {
     }
 }
 
+/// Closes the stream on a thread of its own. Closing waits for PulseAudio, and a tokio
+/// thread that waits can stop the web server and every other player.
+struct Output(Option<SyncedPlayer>);
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        let player = self.0.take();
+        std::thread::spawn(move || drop(player));
+    }
+}
+
 struct Playback {
     sink: String,
     mock: bool,
     clock: Arc<Mutex<ClockSync>>,
-    output: Option<SyncedPlayer>,
+    output: Option<Output>,
     /// Chunks received before a format change still need the old decoder.
     decoder: Option<(StreamDecoder, StreamPlayerConfig)>,
     /// The format of the current stream.
     format: Option<AudioFormat>,
+    /// The sink disappeared and could not be opened again.
+    lost: bool,
     frames_received: u64,
 }
 
@@ -306,10 +326,14 @@ impl Playback {
         match event {
             PlayerEvent::Start(config) => {
                 let format = StreamDecoder::new(&config)?.format().clone();
-                let reusable = self.output.as_ref().is_some_and(|output| {
-                    output.format().sample_rate == format.sample_rate
-                        && output.format().channels == format.channels
-                });
+                let reusable =
+                    self.output
+                        .as_ref()
+                        .and_then(|o| o.0.as_ref())
+                        .is_some_and(|output| {
+                            output.format().sample_rate == format.sample_rate
+                                && output.format().channels == format.channels
+                        });
                 if !reusable {
                     self.open(session, &format)?;
                 }
@@ -354,7 +378,9 @@ impl Playback {
                 tracing::warn!("{}: output lost: {error}", self.sink);
                 self.output = None;
                 if let Some(format) = self.format.clone() {
+                    self.lost = true;
                     self.open(session, &format)?;
+                    self.lost = false;
                 }
             }
             // The library has already emptied the output queue.
@@ -398,7 +424,7 @@ impl Playback {
             .begin_output_install()
             .and_then(|permit| permit.install(output.control()))
         {
-            Ok(()) => self.output = Some(output),
+            Ok(()) => self.output = Some(Output(Some(output))),
             // The next `recv` returns `None` and ends the session.
             Err(InstallRejected::Closed) => {}
             Err(error) => return Err(error.into()),
@@ -425,7 +451,7 @@ impl Playback {
             ..Stats::default()
         };
         drop(clock);
-        if let Some(output) = &self.output {
+        if let Some(Output(Some(output))) = &self.output {
             let output = output.stats();
             stats.rendering = output.rendering;
             stats.sync_error_us = output.sync_error_us;
