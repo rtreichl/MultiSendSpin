@@ -1,0 +1,71 @@
+#!/bin/bash
+# Runs inside the test container: one implementation, one codec, one group.
+# Usage: player.sh rust|baseline CODEC BIT_DEPTH LOAD SECONDS SINK...
+# LOSE=1 instead removes the first sink while it plays and listens on an unused one.
+# The container gets three cores: the last one for the server, the others for players and load.
+set -euo pipefail
+impl=$1 codec=$2 bits=$3 load=$4 seconds=$5; shift 5
+sinks=("$@")
+out=/tmp/out; mkdir -p $out /run/pulse
+IFS=, read -r c1 c2 c3 <<<"$(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep=",")')"
+export PULSE_SERVER=unix:/run/pulse/native LOG_LEVEL=${LOG_LEVEL:-warning}
+
+PYTHONPATH=/tests taskset -c "$c3" /venv/bin/python /tests/server.py ${#sinks[@]} $out >$out/server.log 2>&1 &
+taskset -cp "$c1,$c2" $$ >/dev/null
+
+# Same command as the baseline's entrypoint.
+pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-target=stderr --log-level=error 2>$out/pulse.log
+until pactl info >/dev/null 2>&1; do sleep 0.2; done
+for sink in "${sinks[@]}" ${LOSE:+unused}; do
+    pactl load-module module-null-sink sink_name="$sink" rate=48000 channels=2 format=float32le >/dev/null
+done
+
+until (: </dev/tcp/127.0.0.1/8927) 2>/dev/null; do sleep 0.2; done
+if [ "$impl" = rust ]; then
+    VOLUME=100 multisendspin ws://127.0.0.1:8927/sendspin "$codec" "$bits" /tmp/data "${sinks[@]}" >$out/app.log 2>&1 &
+    app=$!
+else
+    (cd /app && exec ./MultiRoomAudio) >$out/app.log 2>&1 &
+    app=$!
+    until curl -fs localhost:8096/api/health >/dev/null; do sleep 0.3; done
+    for sink in "${sinks[@]}"; do
+        curl -fsS -X POST localhost:8096/api/players -H 'Content-Type: application/json' -d "{
+            \"name\":\"$sink\",\"device\":\"$sink\",\"serverUrl\":\"ws://127.0.0.1:8927/sendspin\",
+            \"volume\":100,\"advertisedFormat\":\"$codec-48000-$bits\"}" >>$out/api.log
+    done
+fi
+fail() { echo "$1" >&2; tail -n 30 $out/*.log >&2; exit 1; }
+for _ in $(seq 60); do [ -s $out/play_start_us ] && break; sleep 0.5; done
+[ -s $out/play_start_us ] || fail "stream did not start"
+sleep "${SETTLE:-15}"
+
+if [ -n "${LOSE:-}" ]; then
+    (sleep 3; pactl unload-module "$(pactl list short modules | awk '/sink_name='"${sinks[0]}"' / {print $1}')") &
+    monrec 10 $out unused || fail "recording failed"
+    [ ! -d /out ] || { mkdir -p "/out/$impl-lose"; cp $out/*.log "/out/$impl-lose/"; }
+    /venv/bin/python - "$impl" $out/unused.f32 <<'PY'
+import json, sys
+import numpy as np
+audio = np.abs(np.fromfile(sys.argv[2], dtype="<f4").reshape(-1, 2)).max(axis=1)
+heard = np.flatnonzero(audio > 1e-4)
+print(json.dumps({"impl": sys.argv[1], "test": "sink removed", "recorded_s": round(len(audio) / 48000, 1),
+                  "heard_on_unused_sink_ms": len(heard) / 48, "peak": round(float(audio.max()), 4)}))
+PY
+    pactl list short sink-inputs
+    exit
+fi
+
+if [ "$load" != 0 ]; then
+    for _ in $(seq "$load"); do (while :; do :; done) & hogs+=" $!"; done
+fi
+ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
+percent() { awk "BEGIN {printf \"%.2f\", ($(ticks "$1") - $2) * 100 / $seconds / $(getconf CLK_TCK)}"; }
+pulse=$(pgrep -x pulseaudio)
+app_before=$(ticks $app) pulse_before=$(ticks "$pulse")
+monrec "$seconds" $out "${sinks[@]}" || fail "recording failed"
+cpu=$(percent $app "$app_before") pulse_cpu=$(percent "$pulse" "$pulse_before")
+[ "$load" = 0 ] || kill $hogs
+pss=$(awk '/^Pss:/ {print int($2 / 1024)}' /proc/$app/smaps_rollup)
+PYTHONPATH=/tests /venv/bin/python /tests/measure.py $out "${sinks[@]}" >$out/result.json || fail "analysis failed"
+echo "{\"impl\":\"$impl\",\"codec\":\"$codec\",\"bits\":$bits,\"load\":$load,\"seconds\":$seconds,\"cpu_percent\":$cpu,\"pulse_cpu_percent\":$pulse_cpu,\"pss_mb\":$pss,\"sinks\":$(cat $out/result.json)}"
+[ ! -d /out ] || { mkdir -p "/out/$impl-$codec-$load"; cp $out/*.log ${KEEP:+$out/*.f32 $out/*.idx $out/play_start_us} "/out/$impl-$codec-$load/"; }

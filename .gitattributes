@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.flac binary
+*.raw binary
+*.wav binary

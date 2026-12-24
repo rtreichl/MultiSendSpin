@@ -1,0 +1,25 @@
+[package]
+name = "multisendspin"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+exclude = ["vendor/cpal", "vendor/sendspin"]
+
+[dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+parking_lot = "0.12"
+sendspin = { path = "vendor/sendspin" }
+tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# PulseAudio fixes, see vendor/cpal/UPSTREAM.md.
+[patch.crates-io]
+cpal = { path = "vendor/cpal" }
+
+[profile.release]
+lto = "thin"
+strip = true
