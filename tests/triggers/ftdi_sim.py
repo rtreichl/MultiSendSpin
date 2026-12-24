@@ -31,6 +31,8 @@ class Board:
 
     def __init__(self):
         self.pins, self.mode, self.unread, self.writes = 0, 0, 0, []
+        # Pins that always read as high.
+        self.stuck = 0
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         self.socket, self.waiting = ours, {}
         threading.Thread(target=self.serve, daemon=True).start()
@@ -108,7 +110,7 @@ class Board:
                 self.mode = value >> 8
             return b""
         if kind == 0xC0 and request == 12:
-            return bytes([self.pins if self.mode == 4 else 0xFF])
+            return bytes([self.pins | self.stuck if self.mode == 4 else 0xFF])
         print("unexpected request", setup.hex())
         return None
 
@@ -162,6 +164,19 @@ try:
         board = Board()
         wait("after plugging in, channel 2 is on again", lambda: board.pins == 0x08)
         assert board.writes == [0x08], board.writes
+    # Relays that read back wrongly must not be switched again and again.
+    status = lambda: call("GET", "")["boards"][0]
+    for stuck, warns in [(0x01, False), (0x02, True)]:
+        board.stuck = stuck
+        call("PUT", f"/boards/{FTDISN}/3/override", {"channel": 3, "on": not warns})
+        call("PUT", f"/boards/{FTDISN}/4/override", {"channel": 4, "on": True})
+        call("PUT", f"/boards/{FTDISN}/4", {"channel": 4, "customSinkNames": [], "offDelaySeconds": 0})
+        call("PUT", f"/boards/{FTDISN}/4/override", {"channel": 4, "on": False})
+        before = len(board.writes)
+        time.sleep(5)
+        ok = len(board.writes) == before and status()["isConnected"] and bool(status()["errorMessage"]) == warns
+        wait(f"stuck pin {stuck:#x} {'is reported once' if warns else 'without a relay does not matter'}", lambda: ok, 0.1)
+    board.stuck = 0
     call("PUT", f"/boards/{FTDISN}", {"startupBehavior": "AllOn"})
     subprocess.run(["touch", "/control/stop"], check=True)
     wait("the end of the program switches everything off", lambda: board.pins == 0)

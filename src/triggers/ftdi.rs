@@ -105,8 +105,8 @@ pub struct Link {
 }
 
 impl Link {
-    /// Takes the chip over from the serial driver of the kernel and switches the relays.
-    pub fn open(device: &nusb::DeviceInfo, pins: u8) -> Result<Self, String> {
+    /// Takes the chip over from the serial driver of the kernel. `set` must follow.
+    pub fn open(device: &nusb::DeviceInfo) -> Result<Self, String> {
         let handle = device
             .open()
             .wait()
@@ -118,16 +118,17 @@ impl Link {
         let out = interface
             .endpoint::<Bulk, Out>(0x02)
             .map_err(|error| format!("The relay board has no output: {error}"))?;
-        let mut link = Self { interface, out };
+        let link = Self { interface, out };
         link.request("reset", RESET, CHIP)?;
         link.request("latency", SET_LATENCY, 2)?;
         link.request("speed", SET_BAUD_RATE, BAUD_9600)?;
         link.request("pin mode", SET_BIT_MODE, ALL_PINS_OUT)?;
-        link.set(pins)?;
         Ok(link)
     }
 
-    pub fn set(&mut self, pins: u8) -> Result<(), String> {
+    /// An error means that the board is gone. When it only reads back something else, that is
+    /// returned as a warning: opening it again would reset the relays over and over.
+    pub fn set(&mut self, pins: u8, used: u8) -> Result<Option<String>, String> {
         // The chip answers every byte with one. Nobody reads them, so they must not pile up.
         self.request("clear", RESET, PURGE_RX)?;
         self.request("clear", RESET, PURGE_TX)?;
@@ -139,14 +140,14 @@ impl Link {
         for _ in 0..5 {
             std::thread::sleep(Duration::from_millis(5));
             match self.read_pins() {
-                Ok(value) if value == pins => return Ok(()),
+                Ok(value) if value & used == pins & used => return Ok(None),
                 Ok(value) => actual = value,
-                Err(error) => return Err(format!("Reading the relays failed: {error}")),
+                Err(error) => return Ok(Some(format!("The relays cannot be checked: {error}"))),
             }
         }
-        Err(format!(
-            "The relays did not switch: pins are {actual:#04x} instead of {pins:#04x}"
-        ))
+        Ok(Some(format!(
+            "The relays may be wrong: pins are {actual:#04x} instead of {pins:#04x}"
+        )))
     }
 
     fn read_pins(&self) -> Result<u8, String> {

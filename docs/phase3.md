@@ -18,6 +18,8 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
   ohne Ausgang keine Wiedergabe, und ohne Wiedergabe keinen Strom. „Override“ hält es an, aber nur bis zum
   Neustart des Programms. „Startup: All ON“ gilt dauerhaft, schaltet aber alle Kanäle des Boards ein.
 - Beim Hinzufügen eines Boards gehen zuerst alle Relais aus.
+- Liest das Board andere Pins zurück als geschrieben, steht das als Fehler am Board und im Log. Es wird
+  dann nicht neu verbunden, sonst würden die Relais dauernd klicken.
 - „Startup: No Change“ schaltet wie in der Baseline alles aus.
 - Ein Player ohne Serververbindung oder ohne Ausgang zählt als gestoppt, die Ausschaltverzögerung läuft dann.
 - Docker braucht `-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw'`.
@@ -28,3 +30,4 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
 - `tests/audio/recovery.sh`: ein Relais ohne Verzögerung folgt der Wiedergabe in allen Ausfalltests.
 - `tests/contract/contract.py`: 83 von 83 Aufrufen wie die Baseline.
 - **Nicht geprüft:** ein echtes Board.
+- **Nicht geprüft:** ob der serielle Kernel-Treiber `ftdi_sio` das Board sauber abgibt, der Testkernel hat ihn nicht.

@@ -79,6 +79,8 @@ struct Link {
     plugged: String,
     channel_count: u8,
     written: u16,
+    /// The board took the last command but reads back something else.
+    warning: Option<String>,
 }
 
 impl Link {
@@ -88,23 +90,31 @@ impl Link {
         wanted: u16,
     ) -> std::result::Result<Self, String> {
         let usb = found.and_then(|found| found.usb.as_ref());
-        Ok(Self {
-            usb: usb
-                .map(|usb| ftdi::Link::open(usb, ftdi::pins(channel_count, wanted)))
-                .transpose()?,
+        let mut link = Self {
+            usb: usb.map(ftdi::Link::open).transpose()?,
             plugged: found.map(|found| found.plugged.clone()).unwrap_or_default(),
             channel_count,
             written: wanted,
-        })
+            warning: None,
+        };
+        link.write(channel_count, wanted)?;
+        Ok(link)
     }
 
     fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
         if (channel_count, wanted) != (self.channel_count, self.written) {
-            if let Some(usb) = &mut self.usb {
-                usb.set(ftdi::pins(channel_count, wanted))?;
-            }
-            (self.channel_count, self.written) = (channel_count, wanted);
+            self.write(channel_count, wanted)?;
         }
+        Ok(())
+    }
+
+    fn write(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
+        if let Some(usb) = &mut self.usb {
+            let every = ((1_u32 << channel_count) - 1) as u16;
+            let used = ftdi::pins(channel_count, every);
+            self.warning = usb.set(ftdi::pins(channel_count, wanted), used)?;
+        }
+        (self.channel_count, self.written) = (channel_count, wanted);
         Ok(())
     }
 }
@@ -389,7 +399,13 @@ impl Triggers {
                     }
                     state.connected = true;
                     state.known = true;
-                    state.error = None;
+                    if link.warning.is_some() && link.warning != state.error {
+                        tracing::warn!(
+                            "Relay board '{name}': {}",
+                            link.warning.as_deref().unwrap_or_default()
+                        );
+                    }
+                    state.error.clone_from(&link.warning);
                     links.insert(id.clone(), link);
                 }
                 Err(error) => {
@@ -618,13 +634,12 @@ impl Triggers {
             state.on = on;
         })?;
         self.changed().await;
-        let failed = {
+        let error = {
             let state = self.state.lock();
-            let board = state.boards.get(id);
-            board.is_none_or(|board| !board.connected)
+            state.boards.get(id).and_then(|board| board.error.clone())
         };
-        if failed {
-            return Err(Error::internal("Failed to control relay"));
+        if let Some(error) = error {
+            return Err(Error::internal(error));
         }
         tracing::info!(
             "Relay {channel} of board '{id}' switched {} by hand",
