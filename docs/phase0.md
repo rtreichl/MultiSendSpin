@@ -14,7 +14,7 @@ selben Container-Image neben demselben PulseAudio, mit je zwei Kernen und 48 kHz
 | FLAC, Opus, PCM richtig dekodiert | ja | nur FLAC gemessen | ja |
 | Aussetzer oder Sprünge unter Last | keine in 4 × 90 s | keine in 30 s je Lauf | ja |
 | Ton auf fremdem Sink nach Entfernen des eigenen | 0 ms | 0 ms | ja |
-| Bestätigung mit echtem MA und echten DACs | offen | | offen |
+| Bestätigung mit echtem MA und echten DACs | Hörtest erfolgreich (24.12.2026) | | ja |
 
 Die Bereiche umfassen Läufe im Dauerbetrieb, unter Last, nach einer Pause von 5 s und nach einem
 Titelwechsel. Beim Gleichlauf sind beide Programme gleich gut, ein Vorteil für Rust ist nicht messbar.
