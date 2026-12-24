@@ -2,6 +2,7 @@
 # Runs inside the test container: one implementation, one codec, one group.
 # Usage: player.sh rust|baseline CODEC BIT_DEPTH LOAD SECONDS SINK...
 # LOSE=1 instead removes the first sink while it plays and listens on an unused one.
+# WARM=1 keeps the sinks running like a sound card; an idle null sink renders 2 s ahead.
 # The container gets three cores: the last one for the server, the others for players and load.
 set -euo pipefail
 impl=$1 codec=$2 bits=$3 load=$4 seconds=$5; shift 5
@@ -20,6 +21,10 @@ for sink in "${sinks[@]}" ${LOSE:+unused}; do
     pactl load-module module-null-sink sink_name="$sink" rate=48000 channels=2 format=float32le >/dev/null
 done
 
+if [ -n "${WARM:-}" ]; then
+    for sink in "${sinks[@]}"; do pacat --latency-msec=50 --device="$sink" /dev/zero & done
+fi
+
 until (: </dev/tcp/127.0.0.1/8927) 2>/dev/null; do sleep 0.2; done
 if [ "$impl" = rust ]; then
     VOLUME=100 multisendspin ws://127.0.0.1:8927/sendspin "$codec" "$bits" /tmp/data "${sinks[@]}" >$out/app.log 2>&1 &
@@ -35,7 +40,7 @@ else
     done
 fi
 fail() { echo "$1" >&2; tail -n 30 $out/*.log >&2; exit 1; }
-for _ in $(seq 60); do [ -s $out/play_start_us ] && break; sleep 0.5; done
+for _ in $(seq 300); do [ -s $out/play_start_us ] && break; sleep 0.1; done
 [ -s $out/play_start_us ] || fail "stream did not start"
 sleep "${SETTLE:-15}"
 

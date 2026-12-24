@@ -10,7 +10,7 @@ core=${FIRST_CORE:-1}
 for scenario in "$@"; do
     # shellcheck disable=SC2086
     timeout 150 docker run --rm --cap-add SYS_NICE --cpuset-cpus="$core-$((core + 2))" \
-        -e SETTLE -e LOG_LEVEL -e RUST_LOG -e KEEP -e LOSE -v "$root/tests/audio:/tests:ro" -v "$root/out:/out" \
+        -e SETTLE -e LOG_LEVEL -e RUST_LOG -e KEEP -e LOSE -e WARM -v "$root/tests/audio:/tests:ro" -v "$root/out:/out" \
         mss-test /bin/bash /tests/player.sh $scenario &
     core=$((core + 3))
 done

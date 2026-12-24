@@ -61,11 +61,18 @@ def analyse(out: Path, sink: str, ref: np.ndarray, play_start_us: int) -> tuple[
     blocks = audio[: len(audio) // 240 * 240].reshape(-1, 480)  # 5 ms
     rms = np.sqrt((blocks**2).mean(axis=1))
     # The signal has a steady level, so near silence means missing audio.
+    silent = rms < 0.05 * LEVEL
+    first_ms = None  # how much of the beginning is missing, if the recording saw the start
+    if silent[0] and not silent.all():
+        first_frame = int(np.argmin(silent)) * 240
+        first_ms = round((start_us + first_frame * us_per_frame - play_start_us) / 1000)
     return {
+        "first_sound_ms": first_ms,
+        "level": round(float(np.sqrt((audio[len(audio) // 2 :] ** 2).mean())), 4),
         "late_ms_median": round(float(np.median(late)), 3),
         "alike_median": round(float(np.median(alike)), 4),
         "alike_min": round(float(alike.min()), 4),
-        "silent_ms": int((rms < 0.05 * LEVEL).sum() * 5),
+        "silent_ms": int(silent.sum() * 5),
         "jumps_over_0.5ms": int((np.abs(np.diff(late)) > 0.5).sum()),
         "clock_scatter_ms": round(scatter_ms, 3),
         "windows": len(late),
