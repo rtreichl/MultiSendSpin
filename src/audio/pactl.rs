@@ -6,6 +6,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Notify;
@@ -63,6 +64,35 @@ pub async fn sinks() -> Result<Vec<Device>, String> {
         .unwrap_or_default()
         .to_string();
     Ok(parse_sinks(&run(&["list", "sinks"]).await?, &default))
+}
+
+/// Something that can be recorded.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Source {
+    pub id: String,
+    pub description: String,
+}
+
+pub async fn inputs() -> Result<Vec<Source>, String> {
+    Ok(parse_inputs(&run(&["list", "sources"]).await?))
+}
+
+/// Leaves out the monitors, which only repeat what an output plays.
+fn parse_inputs(text: &str) -> Vec<Source> {
+    let mut inputs = Vec::new();
+    for block in text.split("Source #").skip(1) {
+        let Some(id) = field(block, "Name") else {
+            continue;
+        };
+        let monitor = id.to_lowercase().ends_with(".monitor")
+            || property(block, "device.class").as_deref() == Some("monitor")
+            || field(block, "Monitor of Sink").is_some_and(|sink| sink != "n/a");
+        if !monitor {
+            let description = field(block, "Description").unwrap_or_else(|| id.clone());
+            inputs.push(Source { id, description });
+        }
+    }
+    inputs
 }
 
 /// A top-level field of a block, indented by exactly one tab.
@@ -301,6 +331,28 @@ mod tests {
             (1, 6555)
         );
         assert!(card.profiles[0].is_available && !card.profiles[1].is_available);
+    }
+
+    #[test]
+    fn monitors_are_no_inputs() {
+        let source = |name: &str, sink: &str, class: &str| {
+            format!(
+                "Source #1\n\tState: RUNNING\n\tName: {name}\n\tDescription: Küche {name}\n\
+                 \tMonitor of Sink: {sink}\n\tProperties:\n\t\tdevice.class = \"{class}\"\n"
+            )
+        };
+        let text = [
+            source("alsa_input.usb", "n/a", "sound"),
+            source("room.monitor", "n/a", "sound"),
+            source("renamed", "room", "sound"),
+            source("other", "n/a", "monitor"),
+        ]
+        .join("\n");
+        let expected = Source {
+            id: "alsa_input.usb".into(),
+            description: "Küche alsa_input.usb".into(),
+        };
+        assert_eq!(parse_inputs(&text), [expected]);
     }
 
     #[test]

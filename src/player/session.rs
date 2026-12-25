@@ -33,7 +33,7 @@ pub const BUFFER_MS: u32 = 200;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const RESUME_WITHIN: Duration = Duration::from_secs(15);
 /// The library measures the server's clock every 4 s, so this is several missed answers.
-const FROZEN_AFTER: Duration = Duration::from_secs(20);
+pub const FROZEN_AFTER: Duration = Duration::from_secs(20);
 
 pub struct Job {
     pub name: String,
@@ -233,8 +233,16 @@ async fn connect(job: &Job, controls: Controls) -> Result<(ProtocolClient, Strin
             format: None,
         })
         .build();
+    connect_any(&builder, &job.servers).await
+}
+
+/// Tries the addresses in order and returns the one that answered.
+pub async fn connect_any(
+    builder: &ProtocolClientBuilder,
+    servers: &[String],
+) -> Result<(ProtocolClient, String)> {
     let mut last_error = "No server address.".into();
-    for server in &job.servers {
+    for server in servers {
         match tokio::time::timeout(CONNECT_TIMEOUT, builder.clone().connect(server.as_str())).await
         {
             Ok(Ok(client)) => return Ok((client, server.clone())),

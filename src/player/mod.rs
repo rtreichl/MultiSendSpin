@@ -1,8 +1,9 @@
 //! The configured players and the task that keeps each of them connected.
 
-mod session;
+pub mod session;
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -100,9 +101,34 @@ pub struct Player {
     changed: Arc<Notify>,
 }
 
-struct Task {
+/// A connection to the server that runs in the background.
+pub struct Task {
     stop: oneshot::Sender<StopReason>,
     handle: JoinHandle<()>,
+}
+
+impl Task {
+    pub fn spawn<F: Future<Output = ()> + Send + 'static>(
+        run: impl FnOnce(oneshot::Receiver<StopReason>) -> F,
+    ) -> Self {
+        let (stop, stopped) = oneshot::channel();
+        let handle = tokio::spawn(run(stopped));
+        Self { stop, handle }
+    }
+
+    /// Waits for the end, so that no second task uses the same identity.
+    pub async fn end(self, reason: StopReason) {
+        let Self { stop, mut handle } = self;
+        let _ = stop.send(reason);
+        if tokio::time::timeout(STOP_TIMEOUT, &mut handle)
+            .await
+            .is_err()
+        {
+            // Without a limit, a task stuck in PulseAudio would also block all others.
+            handle.abort();
+            let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        }
+    }
 }
 
 impl Player {
@@ -292,12 +318,7 @@ impl Players {
         self.list.lock().remove(name);
         self.changed();
         if let Some(config) = config {
-            let identity = identity_dir(app, &config);
-            if let Err(error) = std::fs::remove_dir_all(&identity) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!("{} was not removed: {error}", identity.display());
-                }
-            }
+            forget_identity(app, &config.identity_id);
         }
         tracing::info!("Player '{name}' deleted");
         Ok(())
@@ -548,35 +569,32 @@ fn saved(app: &App, name: &str) -> Result<PlayerConfig> {
         .ok_or_else(|| Error::not_found(format!("Player '{name}' not found")))
 }
 
-fn identity_dir(app: &App, config: &PlayerConfig) -> std::path::PathBuf {
-    app.env
-        .config_dir
-        .join("identities")
-        .join(&config.identity_id)
+/// The folder with the key that identifies a client to the server.
+pub fn identity_dir(app: &App, id: &str) -> std::path::PathBuf {
+    app.env.config_dir.join("identities").join(id)
+}
+
+pub fn forget_identity(app: &App, id: &str) {
+    let identity = identity_dir(app, id);
+    if let Err(error) = std::fs::remove_dir_all(&identity) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!("{} was not removed: {error}", identity.display());
+        }
+    }
 }
 
 /// Starts the task with the saved start volume.
 fn launch(app: &Arc<App>, player: &Arc<Player>, config: &PlayerConfig) {
     player.controls.send_replace(Player::start_controls(config));
     player.update(|status| *status = Status::new(State::Starting));
-    let (stop, stopped) = oneshot::channel();
-    let handle = tokio::spawn(run(app.clone(), player.clone(), stopped));
-    *player.task.lock() = Some(Task { stop, handle });
+    let task = Task::spawn(|stop| run(app.clone(), player.clone(), stop));
+    *player.task.lock() = Some(task);
 }
 
-/// Ends the task and waits for it, so that no second one uses the same identity.
 async fn halt(player: &Player, reason: StopReason) {
     let task = player.task.lock().take();
-    if let Some(Task { stop, mut handle }) = task {
-        let _ = stop.send(reason);
-        if tokio::time::timeout(STOP_TIMEOUT, &mut handle)
-            .await
-            .is_err()
-        {
-            // Without a limit, a player stuck in PulseAudio would also block all others.
-            handle.abort();
-            let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
-        }
+    if let Some(task) = task {
+        task.end(reason).await;
     }
     player.update(|status| {
         *status = Status {
@@ -630,7 +648,7 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
             name: name.clone(),
             servers,
             sink: device.id.clone(),
-            identity: identity_dir(&app, &config),
+            identity: identity_dir(&app, &config.identity_id),
             format: formats::resolve(
                 config.advertised_format.as_deref(),
                 device.capabilities.as_ref(),

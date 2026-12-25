@@ -152,16 +152,42 @@ pub fn normalize(players: &mut Players) -> bool {
             player.delay_ms = 0;
             changed = true;
         }
-        // The id becomes a folder name, so nothing but a real id may pass.
-        let id = &player.identity_id;
-        let valid = id.len() == 36
-            && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-            && id.chars().any(|c| c != '0' && c != '-');
-        if !valid || !seen.insert(id.clone()) {
-            player.identity_id = new_id();
-            seen.insert(player.identity_id.clone());
-            changed = true;
-        }
+        changed |= require_id(&mut player.identity_id, &mut seen);
+    }
+    changed
+}
+
+/// Replaces an id that is used twice or invalid. It becomes a folder name, so nothing but a
+/// real id may pass.
+fn require_id(id: &mut String, seen: &mut std::collections::HashSet<String>) -> bool {
+    let valid = id.len() == 36
+        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        && id.chars().any(|c| c != '0' && c != '-');
+    if valid && seen.insert(id.clone()) {
+        return false;
+    }
+    *id = new_id();
+    seen.insert(id.clone());
+    true
+}
+
+/// An audio input that Music Assistant can listen to.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LineInConfig {
+    pub identity_id: String,
+    pub name: String,
+    /// The PulseAudio source.
+    pub device: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+pub fn normalize_line_ins(entries: &mut [LineInConfig]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut changed = false;
+    for entry in entries {
+        changed |= require_id(&mut entry.identity_id, &mut seen);
     }
     changed
 }
@@ -511,6 +537,33 @@ path_card3:
         let dir = std::env::temp_dir().join(format!("mss-{name}-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn line_ins_of_the_csharp_version_are_read() {
+        let text = "- identity_id: 5b0c2c3e-8f1f-4a57-9f55-0a4c5d1f7a11
+  name: Vinyl
+  device: alsa_input.usb
+  server:
+- identity_id: ../../players
+  name: Tape
+  device: alsa_input.pci
+  server: ws://ma:8927/sendspin
+";
+        let mut entries: Vec<LineInConfig> = serde_yaml_ng::from_str(text).unwrap();
+        assert!(normalize_line_ins(&mut entries));
+        assert_eq!(
+            entries[0].identity_id,
+            "5b0c2c3e-8f1f-4a57-9f55-0a4c5d1f7a11"
+        );
+        assert_eq!(
+            (entries[0].name.as_str(), &entries[0].server),
+            ("Vinyl", &None)
+        );
+        assert_eq!(entries[1].identity_id.len(), 36);
+        assert!(!entries[1].identity_id.contains('.'));
+        assert_eq!(entries[1].server.as_deref(), Some("ws://ma:8927/sendspin"));
+        assert!(!normalize_line_ins(&mut entries));
     }
 
     #[test]

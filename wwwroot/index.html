@@ -128,8 +128,11 @@
                 </div>
                 <details id="line-ins" class="card p-3 my-3">
                     <summary class="h5 mb-0">Line-in sources</summary>
-                    <p class="mt-3">Add an input, then open its setup in Music Assistant (2.10.7 or later).
-                        Start pairing there and enter the PIN shown here. A paired server can listen to this input on demand.</p>
+                    <p class="mt-3">Add an input, then open its setup in Music Assistant (2.11.2 or later) and choose
+                        <strong>Connect unpaired with audio input</strong>. After that the server can listen to this input on demand.
+                        If an input is missing here, choose a sound card profile with an input.</p>
+                    <p class="alert alert-warning py-2">The connection is encrypted, but nobody checks who is at the other end.
+                        Someone in your network could pretend to be Music Assistant and listen. Do not add a microphone.</p>
                     <div id="line-in-list" aria-live="polite"></div>
                     <form id="line-in-form" class="row g-2 mt-2 align-items-end">
                         <div class="col-md-3">

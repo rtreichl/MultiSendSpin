@@ -25,7 +25,7 @@
   "status": 200,
   "answer": {
    "status": "healthy",
-   "timestamp": "2026-12-25T06:04:27.7011Z",
+   "timestamp": "2026-12-25T06:26:43.4323015Z",
    "version": "sha-7c9f0f3"
   }
  },
@@ -1216,7 +1216,7 @@
      "isMuted": false,
      "delayMs": 0,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-25T06:04:28.0560438Z",
+     "createdAt": "2026-12-25T06:26:43.7243164Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1266,7 +1266,7 @@
    "isMuted": false,
    "delayMs": 0,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-25T06:04:28.0560438Z",
+   "createdAt": "2026-12-25T06:26:43.7243164Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1359,7 +1359,7 @@
     "smoothedSyncErrorUs": 0
    },
    "sdkVersion": "10.1.0",
-   "serverTime": "06:04:28"
+   "serverTime": "06:26:43"
   }
  },
  {
@@ -1470,7 +1470,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-25T06:04:28.3808508Z",
+   "createdAt": "2026-12-25T06:26:43.9754537Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1527,7 +1527,7 @@
      "isMuted": false,
      "delayMs": 120,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-25T06:04:28.3808508Z",
+     "createdAt": "2026-12-25T06:26:43.9754537Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1577,7 +1577,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-25T06:04:28.4391563Z",
+   "createdAt": "2026-12-25T06:26:44.0030015Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -2371,35 +2371,35 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-25T06:04:28.7130166Z",
+     "timestamp": "2026-12-25T06:26:44.2401087Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device enumeration found 7 output devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-25T06:04:28.7129248Z",
+     "timestamp": "2026-12-25T06:26:44.2400382Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-25T06:04:28.7055066Z",
+     "timestamp": "2026-12-25T06:26:44.2325507Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device refresh complete. Found 7 devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-25T06:04:28.7053979Z",
+     "timestamp": "2026-12-25T06:26:44.2324431Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-25T06:04:28.7021886Z",
+     "timestamp": "2026-12-25T06:26:44.2288306Z",
      "level": "Information",
      "category": "API",
      "message": "Refreshing audio device list via mock backend...",
@@ -2417,7 +2417,7 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-25T06:04:28.1409712Z",
+     "timestamp": "2026-12-25T06:26:43.8019619Z",
      "level": "Error",
      "category": "Player",
      "message": "Failed to create player 'Küche 1'",
@@ -2476,7 +2476,7 @@
    "message": "Onboarding completed",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-25T06:04:28.789811Z",
+    "completedAt": "2026-12-25T06:26:44.2791691Z",
     "devicesConfigured": 1,
     "playersCreated": 1,
     "appVersion": "1.0.0.0",
@@ -2492,7 +2492,7 @@
    "message": "Onboarding skipped",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-25T06:04:28.7952392Z",
+    "completedAt": "2026-12-25T06:26:44.2843261Z",
     "devicesConfigured": 0,
     "playersCreated": 0,
     "appVersion": "1.0.0.0",
@@ -3149,7 +3149,7 @@
    "moduleIndex": 100,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-25T06:04:29.4818315Z",
+   "createdAt": "2026-12-25T06:26:44.9889336Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -3201,7 +3201,7 @@
    "moduleIndex": 101,
    "pulseAudioSinkName": "both",
    "errorMessage": null,
-   "createdAt": "2026-12-25T06:04:29.5806787Z",
+   "createdAt": "2026-12-25T06:26:45.0530849Z",
    "slaves": [
     "alsa_output.pci-0000_00_1f.3.analog-stereo",
     "alsa_output.pci-0000_05_04.0.analog-surround-71"
@@ -3223,7 +3223,7 @@
    "moduleIndex": 102,
    "pulseAudioSinkName": "one",
    "errorMessage": null,
-   "createdAt": "2026-12-25T06:04:29.591572Z",
+   "createdAt": "2026-12-25T06:26:45.0643937Z",
    "slaves": [
     "alsa_output.pci-0000_00_1f.3.analog-stereo"
    ],
@@ -3246,7 +3246,7 @@
      "moduleIndex": 101,
      "pulseAudioSinkName": "both",
      "errorMessage": null,
-     "createdAt": "2026-12-25T06:04:29.5806787Z",
+     "createdAt": "2026-12-25T06:26:45.0530849Z",
      "slaves": [
       "alsa_output.pci-0000_00_1f.3.analog-stereo",
       "alsa_output.pci-0000_05_04.0.analog-surround-71"
@@ -3264,7 +3264,7 @@
      "moduleIndex": 102,
      "pulseAudioSinkName": "one",
      "errorMessage": null,
-     "createdAt": "2026-12-25T06:04:29.591572Z",
+     "createdAt": "2026-12-25T06:26:45.0643937Z",
      "slaves": [
       "alsa_output.pci-0000_00_1f.3.analog-stereo"
      ],
@@ -3281,7 +3281,7 @@
      "moduleIndex": 100,
      "pulseAudioSinkName": "zone",
      "errorMessage": null,
-     "createdAt": "2026-12-25T06:04:29.4818315Z",
+     "createdAt": "2026-12-25T06:26:44.9889336Z",
      "slaves": null,
      "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
      "channels": 2,
@@ -3312,7 +3312,7 @@
    "moduleIndex": 100,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-25T06:04:29.4818315Z",
+   "createdAt": "2026-12-25T06:26:44.9889336Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -3358,7 +3358,7 @@
    "moduleIndex": 103,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-25T06:04:29.4818315Z",
+   "createdAt": "2026-12-25T06:26:44.9889336Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -4408,7 +4408,7 @@
        "zoneName": null,
        "relayState": "On",
        "isActive": true,
-       "lastActivated": "2026-12-25T06:04:30.2395791Z",
+       "lastActivated": "2026-12-25T06:26:45.5527752Z",
        "scheduledOffTime": null,
        "isOverridden": true,
        "onDelaySeconds": 0.5
@@ -4552,8 +4552,8 @@
      "zoneName": null,
      "relayState": "On",
      "isActive": true,
-     "lastActivated": "2026-12-25T06:04:30.2395791Z",
-     "scheduledOffTime": "2026-12-25T06:04:35.2395791Z",
+     "lastActivated": "2026-12-25T06:26:45.5527752Z",
+     "scheduledOffTime": "2026-12-25T06:26:50.5527752Z",
      "isOverridden": false,
      "onDelaySeconds": 0.5
     },
@@ -4922,7 +4922,7 @@
   "call": "POST /triggers/boards {\"channelCount\": 2, \"boardType\": \"Virtual\"}",
   "status": 201,
   "answer": {
-   "boardId": "VIRTUAL:7e4423ba",
+   "boardId": "VIRTUAL:429fb231",
    "displayName": null,
    "boardType": "Virtual",
    "isConnected": true,
@@ -5040,7 +5040,7 @@
    "currentRelayStates": 0,
    "startupBehavior": "AllOff",
    "shutdownBehavior": "AllOff",
-   "serialNumber": "VIRTUAL:7e4423ba",
+   "serialNumber": "VIRTUAL:429fb231",
    "gpio": null
   }
  },
@@ -5048,7 +5048,7 @@
   "call": "POST /triggers/boards {\"boardId\": \"GPIO:test\", \"boardType\": \"Gpio\", \"gpio\": {\"lines\": [17, 27, 22], \"activeLow\": true}}",
   "status": 201,
   "answer": {
-   "boardId": "GPIO:56c65456",
+   "boardId": "GPIO:923c2800",
    "displayName": null,
    "boardType": "Gpio",
    "isConnected": true,
@@ -5101,7 +5101,7 @@
    "currentRelayStates": 0,
    "startupBehavior": "AllOff",
    "shutdownBehavior": "AllOff",
-   "serialNumber": "GPIO:56c65456",
+   "serialNumber": "GPIO:923c2800",
    "gpio": {
     "lines": [
      17,
@@ -5159,7 +5159,7 @@
    "enabled": false,
    "boards": [
     {
-     "boardId": "VIRTUAL:7e4423ba",
+     "boardId": "VIRTUAL:429fb231",
      "displayName": null,
      "boardType": "Virtual",
      "isConnected": false,
@@ -5281,7 +5281,7 @@
      "gpio": null
     },
     {
-     "boardId": "GPIO:56c65456",
+     "boardId": "GPIO:923c2800",
      "displayName": null,
      "boardType": "Gpio",
      "isConnected": false,
@@ -5347,5 +5347,99 @@
    ],
    "totalChannels": 11
   }
+ },
+ {
+  "call": "GET /line-ins/devices ",
+  "status": 200,
+  "answer": [
+   {
+    "id": "mock.line-in",
+    "description": "Mock line-in"
+   }
+  ]
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"Vinyl\", \"device\": \"mock.line-in\"}",
+  "status": 200,
+  "answer": {
+   "success": true
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"mock.line-in\", \"server\": \"ws://127.0.0.1:9\"}",
+  "status": 409,
+  "answer": {
+   "success": false,
+   "message": "That name or input is already in use."
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \" \", \"device\": \"mock.line-in\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Enter a name and a valid Sendspin server URL or leave the URL blank."
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"device\": \"mock.line-in\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Enter a name and a valid Sendspin server URL or leave the URL blank."
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"none\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Input unavailable. Refresh the input list."
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"mock.line-in\", \"server\": \"http://127.0.0.1:9\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Enter a name and a valid Sendspin server URL or leave the URL blank."
+  }
+ },
+ {
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"mock.line-in\", \"server\": \"ws://me@127.0.0.1:9\"}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "Enter a name and a valid Sendspin server URL or leave the URL blank."
+  }
+ },
+ {
+  "call": "GET /line-ins ",
+  "status": 200,
+  "answer": [
+   {
+    "id": "1bfc49ff-8d43-445b-af66-11bf199fb74e",
+    "name": "Vinyl",
+    "device": "mock.line-in",
+    "status": "Connecting",
+    "pin": null,
+    "gesture": false
+   }
+  ]
+ },
+ {
+  "call": "DELETE /line-ins/00000000-0000-0000-0000-000000000001 ",
+  "status": 404,
+  "answer": null
+ },
+ {
+  "call": "DELETE /line-ins/none ",
+  "status": 404,
+  "answer": null
+ },
+ {
+  "call": "POST /line-ins/00000000-0000-0000-0000-000000000001/pair ",
+  "status": 404,
+  "answer": null
  }
 ]

@@ -1315,6 +1315,7 @@ dependencies = [
  "mdns-sd",
  "nusb",
  "parking_lot",
+ "pulseaudio",
  "regex",
  "rustix",
  "sendspin",

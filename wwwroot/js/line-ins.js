@@ -59,12 +59,9 @@
                 const text = document.createElement('span');
                 text.className = 'me-auto text-break';
                 text.textContent = `${source.name}: ${source.status}`;
-                if (source.pin) text.textContent += ` — PIN ${source.pin}`;
                 row.append(text);
-                if (source.gesture) row.append(button('Allow pairing', 'primary', () =>
-                    request(`/${source.id}/pair`, 'POST')));
                 row.append(button('Delete', 'outline-danger', () => {
-                    if (confirm(`Delete ${source.name} and its pairing?`)) return request(`/${source.id}`, 'DELETE');
+                    if (confirm(`Delete ${source.name}? Music Assistant has to allow it again if you add it later.`)) return request(`/${source.id}`, 'DELETE');
                 }));
                 list.append(row);
             }

@@ -10,6 +10,7 @@ mod devices;
 mod discovery;
 mod env;
 mod error;
+mod line_in;
 mod logs;
 mod player;
 mod signalr;
@@ -90,7 +91,7 @@ async fn main() {
     }
     tracing::info!("Shutting down");
     app.status.send("ServerShuttingDown", &[]);
-    app.players.stop_all().await;
+    tokio::join!(app.players.stop_all(), app.line_ins.stop());
     app.triggers.shutdown().await;
     if app.env.haos {
         let _ = tokio::time::timeout(Duration::from_secs(3), sinks::unload_wanted(&app)).await;

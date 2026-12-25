@@ -3,6 +3,7 @@
 mod cards;
 mod devices;
 mod diagnostics;
+mod line_ins;
 mod logs;
 mod players;
 mod sinks;
@@ -12,7 +13,7 @@ mod triggers;
 use std::sync::Arc;
 
 use axum::extract::{FromRequest, Request, State, WebSocketUpgrade};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -37,9 +38,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(logs::routes())
         .merge(diagnostics::routes())
         .merge(triggers::routes())
-        // shortcut: empty lists for what is not built yet, replace with phase 4 of docs/design.md.
-        .route("/line-ins", get(|| async { Json(json!([])) }))
-        .route("/line-ins/devices", get(|| async { Json(json!([])) }))
+        .merge(line_ins::routes())
         .fallback(unknown)
         .method_not_allowed_fallback(unknown);
     Router::new()
@@ -57,21 +56,8 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-async fn unknown(request: Request) -> Error {
-    let area = request
-        .uri()
-        .path()
-        .trim_start_matches('/')
-        .split('/')
-        .next()
-        .unwrap_or_default();
-    match area {
-        "triggers" | "line-ins" => Error::new(
-            StatusCode::NOT_IMPLEMENTED,
-            "Not supported yet in this version.",
-        ),
-        _ => Error::not_found("Unknown API address"),
-    }
+async fn unknown() -> Error {
+    Error::not_found("Unknown API address")
 }
 
 async fn status_hub(State(app): Shared, upgrade: WebSocketUpgrade) -> Response {

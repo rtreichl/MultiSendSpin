@@ -158,6 +158,18 @@ CALLS = [
     ("DELETE", "/triggers/boards/MOCK001", None),
     ("DELETE", "/triggers/boards/MOCK001", None),
     ("PUT", "/triggers/enabled", {"enabled": False}),
+    ("GET", "/line-ins/devices", None),
+    ("POST", "/line-ins", {"name": "Vinyl", "device": "mock.line-in"}),
+    ("POST", "/line-ins", {"name": "Tape", "device": "mock.line-in", "server": "ws://127.0.0.1:9"}),
+    ("POST", "/line-ins", {"name": " ", "device": "mock.line-in"}),
+    ("POST", "/line-ins", {"name": "x" * 65, "device": "mock.line-in"}),
+    ("POST", "/line-ins", {"name": "Tape", "device": "none"}),
+    ("POST", "/line-ins", {"name": "Tape", "device": "mock.line-in", "server": "http://127.0.0.1:9"}),
+    ("POST", "/line-ins", {"name": "Tape", "device": "mock.line-in", "server": "ws://me@127.0.0.1:9"}),
+    ("GET", "/line-ins", None),
+    ("DELETE", "/line-ins/00000000-0000-0000-0000-000000000001", None),
+    ("DELETE", "/line-ins/none", None),
+    ("POST", "/line-ins/00000000-0000-0000-0000-000000000001/pair", None),
 ]
 
 # Where we answer differently on purpose: call -> (status, compare the answer too).

@@ -14,6 +14,7 @@ use crate::config::{
 use crate::devices::{self, Devices};
 use crate::discovery::Discovery;
 use crate::env::Env;
+use crate::line_in::LineIns;
 use crate::logs::Logs;
 use crate::player::Players;
 use crate::signalr::{self, Hub};
@@ -35,6 +36,7 @@ pub struct App {
     pub players: Players,
     pub discovery: Discovery,
     pub triggers: Arc<Triggers>,
+    pub line_ins: LineIns,
     pub test_tone: tokio::sync::Mutex<()>,
     startup: Mutex<Vec<Phase>>,
 }
@@ -72,6 +74,7 @@ impl App {
             onboarding: YamlFile::load(&dir, "onboarding.yaml"),
             cards: Cards::new(&dir),
             sinks: Sinks::new(&dir),
+            line_ins: LineIns::new(&dir),
             triggers: Arc::new(Triggers::new(&dir, env.mock)),
             env,
             logs,
@@ -113,6 +116,7 @@ impl App {
         }
         self.set_phase("players", "InProgress", None);
         self.players.autostart(self).await;
+        self.line_ins.start(self).await;
         self.set_phase("players", "Completed", None);
         tracing::info!("Startup complete");
     }
