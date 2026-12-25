@@ -53,6 +53,7 @@ class Input:
         # A sound card does not do that, so somebody always listens. The odd rate tells it from our program.
         self.listener = subprocess.Popen(["parec", "-d", name, "--rate=44100"], stdout=subprocess.DEVNULL)
         self.running, self.late_us = True, 0
+        self.gain, self.offset = 1, 0
         self.started = threading.Event()
         self.thread = threading.Thread(target=self.feed, daemon=True)
         self.thread.start()
@@ -72,7 +73,7 @@ class Input:
             if not self.running:
                 break
             try:
-                os.write(pipe, self.pcm[i : i + BLOCK].tobytes())
+                os.write(pipe, (self.pcm[i : i + BLOCK] * self.gain + self.offset).astype("<i2").tobytes())
             except BrokenPipeError:
                 break
         os.close(pipe)
@@ -253,4 +254,5 @@ async def main():
     other.unplug()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

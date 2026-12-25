@@ -42,9 +42,11 @@ an `image:` line, and the repository a `repository.yaml`. Its documentation is i
 ## Known limits
 
 - **No login.** Everybody in your network can use the web interface and its API, and switch relays with it.
-- **Unverified connections.** They are encrypted, but the library cannot pair with a PIN yet. Somebody in your network
-  could pretend to be Music Assistant. Do not add a microphone as line-in.
-- **Line-in does not start by itself** when a record begins to play. Start it in Music Assistant.
+- **Unverified first contact.** Connections are encrypted, but the library cannot pair with a PIN yet. Somebody in your
+  network could pretend to be Music Assistant when you add a line-in. Afterwards a line-in only accepts that same server.
+  Do not add a microphone.
+- **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
+  loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
 - Not supported: MQTT and volume buttons on USB devices.
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
@@ -60,7 +62,7 @@ docker build -t multisendspin -f docker/Dockerfile . && bash tests/image.sh
 docker build -t mss-test -f tests/audio/Dockerfile .       # needed by the tests below
 bash tests/addon.sh                                        # as a Home Assistant add-on
 bash tests/audio/recovery.sh && bash tests/audio/zones.sh  # unplugging, crashes, zones
-bash tests/audio/line_in.sh                                # run it alone, it measures time
+bash tests/audio/line_in.sh                                # run it alone, it measures time (about a minute)
 bash tests/triggers/run.sh                                 # relay boards on a simulated USB bus
 docker run --rm -e MOCK_HARDWARE=true -p 8096:8096 multisendspin # web interface without sound cards
 ```

@@ -15,4 +15,4 @@ Local changes, each marked "Local change":
   `client-stream/start` and `client-stream/end`, `source` in `client/state` and `server/command`.
   The struct literals in existing tests got the new field. There is no pairing, so the
   application must decide when to obey `start` and must send `client-stream/end` when the role or
-  the playback activity is taken away.
+  the playback activity is taken away. Audio that is still queued then is dropped.

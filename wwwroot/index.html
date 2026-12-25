@@ -132,7 +132,8 @@
                         <strong>Connect unpaired with audio input</strong>. After that the server can listen to this input on demand.
                         If an input is missing here, choose a sound card profile with an input.</p>
                     <p class="alert alert-warning py-2">The connection is encrypted, but nobody checks who is at the other end.
-                        Someone in your network could pretend to be Music Assistant and listen. Do not add a microphone.</p>
+                        Someone in your network could pretend to be Music Assistant when you add an input, and listen. After you
+                        allowed it, only the same server can connect. Do not add a microphone.</p>
                     <div id="line-in-list" aria-live="polite"></div>
                     <form id="line-in-form" class="row g-2 mt-2 align-items-end">
                         <div class="col-md-3">
@@ -154,6 +155,11 @@
                         </div>
                         <div class="col-md-2">
                             <button type="submit" class="btn btn-primary w-100">Add line-in</button>
+                        </div>
+                        <div class="col-12 form-check ms-2">
+                            <input type="checkbox" class="form-check-input" id="line-in-auto">
+                            <label for="line-in-auto" class="form-check-label small">Start by itself: records all the time to notice when
+                                music plays, but sends audio only while Music Assistant plays it. Switch on the automatic start there, too.</label>
                         </div>
                     </form>
                     <div id="line-in-error" class="text-danger mt-2" role="alert"></div>

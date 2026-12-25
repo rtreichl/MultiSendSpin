@@ -49,6 +49,57 @@ test('line-in status survives player refresh, warns about microphones and is rem
     assert.equal(list.textContent, '');
 });
 
+test('a line-in can get another input, start by itself and trust a new server', async t => {
+    const { window } = new JSDOM(page.getElementById('playersView').outerHTML, { runScripts: 'outside-only' });
+    t.after(() => window.close());
+    const doc = window.document;
+    const changes = [];
+    const lines = [
+        { id: 'a', name: 'Vinyl', device: 'gone', status: 'Unknown server', autoStart: false, unknownServer: true },
+        { id: 'b', name: 'Tape', device: 'two', status: 'Ready', autoStart: true, unknownServer: false }
+    ];
+    window.confirm = () => true;
+    window.fetch = async (path, options) => {
+        if (options.method !== 'GET') changes.push([options.method, path, JSON.parse(options.body)]);
+        const devices = [{ id: 'one', description: 'Line' }, { id: 'two', description: 'Front' }];
+        return { ok: true, json: async () => path.endsWith('/devices') ? devices : lines };
+    };
+    window.eval(read('js/line-ins.js'));
+    const section = doc.getElementById('line-ins');
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+    section.open = true;
+    await new Promise(resolve => section.addEventListener('toggle', resolve, { once: true }));
+    await settle();
+    const [vinyl, tape] = doc.getElementById('line-in-list').children;
+    const input = row => row.querySelector('select');
+    assert.deepEqual([...input(tape).options].map(o => o.textContent), ['Line', 'Front']);
+    assert.equal(input(tape).value, 'two');
+    assert.match(input(vinyl).selectedOptions[0].textContent, /gone.*missing/);
+    assert.equal(tape.querySelector('input[type=checkbox]').checked, true);
+    const buttons = row => [...row.querySelectorAll('button')].map(b => b.textContent);
+    assert.deepEqual([buttons(vinyl), buttons(tape)], [['Trust new server', 'Delete'], ['Delete']]);
+
+    input(vinyl).value = 'one';
+    input(vinyl).onchange();
+    vinyl.querySelector('input[type=checkbox]').click();
+    vinyl.querySelector('button').click();
+    await settle();
+    doc.getElementById('line-in-name').value = 'CD';
+    doc.getElementById('line-in-device').value = 'one';
+    doc.getElementById('line-in-auto').checked = true;
+    doc.getElementById('line-in-form').onsubmit({ preventDefault() {} });
+    await settle();
+    assert.deepEqual(changes, [
+        ['PUT', './api/line-ins/a', { device: 'one' }],
+        ['PUT', './api/line-ins/a', { autoStart: true }],
+        ['PUT', './api/line-ins/a', { trustServer: true }],
+        ['POST', './api/line-ins', { name: 'CD', device: 'one', server: null, autoStart: true }]
+    ]);
+    assert.match(section.textContent, /records all the time/);
+    section.open = false;
+    await new Promise(resolve => section.addEventListener('toggle', resolve, { once: true }));
+});
+
 test('GPIO dialog rejects duplicate and empty lines and submits ordered active-low wiring', async t => {
     const ui = await loadUI(t);
     ui.showAddGpioBoardDialog();

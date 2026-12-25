@@ -184,6 +184,12 @@ pub struct LineInConfig {
     pub identifiers: Option<IdentifiersConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// The key of the server that the user allowed this input in. No other one may listen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
+    /// Listens all the time and tells the server when something plays.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_start: bool,
 }
 
 pub fn normalize_line_ins(entries: &mut [LineInConfig]) -> bool {

@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::app::App;
-use crate::audio::capture::{Capture, BIT_DEPTH, CHANNELS, RATE};
+use crate::audio::capture::{Capture, Level, BIT_DEPTH, CHANNELS, RATE};
 use crate::audio::pactl::{self, Source};
 use crate::config::{self, IdentifiersConfig, LineInConfig, YamlFile};
 use crate::devices;
@@ -31,13 +31,18 @@ const MOCK_INPUT: &str = "mock.line-in";
 const CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const FIRST_PAUSE: Duration = Duration::from_secs(5);
 const MAX_PAUSE: Duration = Duration::from_secs(60);
+/// How many chunks tell whether music plays already before the connection. One second.
+const FIRST_CHUNKS: u32 = 50;
 /// A server that takes this long to accept 20 ms of audio is gone.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CONNECTING: &str = "Connecting";
 const NOT_ALLOWED: &str = "Allow in Music Assistant";
 const READY: &str = "Ready";
+const WAITING: &str = "Ready - waiting for a signal";
 const STREAMING: &str = "Streaming";
+const NO_RECORDING: &str = "Capture failed";
+const UNKNOWN_SERVER: &str = "Unknown server";
 const NO_INPUT: &str = "Input unavailable - retrying";
 const NO_CONNECTION: &str = "Connection failed - retrying";
 const DISCONNECTED: &str = "Disconnected - retrying";
@@ -59,6 +64,16 @@ pub struct LineIns {
     running: tokio::sync::Mutex<HashMap<String, Running>>,
 }
 
+/// What an input can be changed to. Missing values stay as they are.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Change {
+    pub device: Option<String>,
+    pub auto_start: Option<bool>,
+    /// Accept the server that answers next, whatever its key is.
+    pub trust_server: bool,
+}
+
 impl LineIns {
     pub fn new(dir: &std::path::Path) -> Self {
         let saved = YamlFile::<Vec<LineInConfig>>::load(dir, "line-ins.yaml");
@@ -76,6 +91,10 @@ impl LineIns {
     pub async fn start(&self, app: &Arc<App>) {
         let mut running = self.running.lock().await;
         for entry in self.saved.read(Clone::clone) {
+            // The web UI can add inputs while the program still starts.
+            if running.contains_key(&entry.identity_id) {
+                continue;
+            }
             running.insert(entry.identity_id.clone(), launch(app, entry));
         }
     }
@@ -93,11 +112,14 @@ impl LineIns {
         self.saved.read(|entries| {
             let view = |entry: &LineInConfig| {
                 let status = running.get(&entry.identity_id);
+                let status = status.map_or(CONNECTING, |line_in| *line_in.status.lock());
                 json!({
                     "id": entry.identity_id,
                     "name": entry.name,
                     "device": entry.device,
-                    "status": status.map_or(CONNECTING, |line_in| *line_in.status.lock()),
+                    "status": status,
+                    "autoStart": entry.auto_start,
+                    "unknownServer": status == UNKNOWN_SERVER,
                     // The C# version pairs with a PIN, see docs/phase4.md.
                     "pin": null,
                     "gesture": false,
@@ -113,20 +135,18 @@ impl LineIns {
         name: &str,
         device: &str,
         server: Option<&str>,
+        auto_start: bool,
     ) -> Result<()> {
         let (name, server) = valid(name, server)?;
-        let inputs = inputs(app).await?;
-        let Some(input) = inputs.iter().find(|input| input.id == device) else {
-            return Err(Error::bad_request(
-                "Input unavailable. Refresh the input list.",
-            ));
-        };
+        let input = &input(app, device).await?;
         let entry = LineInConfig {
             identity_id: config::new_id(),
             name,
             device: device.into(),
             identifiers: identity(input),
             server,
+            server_id: None,
+            auto_start,
         };
         let mut running = self.running.lock().await;
         if self
@@ -139,6 +159,45 @@ impl LineIns {
         tracing::info!("Line-in '{}' added for {}", entry.name, entry.device);
         running.insert(entry.identity_id.clone(), launch(app, entry));
         Ok(())
+    }
+
+    /// Keeps the identity, so Music Assistant does not have to allow the input again.
+    pub async fn change(&self, app: &Arc<App>, id: &str, change: Change) -> Result<()> {
+        let input = match &change.device {
+            Some(device) => Some(input(app, device).await),
+            None => None,
+        };
+        let mut running = self.running.lock().await;
+        let mut others = self.saved.read(Clone::clone);
+        let index = others.iter().position(|entry| entry.identity_id == id);
+        let index = index.ok_or_else(|| Error::not_found("Line-in not found"))?;
+        let name = others.remove(index).name;
+        let input = input.transpose()?;
+        if input
+            .as_ref()
+            .is_some_and(|input| is_taken(&others, &name, input))
+        {
+            return Err(Error::conflict("That input is already in use."));
+        }
+        // It writes what it finds out into the same settings, so it has to end first.
+        if let Some(line_in) = running.remove(id) {
+            line_in.task.end(StopReason::Restart).await;
+        }
+        let saved = self.saved.update(|entries| {
+            let entry = &mut entries[index];
+            if let Some(input) = input {
+                entry.identifiers = identity(&input);
+                entry.device = input.id;
+            }
+            entry.auto_start = change.auto_start.unwrap_or(entry.auto_start);
+            if change.trust_server {
+                entry.server_id = None;
+            }
+        });
+        let entry = self.saved.read(|entries| entries[index].clone());
+        tracing::info!("Line-in '{name}' changed");
+        running.insert(id.into(), launch(app, entry));
+        saved
     }
 
     pub async fn delete(&self, app: &App, id: &str) -> Result<()> {
@@ -168,6 +227,13 @@ pub async fn inputs(app: &App) -> Result<Vec<Source>> {
         }]);
     }
     pactl::inputs().await.map_err(Error::internal)
+}
+
+async fn input(app: &App, device: &str) -> Result<Source> {
+    let mut inputs = inputs(app).await?.into_iter();
+    inputs
+        .find(|input| input.id == device)
+        .ok_or_else(|| Error::bad_request("Input unavailable. Refresh the input list."))
 }
 
 fn valid(name: &str, server: Option<&str>) -> Result<(String, Option<String>)> {
@@ -279,6 +345,27 @@ async fn session(
     if *status.lock() != NO_CONNECTION {
         *status.lock() = CONNECTING;
     }
+    // With automatic start it records all the time, otherwise only while the server wants it.
+    let mut capture: Option<Capture> = None;
+    let mut level = Level::default();
+    let mut playing = true;
+    if entry.auto_start {
+        // The server starts only when the signal changes, so music that plays already must be
+        // reported as such from the beginning. Otherwise it would start again after every break.
+        let listen = async {
+            let opened = capture.insert(open(app, entry).await?);
+            for _ in 0..FIRST_CHUNKS {
+                let chunk = opened.next().await;
+                let chunk = chunk.map_err(|error| Failure(NO_AUDIO, error))?;
+                playing = level.hear(&chunk.pcm);
+            }
+            Ok(())
+        };
+        tokio::select! {
+            heard = listen => heard?,
+            _ = &mut *stop => return Ok(()),
+        }
+    }
     let builder = ProtocolClientBuilder::builder()
         .persistence(Arc::new(FileStore::new(player::identity_dir(
             app,
@@ -290,24 +377,36 @@ async fn session(
         .product_name(Some("MultiSendSpin".to_string()))
         .software_version(Some(env!("CARGO_PKG_VERSION").to_string()))
         .source(SourceState {
-            // shortcut: no level detection, so Music Assistant cannot start by itself when a
-            // record begins. Upgrade when somebody wants that; it means recording all the time.
-            signal: Signal::Present,
+            signal: signal(playing),
             supported_commands: None,
             name: None,
         })
         .build();
+    let mut stranger = false;
+    let accept = |key: &str, _: &str| {
+        let known = entry.server_id.as_deref().is_none_or(|known| known == key);
+        stranger |= !known;
+        known
+    };
     let connect = async {
         let servers = match &entry.server {
             Some(server) => vec![server.clone()],
             None => app.discovery.servers().await,
         };
-        session::connect_any(&builder, &servers).await
+        session::connect_any(&builder, &servers, accept).await
     };
-    let (client, server) = tokio::select! {
-        connected = connect => connected.map_err(|error| Failure(NO_CONNECTION, error.to_string()))?,
+    let client = tokio::select! {
+        connected = connect => connected.map_err(|error| error.to_string()),
         _ = &mut *stop => return Ok(()),
     };
+    let (client, server) = client.map_err(|error| {
+        let shown = if stranger {
+            UNKNOWN_SERVER
+        } else {
+            NO_CONNECTION
+        };
+        Failure(shown, error)
+    })?;
     tracing::info!("Line-in '{}' connected to {server}", entry.name);
 
     let mut conn = client.split();
@@ -315,50 +414,97 @@ async fn session(
         activation.is_active(ROLE) && activation.activities.contains(&Activity::Playback)
     };
     let mut allowed = conn.activation.is_active(ROLE);
-    let mut capture: Option<Capture> = None;
+    let mut streaming = false;
+    // The server wanted a recording that did not work.
+    let mut failed = false;
     let mut check = tokio::time::interval(CHECK_INTERVAL);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_answer = Instant::now();
     let lost = |error: sendspin::error::Error| Failure(DISCONNECTED, error.to_string());
 
     let result = loop {
-        *status.lock() = match (&capture, allowed) {
-            (Some(_), _) => STREAMING,
-            (None, true) => READY,
-            (None, false) => NOT_ALLOWED,
+        *status.lock() = match (streaming, allowed) {
+            (true, _) => STREAMING,
+            (false, false) => NOT_ALLOWED,
+            (false, true) if failed => NO_RECORDING,
+            (false, true) if !playing => WAITING,
+            (false, true) => READY,
         };
+        if allowed && entry.server_id.is_none() {
+            entry.server_id = Some(conn.server_id.clone());
+            remember(app, entry);
+        }
         let step = tokio::select! {
+            // Audio comes last, so that nothing is sent after the end was asked for.
+            biased;
+            reason = &mut *stop => break Ok(reason.unwrap_or(StopReason::Shutdown)),
             message = conn.messages.recv() => match message {
                 None => Err(Failure(DISCONNECTED, "the server closed the connection".into())),
                 Some(Message::ServerActivate(activation)) => {
                     allowed = activation.is_active(ROLE);
-                    if !may_record(&activation) && capture.take().is_some() {
+                    if !may_record(&activation) && std::mem::take(&mut streaming) {
+                        capture = capture.filter(|_| entry.auto_start);
                         conn.sender.end_source().await.map_err(lost)
                     } else {
                         Ok(())
                     }
                 }
                 Some(Message::ServerCommand(command)) => match command.source.map(|s| s.command) {
-                    Some(SourceCommandType::Start) => {
-                        // Every start gets a stream of its own.
-                        drop(capture.take());
-                        match open(app, entry).await {
+                    // The specification wants a start ignored while the stream is open.
+                    Some(SourceCommandType::Start) if !streaming => {
+                        let opened = match capture.take() {
+                            Some(running) => Ok(running),
+                            None => open(app, entry).await,
+                        };
+                        failed = matches!(&opened, Err(Failure(NO_AUDIO, _)));
+                        match opened {
                             Ok(opened) => {
                                 capture = Some(opened);
+                                streaming = true;
                                 conn.sender.start_source(format()).await.map_err(lost)
+                            }
+                            Err(Failure(_, details)) if failed => {
+                                tracing::warn!("Line-in '{}': {NO_RECORDING}: {details}", entry.name);
+                                conn.sender.end_source().await.map_err(lost)
                             }
                             Err(failure) => Err(failure),
                         }
                     }
-                    Some(SourceCommandType::Stop) if capture.take().is_some() => {
-                        conn.sender.end_source().await.map_err(lost)
+                    Some(SourceCommandType::Stop) => {
+                        failed = false;
+                        capture = capture.filter(|_| entry.auto_start);
+                        if std::mem::take(&mut streaming) {
+                            conn.sender.end_source().await.map_err(lost)
+                        } else {
+                            Ok(())
+                        }
                     }
                     _ => Ok(()),
                 },
                 Some(_) => Ok(()),
             },
+            _ = check.tick() => {
+                if !conn.clock_sync.lock().is_stale() {
+                    last_answer = Instant::now();
+                }
+                if last_answer.elapsed() > session::FROZEN_AFTER {
+                    Err(Failure(DISCONNECTED, "the server does not answer".into()))
+                } else {
+                    require_input(app, entry).await
+                }
+            }
             chunk = async { capture.as_mut().expect("checked").next().await }, if capture.is_some() => {
+                let before = playing;
+                if let (true, Ok(chunk)) = (entry.auto_start, &chunk) {
+                    playing = level.hear(&chunk.pcm);
+                }
+                if playing != before {
+                    if let Err(error) = conn.sender.set_source_signal(signal(playing)).await {
+                        break Err(lost(error));
+                    }
+                }
                 match chunk {
+                    Ok(_) if !streaming => Ok(()),
                     Ok(chunk) => {
                         let captured = {
                             let clock = conn.clock_sync.lock();
@@ -375,17 +521,6 @@ async fn session(
                     Err(error) => Err(Failure(NO_AUDIO, error)),
                 }
             }
-            _ = check.tick() => {
-                if !conn.clock_sync.lock().is_stale() {
-                    last_answer = Instant::now();
-                }
-                if last_answer.elapsed() > session::FROZEN_AFTER {
-                    Err(Failure(DISCONNECTED, "the server does not answer".into()))
-                } else {
-                    require_input(app, entry).await
-                }
-            }
-            reason = &mut *stop => break Ok(reason.unwrap_or(StopReason::Shutdown)),
         };
         if let Err(failure) = step {
             break Err(failure);
@@ -412,18 +547,31 @@ async fn require_input(app: &App, entry: &mut LineInConfig) -> std::result::Resu
     if input.id != entry.device || identifiers != entry.identifiers {
         (entry.device, entry.identifiers) = (input.id.clone(), identifiers);
         tracing::info!("Line-in '{}' uses {}", entry.name, entry.device);
-        let saved = app.line_ins.saved.update(|entries| {
-            for saved in entries.iter_mut() {
-                if saved.identity_id == entry.identity_id {
-                    saved.clone_from(entry);
-                }
-            }
-        });
-        if let Err(error) = saved {
-            tracing::error!("{error}");
-        }
+        remember(app, entry);
     }
     Ok(())
+}
+
+/// Saves what the running input found out. Nobody else changes its settings meanwhile.
+fn remember(app: &App, entry: &LineInConfig) {
+    let saved = app.line_ins.saved.update(|entries| {
+        for saved in entries.iter_mut() {
+            if saved.identity_id == entry.identity_id {
+                saved.clone_from(entry);
+            }
+        }
+    });
+    if let Err(error) = saved {
+        tracing::error!("{error}");
+    }
+}
+
+fn signal(playing: bool) -> Signal {
+    if playing {
+        Signal::Present
+    } else {
+        Signal::Absent
+    }
 }
 
 async fn open(app: &App, entry: &mut LineInConfig) -> std::result::Result<Capture, Failure> {
@@ -449,6 +597,98 @@ fn format() -> SourceFormat {
 mod tests {
     use super::*;
     use crate::devices::Identifiers;
+
+    fn mock_app() -> (std::path::PathBuf, Arc<App>) {
+        let dir = std::env::temp_dir().join(format!("mss-line-in-{}", config::new_id()));
+        let env = crate::env::Env {
+            haos: false,
+            mock: true,
+            reset_sinks: false,
+            config_dir: dir.clone(),
+            web_root: dir.clone(),
+            port: 0,
+            log_level: "info",
+            version: String::new(),
+            build: String::new(),
+        };
+        (dir, Arc::new(App::new(env, Arc::default())))
+    }
+
+    #[tokio::test]
+    async fn an_input_added_during_the_start_runs_once() {
+        let (dir, app) = mock_app();
+        let lines = &app.line_ins;
+        lines
+            .add(&app, "Vinyl", MOCK_INPUT, None, false)
+            .await
+            .unwrap();
+        let status = || async {
+            let running = lines.running.lock().await;
+            running.values().next().unwrap().status.clone()
+        };
+        let before = status().await;
+        lines.start(&app).await;
+        assert!(Arc::ptr_eq(&before, &status().await));
+        lines.stop().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_change_keeps_the_identity() {
+        let (dir, app) = mock_app();
+        let lines = &app.line_ins;
+        lines
+            .add(&app, "Vinyl", MOCK_INPUT, None, false)
+            .await
+            .unwrap();
+        let first = || lines.saved.read(|entries| entries[0].clone());
+        let id = first().identity_id;
+        let pin = |entries: &mut Vec<LineInConfig>| {
+            entries[0].server_id = Some("old".into());
+            entries.push(LineInConfig {
+                identity_id: config::new_id(),
+                ..entry("Tape", "gone")
+            });
+        };
+        lines.saved.update(pin).unwrap();
+        lines.start(&app).await;
+
+        let to = |device: &str| Change {
+            device: Some(device.into()),
+            ..Change::default()
+        };
+        let code = |result: Result<()>| result.unwrap_err().status.as_u16();
+        assert_eq!(code(lines.change(&app, "none", to(MOCK_INPUT)).await), 404);
+        assert_eq!(code(lines.change(&app, &id, to("none")).await), 400);
+        let tape = lines.saved.read(|entries| entries[1].identity_id.clone());
+        assert_eq!(code(lines.change(&app, &tape, to(MOCK_INPUT)).await), 409);
+
+        // Its own input is not taken.
+        let change = Change {
+            auto_start: Some(true),
+            ..to(MOCK_INPUT)
+        };
+        lines.change(&app, &id, change).await.unwrap();
+        assert_eq!(
+            (first().identity_id, first().auto_start),
+            (id.clone(), true)
+        );
+        assert_eq!(first().server_id.as_deref(), Some("old"));
+        let view = &lines.views().await[0];
+        assert_eq!(
+            (&view["autoStart"], &view["unknownServer"]),
+            (&json!(true), &json!(false))
+        );
+        let trust = Change {
+            trust_server: true,
+            ..Change::default()
+        };
+        lines.change(&app, &id, trust).await.unwrap();
+        assert_eq!((first().server_id, first().auto_start), (None, true));
+        assert_eq!(lines.running.lock().await.len(), 2);
+        lines.stop().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn entry(name: &str, device: &str) -> LineInConfig {
         LineInConfig {

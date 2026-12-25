@@ -173,9 +173,98 @@ fn follow(known: Option<i64>, measured: i64) -> i64 {
     }
 }
 
+/// Effective values of -50 and -56 dB below full scale.
+// shortcut: guessed, not measured on real record players. Make it a setting if a noisy one starts
+// by itself or a quiet one does not.
+const LOUD: f64 = 104.0;
+const QUIET: f64 = 52.0;
+/// 0.5 s, longer than a click.
+const CHUNKS_TO_START: u32 = 25;
+/// 5 s, longer than the gap between two songs.
+const CHUNKS_TO_END: u32 = 250;
+
+/// Tells whether something plays on an input.
+#[derive(Default)]
+pub struct Level {
+    playing: bool,
+    /// How many chunks in a row spoke against it.
+    against: u32,
+}
+
+impl Level {
+    /// Takes the next 20 ms and returns whether something plays.
+    pub fn hear(&mut self, pcm: &[u8]) -> bool {
+        let (limit, chunks) = if self.playing {
+            (QUIET, CHUNKS_TO_END)
+        } else {
+            (LOUD, CHUNKS_TO_START)
+        };
+        if (loudness(pcm) >= limit) == self.playing {
+            self.against = 0;
+        } else {
+            self.against += 1;
+            if self.against >= chunks {
+                *self = Self {
+                    playing: !self.playing,
+                    against: 0,
+                };
+            }
+        }
+        self.playing
+    }
+}
+
+/// The effective value of the louder channel, without the constant offset of cheap sound cards.
+fn loudness(pcm: &[u8]) -> f64 {
+    let channel = |offset: usize| {
+        let samples =
+            pcm.as_chunks::<4>().0.iter().map(move |frame| {
+                f64::from(i16::from_le_bytes([frame[offset], frame[offset + 1]]))
+            });
+        let count = samples.len().max(1) as f64;
+        let mean = samples.clone().sum::<f64>() / count;
+        (samples.map(|sample| (sample - mean).powi(2)).sum::<f64>() / count).sqrt()
+    };
+    channel(0).max(channel(2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 20 ms of a tone on both channels, on top of a constant offset.
+    fn tone(amplitude: f64, offset: f64) -> Vec<u8> {
+        let sample = |i: usize| {
+            let wave = (i as f64 * 1000.0 * std::f64::consts::TAU / f64::from(RATE)).sin();
+            ((offset + amplitude * wave) as i16).to_le_bytes()
+        };
+        (0..CHUNK / 4)
+            .flat_map(|i| [sample(i), sample(i)])
+            .flatten()
+            .collect()
+    }
+
+    /// How many chunks it takes until the answer changes.
+    fn until(level: &mut Level, wanted: bool, chunk: &[u8]) -> usize {
+        let changed = (0..1000).find(|_| level.hear(chunk) == wanted);
+        changed.expect("the answer never changes") + 1
+    }
+
+    #[test]
+    fn music_is_told_from_noise() {
+        let mut level = Level::default();
+        // Cheap sound cards add noise and a constant offset.
+        assert!((0..500).all(|_| !level.hear(&tone(20.0, 900.0))));
+        // A click is no music.
+        assert!((0..5).all(|_| !level.hear(&tone(9000.0, 0.0))));
+        assert!(!level.hear(&tone(0.0, 0.0)));
+        assert_eq!(until(&mut level, true, &tone(900.0, 0.0)), 25);
+        // A quiet passage and the gap between two songs do not end it.
+        assert!((0..500).all(|_| level.hear(&tone(110.0, 0.0))));
+        assert!((0..200).all(|_| level.hear(&tone(0.0, 900.0))));
+        assert!(level.hear(&tone(900.0, 0.0)));
+        assert_eq!(until(&mut level, false, &tone(20.0, 900.0)), 250);
+    }
 
     #[test]
     fn the_capture_time_is_smoothed_but_follows_gaps() {

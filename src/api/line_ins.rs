@@ -18,7 +18,7 @@ pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/line-ins", get(list).post(add))
         .route("/line-ins/devices", get(inputs))
-        .route("/line-ins/{id}", delete(remove))
+        .route("/line-ins/{id}", delete(remove).put(change))
 }
 
 async fn list(State(app): Shared) -> impl IntoResponse {
@@ -36,12 +36,29 @@ struct NewLineIn {
     name: String,
     device: String,
     server: Option<String>,
+    #[serde(rename = "autoStart")]
+    auto_start: bool,
 }
 
 async fn add(State(app): Shared, Body(new): Body<NewLineIn>) -> Result<Json<Value>> {
     app.line_ins
-        .add(&app, &new.name, &new.device, new.server.as_deref())
+        .add(
+            &app,
+            &new.name,
+            &new.device,
+            new.server.as_deref(),
+            new.auto_start,
+        )
         .await?;
+    Ok(Json(json!({ "success": true })))
+}
+
+async fn change(
+    State(app): Shared,
+    Path(id): Path<String>,
+    Body(change): Body<line_in::Change>,
+) -> Result<Json<Value>> {
+    app.line_ins.change(&app, &id, change).await?;
     Ok(Json(json!({ "success": true })))
 }
 

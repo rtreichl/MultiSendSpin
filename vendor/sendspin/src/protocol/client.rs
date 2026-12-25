@@ -6,11 +6,12 @@ use crate::error::Error;
 use crate::log_sampling::should_log_sample;
 use crate::protocol::activation::admit;
 use crate::protocol::messages::{
-    ArtworkFormatRequest, AudioFormatSpec, ClientCommand, ClientGoodbye, ClientHello, ClientState,
-    ClientStateUpdate, ClientStreamEnd, ClientStreamStart, ClientSyncState, ClientTime,
-    ControllerCommand, ControllerCommandType, GoodbyeReason, Message, PlayerStateUpdate,
-    RepeatMode, ServerActivate, ServerHello, ServerTime, Signal, SourceFormat, SourceState,
-    StreamEnd, StreamRequestFormat, StreamStart, VisualizerDataType, VisualizerFormatRequest,
+    Activity, ArtworkFormatRequest, AudioFormatSpec, ClientCommand, ClientGoodbye, ClientHello,
+    ClientState, ClientStateUpdate, ClientStreamEnd, ClientStreamStart, ClientSyncState,
+    ClientTime, ControllerCommand, ControllerCommandType, GoodbyeReason, Message,
+    PlayerStateUpdate, RepeatMode, ServerActivate, ServerHello, ServerTime, Signal, SourceFormat,
+    SourceState, StreamEnd, StreamRequestFormat, StreamStart, VisualizerDataType,
+    VisualizerFormatRequest,
 };
 use crate::protocol::noise::{
     self, Decryptor, Encryptor, Identity, PskCategory, Session, HANDSHAKE_TIMEOUT,
@@ -105,6 +106,15 @@ async fn writer_task<S>(
                 payload,
                 ack,
             } => {
+                let allowed = {
+                    let activation = activation.borrow();
+                    activation.is_active(SOURCE_V1)
+                        && activation.activities.contains(&Activity::Playback)
+                };
+                if !allowed {
+                    let _ = ack.send(Ok(()));
+                    continue;
+                }
                 let result =
                     noise::send_binary(&mut sink, &mut encryptor, message_type, &payload).await;
                 let failed = result.is_err();
@@ -605,7 +615,7 @@ impl WsSender {
 
     /// Send at most 150 ms of captured audio. `timestamp` is the server time in microseconds at
     /// which the first sample was captured. Returns once the audio is on the wire, so a slow
-    /// connection slows down the caller.
+    /// connection slows down the caller. Without the role or the playback activity it is dropped.
     pub async fn send_source_audio(&self, timestamp: i64, audio: &[u8]) -> Result<(), Error> {
         let (ack, result) = oneshot::channel();
         self.tx

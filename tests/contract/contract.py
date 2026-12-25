@@ -194,6 +194,8 @@ INTENDED = {
 }
 # Not part of version 1, see docs/design.md.
 DROPPED = {"$.endpoints.swagger is missing", "$.endpoints.providers is missing"}
+# Line-ins that start by themselves and know their server.
+NEW = {f"$[{i}].{field} is new" for i in range(2) for field in ("autoStart", "unknownServer")}
 
 
 def call(base, method, path, body):
@@ -256,7 +258,7 @@ def main():
         assert want["call"] == name, "the recording is older than the list of calls"
         expected, compare = INTENDED.get(name, (want["status"], True))
         problems = differences(want["answer"], answer) if compare else []
-        problems = [problem for problem in problems if problem not in DROPPED]
+        problems = [problem for problem in problems if problem not in DROPPED | NEW]
         if expected != status:
             problems.insert(0, f"status {expected} became {status}: {answer}")
         failed += bool(problems)

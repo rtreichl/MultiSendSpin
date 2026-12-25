@@ -233,19 +233,29 @@ async fn connect(job: &Job, controls: Controls) -> Result<(ProtocolClient, Strin
             format: None,
         })
         .build();
-    connect_any(&builder, &job.servers).await
+    connect_any(&builder, &job.servers, |_, _| true).await
 }
 
-/// Tries the addresses in order and returns the one that answered.
+/// Tries the addresses in order and returns the one that answered. `accept` gets the key of the
+/// server, which the connection has verified, and its address.
 pub async fn connect_any(
     builder: &ProtocolClientBuilder,
     servers: &[String],
+    mut accept: impl FnMut(&str, &str) -> bool,
 ) -> Result<(ProtocolClient, String)> {
     let mut last_error = "No server address.".into();
     for server in servers {
         match tokio::time::timeout(CONNECT_TIMEOUT, builder.clone().connect(server.as_str())).await
         {
-            Ok(Ok(client)) => return Ok((client, server.clone())),
+            Ok(Ok(client)) if accept(client.server_id(), server) => {
+                return Ok((client, server.clone()));
+            }
+            Ok(Ok(client)) => {
+                let goodbye = client.split().guard;
+                let goodbye = goodbye.disconnect(GoodbyeReason::AnotherServer);
+                let _ = tokio::time::timeout(CONNECT_TIMEOUT, goodbye).await;
+                last_error = format!("{server} is another server.");
+            }
             Ok(Err(error)) => last_error = format!("{server}: {error}."),
             Err(_) => last_error = format!("{server} does not answer."),
         }

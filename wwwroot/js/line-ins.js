@@ -6,6 +6,7 @@
     const error = document.getElementById('line-in-error');
     let timer;
     let previous;
+    let devices = [];
 
     async function request(path = '', method = 'GET', body) {
         const response = await fetch(`./api/line-ins${path}`, {
@@ -23,7 +24,8 @@
     async function inputs() {
         try {
             error.textContent = '';
-            const devices = await request('/devices');
+            devices = await request('/devices');
+            previous = undefined;
             device.replaceChildren(new Option(devices.length ? 'Choose an input' : 'No inputs available', ''));
             for (const d of devices) device.add(new Option(d.description, d.id));
         } catch (e) {
@@ -47,6 +49,42 @@
         return el;
     }
 
+    // The input of a source. One that is unplugged stays selected.
+    function chooser(source) {
+        const el = document.createElement('select');
+        el.className = 'form-select form-select-sm w-auto mw-100';
+        el.setAttribute('aria-label', `Input of ${source.name}`);
+        if (!devices.some(d => d.id === source.device)) el.add(new Option(`${source.device} (missing)`, source.device));
+        for (const d of devices) el.add(new Option(d.description, d.id));
+        el.value = source.device;
+        el.onchange = () => change(source, { device: el.value });
+        return el;
+    }
+
+    function autoStart(source) {
+        const label = document.createElement('label');
+        label.className = 'form-check-label small';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'form-check-input me-1';
+        box.checked = source.autoStart;
+        box.onchange = () => change(source, { autoStart: box.checked });
+        label.append(box, 'Start by itself');
+        return label;
+    }
+
+    async function change(source, body) {
+        try {
+            error.textContent = '';
+            await request(`/${source.id}`, 'PUT', body);
+        } catch (e) {
+            error.textContent = e.message;
+        }
+        // Shows the saved values again if that failed.
+        previous = undefined;
+        await refresh();
+    }
+
     async function refresh() {
         try {
             const sources = await request();
@@ -59,7 +97,10 @@
                 const text = document.createElement('span');
                 text.className = 'me-auto text-break';
                 text.textContent = `${source.name}: ${source.status}`;
-                row.append(text);
+                row.append(text, chooser(source), autoStart(source));
+                if (source.unknownServer) row.append(button('Trust new server', 'warning', () => {
+                    if (confirm(`Another server answers than the one that ${source.name} was allowed in. Continue only if you set up Music Assistant again.`)) return request(`/${source.id}`, 'PUT', { trustServer: true });
+                }));
                 row.append(button('Delete', 'outline-danger', () => {
                     if (confirm(`Delete ${source.name}? Music Assistant has to allow it again if you add it later.`)) return request(`/${source.id}`, 'DELETE');
                 }));
@@ -78,7 +119,8 @@
             await request('', 'POST', {
                 name: document.getElementById('line-in-name').value.trim(),
                 device: device.value,
-                server: document.getElementById('line-in-server').value.trim() || null
+                server: document.getElementById('line-in-server').value.trim() || null,
+                autoStart: document.getElementById('line-in-auto').checked
             });
             form.reset();
             await refresh();
@@ -92,8 +134,7 @@
         previous = undefined;
         list.replaceChildren();
         if (section.open) {
-            inputs();
-            refresh();
+            inputs().then(refresh);
             timer = setInterval(refresh, 2000);
         }
     };

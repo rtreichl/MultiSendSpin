@@ -33,8 +33,12 @@ After a crash, the relays go off when the add-on starts again. Switch on **Watch
 1. Add the input under **Line-in sources**. If it is missing, choose a sound card profile with an input.
 2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
 
-The connection is encrypted, but neither side checks who the other one is. Somebody in your network could pretend
-to be Music Assistant and listen. Do not add a microphone.
+With **Start by itself**, the input is recorded all the time to notice when music plays. Audio is sent only while Music
+Assistant plays it. Switch on the automatic start in Music Assistant, too.
+
+The connection is encrypted, but nobody checks who answers when you add an input. Somebody in your network could pretend
+to be Music Assistant at that moment. After you allowed the input, it only accepts the same server. If you set up Music
+Assistant again, choose **Trust new server**. Do not add a microphone.
 
 ## Good to know
 

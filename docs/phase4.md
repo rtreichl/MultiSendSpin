@@ -13,9 +13,23 @@ Ein Audio-Eingang des Hosts, zum Beispiel ein Plattenspieler, wird zur Quelle in
 
 ## Sicherheit
 
-Die Verbindung ist verschlüsselt, aber keine Seite prüft, wer die andere ist: `sendspin-rs` kann noch kein
-Pairing mit PIN. Wer im selben Netz einen Server vortäuscht, könnte mithören. Die Spezifikation verbietet das
-für Mikrofone. Deshalb ist jeder Eingang einzeln einzuschalten, und die Web-UI warnt davor.
+Die Verbindung ist verschlüsselt, aber beim ersten Mal prüft keine Seite, wer die andere ist: `sendspin-rs` kann noch
+kein Pairing mit PIN. Wer genau dann im selben Netz einen Server vortäuscht, könnte mithören. Die Spezifikation verbietet
+das für Mikrofone. Deshalb ist jeder Eingang einzeln einzuschalten, und die Web-UI warnt davor.
+
+Mit der Freigabe merkt sich der Eingang den Schlüssel des Servers (`server_id`). Danach verbindet er sich nur noch mit
+diesem, die Verschlüsselung beweist den Schlüssel. Antwortet ein anderer, steht **Unknown server** in der Web-UI. Nach
+einer Neuinstallation von Music Assistant hilft dort **Trust new server**.
+
+## Von selbst starten
+
+**Start by itself** ist je Eingang wählbar und standardmäßig aus. Das Programm nimmt dann ständig auf, sendet aber nur,
+während Music Assistant spielt. Lauter als etwa -50 dBFS für 0,5 s gilt als Musik, 5 s unter -56 dBFS als Stille. Diese
+Werte sind geschätzt, nicht an echten Plattenspielern gemessen. Der Ton selbst wird nicht verändert.
+
+- Auch in Music Assistant muss der automatische Start für diesen Eingang eingeschaltet sein.
+- Music Assistant beendet einen Eingang nach etwa 60 s Stille, auch einen von Hand gestarteten.
+- Läuft beim Verbinden schon Musik, startet sie nicht von selbst. Sonst würde jede kurze Störung sie wieder starten.
 
 ## Aufbau
 
@@ -43,13 +57,16 @@ einen virtuellen Eingang und vergleicht, was bei aiosendspin 14.0.0 ankommt:
 | Eingang kommt unter neuer Nummer zurück, Programm startet neu | nach rund 5 s wieder bereit, Freigabe bleibt |
 | Meldungen des Servers über Regelverstöße | keine |
 
+`tests/audio/line_in_options.py` läuft dabei mit: Stille und Musik erkennen, ein zweiter Start während der Wiedergabe,
+anderer Eingang ohne neue Freigabe, gescheiterte Aufnahme ohne Trennung, Server mit anderem Schlüssel.
+
 Mit abgeschaltetem Schutz („Don't move“) schlägt der Test fehl, er erkennt einen falschen Eingang also wirklich.
 
 ## Grenzen
 
 - **Nicht geprüft:** echte Soundkarten mit Eingang und das echte Music Assistant.
-- Steckt die Karte in einem anderen USB-Port, gilt sie als andere Karte: Eingang löschen und neu hinzufügen.
+- Steckt die Karte in einem anderen USB-Port, gilt sie als andere Karte: in der Liste den Eingang neu wählen. Die
+  Freigabe bleibt.
   Billige Karten haben oft alle dieselbe Seriennummer, an ihr ist eine Verwechslung nicht zu erkennen.
-- Der Eingang meldet immer „Signal vorhanden“. Music Assistant kann die Wiedergabe deshalb nicht von selbst
-  starten, sobald eine Platte läuft. Dafür müsste das Programm ständig aufnehmen.
+- Ohne **Start by itself** meldet der Eingang immer „Signal vorhanden“.
 - Ein verschwundener Eingang steht je nach Zustand erst nach bis zu 12 s in der Web-UI.

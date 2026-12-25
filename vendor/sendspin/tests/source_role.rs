@@ -224,3 +224,31 @@ async fn a_start_at_the_wrong_time_does_not_arrive() {
     server.activate(vec![SOURCE.into()]).await;
     only_stop_arrives(&mut server, messages).await;
 }
+
+/// Audio can still be on its way when the server takes the permission away.
+#[tokio::test]
+async fn audio_without_permission_is_dropped() {
+    let (mut server, _, client) = connect().await;
+    server.activate(vec![SOURCE.into()]).await;
+    next(&mut server).await.unwrap();
+    let mut connection = client.await.unwrap().unwrap().split();
+    for (activities, roles, sample) in [
+        (vec![Activity::Playback], vec![], 1),
+        (vec![], vec![SOURCE.into()], 2),
+        (vec![Activity::Playback], vec![SOURCE.into()], 3),
+    ] {
+        server.activate_with(activities, roles).await;
+        while !matches!(
+            received(&mut connection.messages).await,
+            Message::ServerActivate(_)
+        ) {}
+        let sent = connection.sender.send_source_audio(0, &[sample]).await;
+        sent.unwrap();
+    }
+    loop {
+        if let Err(binary) = next(&mut server).await {
+            assert_eq!(binary[9..], [3]);
+            return;
+        }
+    }
+}
