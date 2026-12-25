@@ -4,12 +4,14 @@
 //! so a board that was unplugged gets its relays back without anybody asking.
 
 mod ftdi;
+mod hid;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use nusb::MaybeFuture;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
@@ -40,8 +42,40 @@ struct Found {
     access_error: Option<String>,
     /// Different after every plugging.
     plugged: String,
-    /// None for simulated boards.
-    usb: Option<nusb::DeviceInfo>,
+    port: Port,
+}
+
+/// Where the relays of a board are switched.
+#[derive(Clone)]
+enum Port {
+    /// Nowhere, for simulated boards.
+    None,
+    Ftdi(nusb::DeviceInfo),
+    Hid(nusb::DeviceInfo),
+}
+
+/// Switches the relays of one kind of board.
+trait Driver: Send {
+    /// Bit 0 is channel 1. `changed` holds the channels that may differ from the last call.
+    /// An error means that the board has to be opened again, a warning that it may be wrong.
+    fn set(
+        &mut self,
+        channel_count: u8,
+        wanted: u16,
+        changed: u16,
+    ) -> std::result::Result<Option<String>, String>;
+}
+
+fn every_channel(count: u8) -> u16 {
+    ((1_u32 << count) - 1) as u16
+}
+
+/// The program needs this file to talk to a USB device.
+fn usb_access_error(device: &nusb::DeviceInfo) -> Option<String> {
+    let (bus, address) = (device.busnum(), device.device_address());
+    let file = format!("/dev/bus/usb/{bus:03}/{address:03}");
+    let access = std::fs::File::options().read(true).write(true).open(&file);
+    access.err().map(|error| format!("{file}: {error}"))
 }
 
 enum Hardware {
@@ -53,7 +87,15 @@ impl Hardware {
     /// The boards that are plugged in, under the ids that the settings use for them.
     fn list(&self, boards: &[BoardConfig]) -> std::result::Result<Vec<Found>, String> {
         let mut found = match self {
-            Self::Usb => ftdi::list()?,
+            Self::Usb => {
+                let devices: Vec<_> = nusb::list_devices()
+                    .wait()
+                    .map_err(|error| format!("USB devices cannot be listed: {error}"))?
+                    .collect();
+                let mut found = ftdi::find(&devices);
+                found.extend(hid::find(&devices));
+                found
+            }
             Self::Mock(boards) => boards.lock().clone(),
         };
         let configured = |id: &str| boards.iter().any(|board| board.board_id == id);
@@ -75,7 +117,7 @@ impl Hardware {
 /// An open board.
 struct Link {
     /// None for virtual and simulated boards.
-    usb: Option<ftdi::Link>,
+    driver: Option<Box<dyn Driver>>,
     plugged: String,
     channel_count: u8,
     written: u16,
@@ -89,30 +131,39 @@ impl Link {
         channel_count: u8,
         wanted: u16,
     ) -> std::result::Result<Self, String> {
-        let usb = found.and_then(|found| found.usb.as_ref());
+        let driver: Option<Box<dyn Driver>> = match found.map(|found| &found.port) {
+            None | Some(Port::None) => None,
+            Some(Port::Ftdi(device)) => Some(Box::new(ftdi::Link::open(device)?)),
+            Some(Port::Hid(device)) => Some(Box::new(hid::Link::open(device)?)),
+        };
         let mut link = Self {
-            usb: usb.map(ftdi::Link::open).transpose()?,
+            driver,
             plugged: found.map(|found| found.plugged.clone()).unwrap_or_default(),
             channel_count,
             written: wanted,
             warning: None,
         };
-        link.write(channel_count, wanted)?;
+        link.write(channel_count, wanted, every_channel(channel_count))?;
         Ok(link)
     }
 
     fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
-        if (channel_count, wanted) != (self.channel_count, self.written) {
-            self.write(channel_count, wanted)?;
+        if channel_count != self.channel_count {
+            self.write(channel_count, wanted, every_channel(channel_count))?;
+        } else if wanted != self.written {
+            self.write(channel_count, wanted, wanted ^ self.written)?;
         }
         Ok(())
     }
 
-    fn write(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
-        if let Some(usb) = &mut self.usb {
-            let every = ((1_u32 << channel_count) - 1) as u16;
-            let used = ftdi::pins(channel_count, every);
-            self.warning = usb.set(ftdi::pins(channel_count, wanted), used)?;
+    fn write(
+        &mut self,
+        channel_count: u8,
+        wanted: u16,
+        changed: u16,
+    ) -> std::result::Result<(), String> {
+        if let Some(driver) = &mut self.driver {
+            self.warning = driver.set(channel_count, wanted, changed)?;
         }
         (self.channel_count, self.written) = (channel_count, wanted);
         Ok(())
@@ -374,7 +425,7 @@ impl Triggers {
                 }
             } else if let Err(error) = &found {
                 Err(error.clone())
-            } else if matches!(board.board_type, BoardType::Ftdi | BoardType::Unknown) {
+            } else if board.board_type.supported() {
                 Err("The relay board is not plugged in.".into())
             } else {
                 Err(unsupported(board.board_type))
@@ -530,7 +581,7 @@ impl Triggers {
             if let Some(device) = device {
                 board.board_type = device.kind;
                 board.usb_path = device.usb_path;
-            } else if !matches!(kind, BoardType::Ftdi | BoardType::Unknown) {
+            } else if !kind.supported() {
                 return Err(not_supported(kind));
             }
         }
@@ -847,6 +898,12 @@ impl Triggers {
     }
 }
 
+impl BoardType {
+    fn supported(self) -> bool {
+        matches!(self, Self::Ftdi | Self::UsbHid | Self::Unknown)
+    }
+}
+
 fn unsupported(kind: BoardType) -> String {
     format!("{kind:?} relay boards are not supported yet.")
 }
@@ -881,7 +938,7 @@ fn mock_boards() -> Vec<Found> {
         path_based: serial.is_none(),
         access_error: None,
         plugged: "1".into(),
-        usb: None,
+        port: Port::None,
     };
     let ftdi = "Mock 8-Channel FTDI Relay Board";
     vec![

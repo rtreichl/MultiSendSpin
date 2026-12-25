@@ -5,7 +5,7 @@ use std::time::Duration;
 use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, Out, Recipient};
 use nusb::{Endpoint, Interface, MaybeFuture};
 
-use super::Found;
+use super::{every_channel, Driver, Found, Port};
 use crate::config::BoardType;
 
 const VENDOR: u16 = 0x0403;
@@ -27,16 +27,15 @@ const BAUD_9600: u16 = 0x4138;
 /// Synchronous bit-bang mode with all eight pins as outputs.
 const ALL_PINS_OUT: u16 = 0x04ff;
 
-pub fn list() -> Result<Vec<Found>, String> {
-    let devices: Vec<_> = nusb::list_devices()
-        .wait()
-        .map_err(|error| format!("USB devices cannot be listed: {error}"))?
+pub fn find(devices: &[nusb::DeviceInfo]) -> Vec<Found> {
+    let devices: Vec<_> = devices
+        .iter()
         .filter(|device| device.vendor_id() == VENDOR && device.product_id() == PRODUCT)
         // The same chip family is in many serial adapters.
         .filter(|device| device.product_string().is_none_or(|p| p.contains("FT245")))
         .collect();
     let serials: Vec<_> = devices.iter().map(|d| usable(d.serial_number())).collect();
-    Ok(devices
+    devices
         .iter()
         .zip(&serials)
         .map(|(device, serial)| {
@@ -46,12 +45,6 @@ pub fn list() -> Result<Vec<Found>, String> {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let unique = serial.is_some() && serials.iter().filter(|s| *s == serial).count() == 1;
-            let file = format!(
-                "/dev/bus/usb/{:03}/{:03}",
-                device.busnum(),
-                device.device_address()
-            );
-            let access = std::fs::File::options().read(true).write(true).open(&file);
             Found {
                 id: match serial {
                     Some(serial) if unique => serial_id(serial),
@@ -63,14 +56,14 @@ pub fn list() -> Result<Vec<Found>, String> {
                 channels: 8,
                 channels_known: false,
                 path_based: !unique,
-                access_error: access.err().map(|error| format!("{file}: {error}")),
+                access_error: super::usb_access_error(device),
                 plugged: format!("{port}/{}", device.device_address()),
                 serial: serial.clone(),
                 usb_path: Some(port),
-                usb: Some(device.clone()),
+                port: Port::Ftdi((*device).clone()),
             }
         })
-        .collect())
+        .collect()
 }
 
 fn usable(serial: Option<&str>) -> Option<String> {
@@ -89,7 +82,7 @@ fn port_id(port: &str) -> String {
 }
 
 /// Which pins are high when these channels are on. Denkovi boards with four relays use every second pin.
-pub fn pins(channel_count: u8, channels: u16) -> u8 {
+fn pins(channel_count: u8, channels: u16) -> u8 {
     if channel_count == 4 {
         (0..4)
             .filter(|channel| channels & (1 << channel) != 0)
@@ -126,30 +119,6 @@ impl Link {
         Ok(link)
     }
 
-    /// An error means that the board is gone. When it only reads back something else, that is
-    /// returned as a warning: opening it again would reset the relays over and over.
-    pub fn set(&mut self, pins: u8, used: u8) -> Result<Option<String>, String> {
-        // The chip answers every byte with one. Nobody reads them, so they must not pile up.
-        self.request("clear", RESET, PURGE_RX)?;
-        self.request("clear", RESET, PURGE_TX)?;
-        self.out
-            .transfer_blocking(vec![pins].into(), TIMEOUT)
-            .status
-            .map_err(|error| format!("Switching the relays failed: {error}"))?;
-        let mut actual = pins;
-        for _ in 0..5 {
-            std::thread::sleep(Duration::from_millis(5));
-            match self.read_pins() {
-                Ok(value) if value & used == pins & used => return Ok(None),
-                Ok(value) => actual = value,
-                Err(error) => return Ok(Some(format!("The relays cannot be checked: {error}"))),
-            }
-        }
-        Ok(Some(format!(
-            "The relays may be wrong: pins are {actual:#04x} instead of {pins:#04x}"
-        )))
-    }
-
     fn read_pins(&self) -> Result<u8, String> {
         let request = ControlIn {
             control_type: ControlType::Vendor,
@@ -177,6 +146,39 @@ impl Link {
             .control_out(request, TIMEOUT)
             .wait()
             .map_err(|error| format!("The relay board refused a command ({step}): {error}"))
+    }
+}
+
+impl Driver for Link {
+    /// When the board only reads back something else, that is a warning: opening it again would
+    /// reset the relays over and over.
+    fn set(
+        &mut self,
+        channel_count: u8,
+        wanted: u16,
+        _changed: u16,
+    ) -> Result<Option<String>, String> {
+        let used = pins(channel_count, every_channel(channel_count));
+        let pins = pins(channel_count, wanted);
+        // The chip answers every byte with one. Nobody reads them, so they must not pile up.
+        self.request("clear", RESET, PURGE_RX)?;
+        self.request("clear", RESET, PURGE_TX)?;
+        self.out
+            .transfer_blocking(vec![pins].into(), TIMEOUT)
+            .status
+            .map_err(|error| format!("Switching the relays failed: {error}"))?;
+        let mut actual = pins;
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(5));
+            match self.read_pins() {
+                Ok(value) if value & used == pins & used => return Ok(None),
+                Ok(value) => actual = value,
+                Err(error) => return Ok(Some(format!("The relays cannot be checked: {error}"))),
+            }
+        }
+        Ok(Some(format!(
+            "The relays may be wrong: pins are {actual:#04x} instead of {pins:#04x}"
+        )))
     }
 }
 
