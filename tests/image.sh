@@ -20,7 +20,6 @@ inside 'curl -fs -X POST localhost:8096/api/players -H "Content-Type: applicatio
 check "keeps settings in /app/config" inside 'grep -q "Room" /app/config/players.yaml'
 check "runs relays without USB devices" inside 'curl -fs localhost:8096/api/triggers/devices/all'
 check "all libraries are there" inside '! ldd /usr/local/bin/multisendspin /usr/bin/pactl /usr/bin/pulseaudio $(find /usr/lib -path "*pulse*" -name "*.so") 2>&1 | grep "not found"'
-start=$SECONDS
 docker run -d --name $name-login -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret "$image" >/dev/null
 login() { docker exec $name-login sh -c "$1"; }
 code="curl -s -o /dev/null -w %{http_code}" url=localhost:8096
@@ -30,6 +29,7 @@ check "a wrong password takes a second" login "[ \"\$($code -u x:wrong -m 0.8 $u
 check "the password opens the page" login "[ \"\$($code -u x:secret -c /tmp/jar $url/)\" = 200 ]"
 ws="-m 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg=='"
 check "live updates need the cookie" test "$(login "$code $ws $url/hubs/status; $code -b /tmp/jar $ws $url/hubs/status")" = 401101
+start=$SECONDS
 docker stop -t 15 $name >/dev/null
 check "ends by itself after docker stop" test $((SECONDS - start)) -lt 10 -a "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0
 check "reports the end" sh -c "docker logs $name 2>&1 | grep -q 'Shutting down'"
