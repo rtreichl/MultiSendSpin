@@ -5976,13 +5976,21 @@ let _bufferPlayerCount = 0;
 
 async function openSystemSettingsModal() {
     try {
-        const resp = await fetch('./api/settings/buffer');
-        if (!resp.ok) throw new Error('Failed to load buffer settings');
+        const [resp, mqttResp] = await Promise.all([fetch('./api/settings/buffer'), fetch('./api/mqtt')]);
+        if (!resp.ok || !mqttResp.ok) throw new Error('Failed to load system settings');
         const data = await resp.json();
+        const mqtt = await mqttResp.json();
 
         _bufferPlayerCount = data.playerCount;
         document.getElementById('bufferSlider').value = data.bufferSeconds;
         updateBufferMemoryTable();
+        document.getElementById('mqttEnabled').checked = mqtt.enabled;
+        document.getElementById('mqttHost').value = mqtt.host;
+        document.getElementById('mqttPort').value = mqtt.port;
+        document.getElementById('mqttUsername').value = mqtt.username;
+        document.getElementById('mqttPassword').value = '';
+        document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? 'Unchanged' : '';
+        renderMqttStatus(mqtt);
 
         const modal = new bootstrap.Modal(document.getElementById('systemSettingsModal'));
         modal.show();
@@ -6031,32 +6039,48 @@ function updateBufferMemoryTable() {
     const header = document.getElementById('bufferMemoryTotalHeader');
     header.textContent = 'Total (' + _bufferPlayerCount + ' player' + (_bufferPlayerCount !== 1 ? 's' : '') + ')';
 
-    document.getElementById('bufferSaveMessage').style.display = 'none';
+    document.getElementById('systemSaveMessage').textContent = '';
 }
 
-async function saveBufferSettings() {
-    const seconds = parseInt(document.getElementById('bufferSlider').value, 10);
-    const msgEl = document.getElementById('bufferSaveMessage');
+function renderMqttStatus({ enabled, connected, errorMessage }) {
+    const status = document.getElementById('mqttStatus');
+    status.textContent = !enabled ? '' : connected ? 'Connected to the broker.' : errorMessage || 'Connecting...';
+    status.className = `small mt-2 ${connected ? 'text-success' : errorMessage ? 'text-danger' : 'text-muted'}`;
+}
 
-    try {
-        const resp = await fetch('./api/settings/buffer', {
+async function showMqttStatus() {
+    const response = await fetch('./api/mqtt');
+    if (response.ok) renderMqttStatus(await response.json());
+}
+
+async function saveSystemSettings() {
+    const message = document.getElementById('systemSaveMessage');
+    const value = id => document.getElementById(id).value;
+    const save = async (url, settings) => {
+        const response = await fetch(url, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ bufferSeconds: seconds })
+            body: JSON.stringify(settings)
         });
-        const data = await resp.json();
-
-        if (resp.ok && data.success) {
-            msgEl.className = 'small text-success';
-            msgEl.textContent = data.message;
-        } else {
-            msgEl.className = 'small text-danger';
-            msgEl.textContent = data.message || 'Failed to save.';
-        }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Failed to save.');
+        return data;
+    };
+    try {
+        const buffer = await save('./api/settings/buffer', { bufferSeconds: parseInt(value('bufferSlider'), 10) });
+        await save('./api/mqtt', {
+            enabled: document.getElementById('mqttEnabled').checked,
+            host: value('mqttHost'),
+            port: Number(value('mqttPort')),
+            username: value('mqttUsername'),
+            ...(value('mqttPassword') && { password: value('mqttPassword') })
+        });
+        message.className = 'small me-auto text-success';
+        message.textContent = buffer.message;
+        // The connection needs a moment.
+        setTimeout(showMqttStatus, 2000);
     } catch (err) {
-        msgEl.className = 'small text-danger';
-        msgEl.textContent = 'Error saving settings: ' + err.message;
+        message.className = 'small me-auto text-danger';
+        message.textContent = err.message;
     }
-
-    msgEl.style.display = 'block';
 }

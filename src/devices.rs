@@ -157,6 +157,12 @@ impl Devices {
             .cloned()
     }
 
+    /// How the user calls it.
+    pub fn label(&self, id: &str) -> String {
+        self.find(id)
+            .map_or(id.into(), |device| device.alias.unwrap_or(device.name))
+    }
+
     /// What a player with this setting would use; an empty setting means the default sink.
     pub fn for_player(&self, setting: &str) -> Option<Device> {
         if setting.is_empty() {

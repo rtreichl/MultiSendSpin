@@ -21,6 +21,7 @@ nusb = "0.2"
 parking_lot = "0.12"
 regex = "1"
 pulseaudio = "0.3"
+rumqttc = { version = "0.25", default-features = false }
 rustix = { version = "1", features = ["fs", "termios"] }
 sendspin = { path = "vendor/sendspin" }
 serde = { version = "1", features = ["derive"] }

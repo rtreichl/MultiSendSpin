@@ -2,8 +2,7 @@
 # Then open http://HOST:8096. It starts again with the computer. Settings stay in ./mss-config.
 services:
   multisendspin:
-    image: multisendspin
-    pull_policy: never # loaded with "docker load", not published anywhere
+    image: ghcr.io/rtreichl/multisendspin:latest
     container_name: multisendspin
     restart: unless-stopped
     stop_grace_period: 20s # enough to switch every relay off
@@ -21,6 +20,9 @@ services:
       # Whole folders, so that devices that are plugged in later are seen, too.
       - /dev/snd:/dev/snd
       - /dev/bus/usb:/dev/bus/usb
+      # Lets Home Assistant install updates over MQTT. It gives this container full control over the
+      # computer, so set WEB_PASSWORD, too. Without it, Home Assistant only shows new versions.
+      # - /var/run/docker.sock:/var/run/docker.sock
     device_cgroup_rules:
       - "c 116:* rmw" # sound cards
       - "c 189:* rmw" # USB relay boards: FTDI and HID

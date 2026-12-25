@@ -1,0 +1,93 @@
+#!/bin/bash
+# Home Assistant's side of MQTT against a real broker, in about half a minute: bash tests/mqtt.sh [IMAGE]
+# Needs the image: docker build -t multisendspin -f docker/Dockerfile .
+set -u
+export MSYS_NO_PATHCONV=1
+image=${1:-multisendspin}
+id=$$
+broker=mss-broker-$id
+program=mss-mqtt-$id
+network=mss-mqtt-net-$id
+trap 'docker rm -f $broker $program >/dev/null 2>&1; docker network rm $network >/dev/null' EXIT
+failed=0
+check() { # NAME COMMAND...
+    local name=$1
+    shift
+    for _ in $(seq 40); do
+        if "$@"; then
+            echo "ok      $name"
+            return
+        fi
+        sleep 0.25
+    done
+    echo "FAILED  $name"
+    failed=1
+}
+docker network create $network >/dev/null || exit 1
+docker run -d --name $broker --network $network eclipse-mosquitto:2 sh -c '
+    mosquitto_passwd -b -c /tmp/users mss secret 2>/dev/null; chmod 644 /tmp/users
+    printf "listener 1883\npassword_file /tmp/users\n" > /tmp/broker.conf
+    exec mosquitto -c /tmp/broker.conf' >/dev/null || exit 1
+docker run -d --name $program --network $network --restart unless-stopped -e MOCK_HARDWARE=true "$image" >/dev/null || exit 1
+
+mqtt() { docker exec $broker "mosquitto_$1" -u mss -P secret "${@:2}"; }
+# Everything the broker keeps
+kept() { mqtt sub -t '#' -v -W 1 2>/dev/null; }
+topic() { kept | grep -F -- "$1" | grep -qF -- "$2"; }
+gone() { ! kept | grep -qF -- "$1"; }
+api() { docker exec $program curl -sf -X "$1" -H 'Content-Type: application/json' "localhost:8096/api$2" ${3:+-d "$3"}; }
+says() { api GET "$1" | tr -d " " | grep -qF -- "$2"; }
+log() { docker logs $program 2>&1 | grep -qF -- "$1"; }
+settings() { api PUT /mqtt "{\"enabled\":$1,\"host\":\"$broker\",\"port\":1883,\"username\":\"mss\"${2:-}}" >/dev/null; }
+
+check "the program runs" says /startup '"complete":true'
+api POST /players '{"name":"Bad","device":"","serverUrl":"ws://127.0.0.1:1/sendspin"}' >/dev/null
+api PUT /triggers/enabled '{"enabled":true}' >/dev/null
+api POST /triggers/boards '{"boardId":"HID:QAAMZ","displayName":"Amps","channelCount":2,"boardType":"UsbHid"}' >/dev/null
+
+settings true ',"password":"wrong"'
+check "a wrong password is reported" says /mqtt 'passwordiswrong'
+check "the password is never shown" bash -c "! docker exec $program curl -s localhost:8096/api/mqtt | grep -q '\"wrong\"'"
+settings true ',"password":"secret"'
+check "connects" says /mqtt '"connected":true'
+device=$(kept | grep -o 'multisendspin_[0-9a-f]*' | head -1)
+base=multisendspin/$device
+check "announces itself" topic "$base/availability" online
+check "announces a restart button" topic "homeassistant/button/$device/restart/config" "$base/restart/set"
+check "reports a player without server" topic "/player_sendspin-" ON
+check "says why" topic "/attributes" "Cannot connect to Music Assistant at 127.0.0.1"
+check "reports the relay" topic "$base/relay_HID_QAAMZ_2 " OFF
+mqtt pub -t "$base/relay_HID_QAAMZ_2/set" -m ON
+check "switches the relay" says /triggers '"isOverridden":true'
+check "reports the switched relay" topic "$base/relay_HID_QAAMZ_2 " ON
+api DELETE /triggers/boards/HID:QAAMZ >/dev/null
+check "a removed relay board disappears" gone QAAMZ
+check "no update without Docker" topic "homeassistant/update/$device" '"title"'
+check "and no button for it" gone "$base/update/set"
+
+echo "-- broker away and back"
+docker restart -t 1 $broker >/dev/null
+# Without a volume the broker forgets everything, so all of it has to come again.
+check "notices it" says /mqtt '"connected":false'
+check "connects again" says /mqtt '"connected":true'
+check "announces everything again" topic "homeassistant/button/$device/restart/config" "$base/restart/set"
+
+echo "-- leftovers and restart"
+started() { docker inspect -f '{{.State.StartedAt}}' $program; }
+settings false
+check "says offline when it leaves" topic "$base/availability" offline
+mqtt pub -r -t "$base/restart/set" -m PRESS
+mqtt pub -r -t "homeassistant/binary_sensor/$device/old/config" -m '{}'
+before=$(started)
+settings true
+check "connects" says /mqtt '"connected":true'
+check "leftovers are removed" gone "/old/config"
+check "a kept command is removed" gone "$base/restart/set PRESS"
+sleep 1
+check "and did not run" [ "$before" = "$(started)" ]
+mqtt pub -t "$base/restart/set" -m PRESS
+restarted() { [ "$before" != "$(started)" ]; }
+check "restarts the container" restarted
+check "comes back by itself" says /mqtt '"connected":true'
+check "is online again" topic "$base/availability" online
+exit $failed

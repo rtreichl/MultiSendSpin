@@ -12,10 +12,12 @@ mod env;
 mod error;
 mod line_in;
 mod logs;
+mod mqtt;
 mod player;
 mod signalr;
 mod sinks;
 mod triggers;
+mod update;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +32,12 @@ use logs::{LogLayer, Logs};
 
 #[tokio::main]
 async fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let [command, container, image, dir] = &arguments[..] {
+        if command == "replace" {
+            return update::replace(container, image, dir.as_ref()).await;
+        }
+    }
     let env = env::Env::detect();
     let logs = Arc::new(Logs::default());
     // The libraries are chatty, so LOG_LEVEL only applies to our own code. RUST_LOG sets everything.
@@ -86,12 +94,14 @@ async fn main() {
             app.players.broadcast(&app),
             app.discovery.run(),
             app.triggers.run(&app.status),
+            app.mqtt.run(&app),
         )
     };
     tokio::select! {
         _ = work => {}
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
+        () = app.restart.notified() => {}
     }
     tracing::info!("Shutting down");
     app.status.send("ServerShuttingDown", &[]);

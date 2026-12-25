@@ -5,6 +5,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio::sync::Notify;
 
 use crate::audio::pactl;
 use crate::cards::Cards;
@@ -16,10 +17,12 @@ use crate::discovery::Discovery;
 use crate::env::Env;
 use crate::line_in::LineIns;
 use crate::logs::Logs;
+use crate::mqtt::Mqtt;
 use crate::player::Players;
 use crate::signalr::{self, Hub};
 use crate::sinks::Sinks;
 use crate::triggers::Triggers;
+use crate::update::{self, Updates};
 
 pub struct App {
     pub env: Env,
@@ -37,6 +40,10 @@ pub struct App {
     pub discovery: Discovery,
     pub triggers: Arc<Triggers>,
     pub line_ins: LineIns,
+    pub mqtt: Mqtt,
+    pub updates: Updates,
+    /// Somebody wants the container to start again.
+    pub restart: Notify,
     pub test_tone: tokio::sync::Mutex<()>,
     startup: Mutex<Vec<Phase>>,
 }
@@ -75,6 +82,9 @@ impl App {
             cards: Cards::new(&dir),
             sinks: Sinks::new(&dir),
             line_ins: LineIns::new(&dir),
+            mqtt: Mqtt::new(&dir),
+            updates: Updates::new(&env),
+            restart: Notify::new(),
             triggers: Arc::new(Triggers::new(&dir, env.mock)),
             env,
             logs,
@@ -135,6 +145,21 @@ impl App {
             .iter()
             .all(|phase| matches!(phase.status, "Completed" | "Failed"));
         json!({ "complete": complete, "phases": phases })
+    }
+
+    /// Docker starts a container again that ended by itself, Home Assistant wants to be asked.
+    pub async fn restart(&self) {
+        if !self.env.haos {
+            self.restart.notify_one();
+            return;
+        }
+        let token = std::env::var("SUPERVISOR_TOKEN").unwrap_or_default();
+        let header = format!("Authorization: Bearer {token}");
+        let url = "http://supervisor/addons/self/restart";
+        let arguments = ["-f", "-m", "60", "-X", "POST", "-H", &header, url];
+        if let Err(error) = update::curl(&arguments, None).await {
+            tracing::error!("Home Assistant did not restart the add-on: {error}");
+        }
     }
 
     /// What a browser gets right after it connects.

@@ -86,11 +86,7 @@ struct ChannelAt {
 }
 
 fn sink_name(app: &App) -> impl Fn(&str) -> String + '_ {
-    |id| {
-        app.devices
-            .find(id)
-            .map_or(id.into(), |device| device.alias.unwrap_or(device.name))
-    }
+    |id| app.devices.label(id)
 }
 
 fn status(app: &App) -> Value {

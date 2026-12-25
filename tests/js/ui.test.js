@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
 const page = new JSDOM(read('index.html')).window.document;
-const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
+const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal', 'systemSettingsModal'].map(id => page.getElementById(id).outerHTML).join('');
 const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js', 'js/setup-view.js'].map(read);
 
 async function loadUI(t) {
@@ -615,4 +615,47 @@ test('the setup view shows names as text', async t => {
     ui.eval(`renderSetup(buildSetup(${JSON.stringify(data)}))`);
     assert.equal(ui.document.querySelectorAll('#setupView img').length, 0);
     assert.ok(ui.document.getElementById('setupView').textContent.includes(evil));
+});
+
+test('the system settings show and save the connection to Home Assistant', async t => {
+    const ui = await loadUI(t);
+    const sent = [];
+    let mqtt = { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss', hasPassword: true, connected: false, errorMessage: 'The user name or password is wrong.' };
+    ui.fetch = async (url, options) => {
+        if (options) sent.push([url, JSON.parse(options.body)]);
+        const answer = url === './api/mqtt' ? mqtt : { success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1 };
+        return { ok: true, json: async () => answer };
+    };
+    await ui.eval('openSystemSettingsModal()');
+    const field = id => ui.document.getElementById(id);
+    assert.equal(field('mqttEnabled').checked, true);
+    assert.equal(field('mqttHost').value, '10.0.0.2');
+    assert.equal(field('mqttPassword').value, '', 'the password never reaches the browser');
+    assert.match(field('mqttPassword').placeholder, /unchanged/i);
+    assert.match(field('mqttStatus').textContent, /password is wrong/);
+    assert.deepEqual(nameless(field('systemSettingsModal')), []);
+
+    await ui.eval('saveSystemSettings()');
+    const saved = () => sent.filter(([url]) => url === './api/mqtt').at(-1)[1];
+    assert.deepEqual(saved(), { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss' }, 'an untouched password is left out');
+    assert.ok(sent.some(([url]) => url === './api/settings/buffer'), 'one button saves both');
+
+    field('mqttPassword').value = 'new';
+    mqtt = { ...mqtt, connected: true, errorMessage: null };
+    await ui.eval('saveSystemSettings()');
+    assert.equal(saved().password, 'new');
+    await ui.eval('showMqttStatus()');
+    assert.match(field('mqttStatus').textContent, /^Connected/);
+});
+
+test('the system settings show why saving failed', async t => {
+    const ui = await loadUI(t);
+    ui.fetch = async (url, options) => options && url === './api/mqtt'
+        ? { ok: false, json: async () => ({ success: false, message: 'Enter the address of the MQTT broker.' }) }
+        : { ok: true, json: async () => ({ success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1, enabled: false, host: '', port: 1883, username: '' }) };
+    await ui.eval('openSystemSettingsModal()');
+    await ui.eval('saveSystemSettings()');
+    const message = ui.document.getElementById('systemSaveMessage');
+    assert.equal(message.textContent, 'Enter the address of the MQTT broker.');
+    assert.match(message.className, /danger/);
 });

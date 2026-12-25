@@ -28,9 +28,9 @@ COPY --from=build /out/multisendspin /
 
 FROM debian:trixie-slim
 # Debian lets PulseAudio pull in ALSA plugins with all video codecs. Nothing here uses them.
-# curl and jq: health check and Supervisor. usbutils: diagnostics page.
+# curl, jq and ca-certificates: health check, Supervisor, updates. usbutils: diagnostics page.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        pulseaudio pulseaudio-utils libasound2t64 curl jq usbutils \
+        pulseaudio pulseaudio-utils libasound2t64 curl jq ca-certificates usbutils \
     && dpkg --purge --force-depends libasound2-plugins libavcodec61 libswresample5 libx264-164 libx265-215 \
         libcodec2-1.2 libsvtav1enc2 libaom3 libvpx9 librav1e0.7 libdav1d7 libjxl0.11 librsvg2-2 \
     && rm -rf /var/lib/apt/lists/* /var/cache/debconf/* /usr/share/doc /usr/share/man \

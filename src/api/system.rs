@@ -20,6 +20,7 @@ pub fn routes() -> Router<Arc<App>> {
             get(|State(app): Shared| async move { Json(app.startup()) }),
         )
         .route("/settings/buffer", get(buffer).put(set_buffer))
+        .route("/mqtt", get(mqtt).put(set_mqtt))
         .route(
             "/onboarding/status",
             get(|State(app): Shared| async move { Json(onboarding(&app)) }),
@@ -97,6 +98,18 @@ async fn set_buffer(State(app): Shared, Body(request): Body<Buffer>) -> Result<J
     answer["success"] = true.into();
     answer["message"] = "Buffer size updated. Restart players to apply the new buffer size.".into();
     Ok(Json(answer))
+}
+
+async fn mqtt(State(app): Shared) -> Json<Value> {
+    Json(app.mqtt.view())
+}
+
+async fn set_mqtt(
+    State(app): Shared,
+    Body(request): Body<crate::mqtt::Change>,
+) -> Result<Json<Value>> {
+    app.mqtt.change(request)?;
+    Ok(mqtt(State(app)).await)
 }
 
 fn onboarding(app: &App) -> Value {
