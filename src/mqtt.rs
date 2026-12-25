@@ -64,7 +64,7 @@ pub struct Mqtt {
 pub struct Change {
     enabled: bool,
     host: String,
-    port: u16,
+    port: u32,
     #[serde(default)]
     username: String,
     password: Option<String>,
@@ -103,13 +103,12 @@ impl Mqtt {
                 "Enter only the name or IP address of the MQTT broker, without mqtt:// or a user.",
             ));
         }
-        if change.port == 0 {
-            return Err(Error::bad_request("Port must be between 1 and 65535."));
-        }
+        let port = u16::try_from(change.port).ok().filter(|port| *port > 0);
+        let port = port.ok_or(Error::bad_request("Port must be between 1 and 65535."))?;
         self.saved.update(|settings| {
             settings.enabled = change.enabled;
             settings.host = host.into();
-            settings.port = change.port;
+            settings.port = port;
             settings.username = change.username;
             if let Some(password) = change.password {
                 settings.password = password;
@@ -349,6 +348,10 @@ fn messages(
         for (key, value) in more.as_object().into_iter().flatten() {
             config[key] = value.clone();
         }
+        if object == "running" {
+            // Otherwise it would be "unavailable" instead of "not running".
+            config.as_object_mut().unwrap().remove("availability_topic");
+        }
         messages.insert(
             format!("homeassistant/{component}/{id}/{object}/config"),
             config.to_string(),
@@ -368,8 +371,6 @@ fn messages(
             "state_topic": availability(id),
             "payload_on": "online",
             "payload_off": "offline",
-            // Otherwise it would be "unavailable" instead of "not running".
-            "availability_topic": null,
         }),
     );
     entity(
@@ -627,6 +628,47 @@ mod tests {
     }
 
     #[test]
+    fn settings_are_checked_and_the_password_stays() {
+        let dir = std::env::temp_dir().join(format!("mss-mqtt-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mqtt = Mqtt::new(&dir);
+        let change = |enabled, host: &str, port, password: Option<&str>| {
+            mqtt.change(Change {
+                enabled,
+                host: host.into(),
+                port,
+                username: "me".into(),
+                password: password.map(String::from),
+            })
+        };
+        change(true, " broker ", 1883, Some("secret")).unwrap();
+        for (host, port) in [
+            ("", 1883),
+            ("mqtt://broker", 1883),
+            ("me@broker", 1883),
+            ("broker", 0),
+            ("broker", 65536),
+        ] {
+            assert!(change(true, host, port, None).is_err(), "{host}:{port}");
+        }
+        change(true, "other", 1884, None).unwrap();
+        let saved = Mqtt::new(&dir).saved.read(Clone::clone);
+        assert_eq!(
+            (&*saved.host, saved.port, &*saved.password),
+            ("other", 1884, "secret")
+        );
+        let id = saved.instance_id;
+        change(false, "", 1883, Some("")).unwrap();
+        let saved = Mqtt::new(&dir).saved.read(Clone::clone);
+        assert_eq!(
+            (saved.enabled, &*saved.password, saved.instance_id),
+            (false, "", id)
+        );
+        assert!(!mqtt.view().to_string().contains("secret"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn home_assistant_finds_one_device_with_everything() {
         let messages = all();
         let configs: Vec<_> = messages
@@ -638,6 +680,8 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for (topic, config) in configs {
             let config: Value = serde_json::from_str(config).unwrap();
+            // Home Assistant refuses an entity with an empty setting.
+            assert!(!config.to_string().contains("null"), "{topic}: {config}");
             assert_eq!(config["device"]["identifiers"], json!([ID]), "{topic}");
             assert!(
                 ids.insert(config["unique_id"].as_str().unwrap().to_string()),
