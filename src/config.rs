@@ -190,7 +190,13 @@ pub fn normalize_line_ins(entries: &mut [LineInConfig]) -> bool {
     let mut seen = std::collections::HashSet::new();
     let mut changed = false;
     for entry in entries {
-        changed |= require_id(&mut entry.identity_id, &mut seen);
+        if require_id(&mut entry.identity_id, &mut seen) {
+            changed = true;
+            tracing::warn!(
+                "Line-in '{}' had no usable id and got a new one. Approve it in Music Assistant again.",
+                entry.name
+            );
+        }
     }
     changed
 }

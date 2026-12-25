@@ -15,9 +15,10 @@ run() {
     docker run -d --name "$name-sim" --network host --privileged -v /dev/bus/usb:/dev/bus/usb \
         -v "$name:/control" -v "$root/tests/triggers:/t:ro" \
         --entrypoint python3 mss-test -u /t/usb_sim.py "$board" "http://127.0.0.1:$port" >/dev/null || return 1
-    # The simulation asks for one restart of the server, which ends it with SIGTERM.
+    # The simulation asks for one restart of the server, which ends it with SIGTERM, and for one crash.
     while [ "$(docker inspect -f '{{.State.Running}}' "$name-sim")" = true ]; do
         if docker exec "$name-sim" rm /control/stop 2>/dev/null; then docker restart "$name" >/dev/null; fi
+        if docker exec "$name-sim" rm /control/kill 2>/dev/null; then docker kill "$name" >/dev/null; docker start "$name" >/dev/null; fi
         sleep 0.5
     done
     docker logs "$name-sim" 2>&1 | sed "s/^/$board: /"

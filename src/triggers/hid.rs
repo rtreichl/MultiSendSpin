@@ -3,13 +3,15 @@
 //! The reports go over the USB device itself instead of /dev/hidraw, so a container needs the same
 //! access as for the FTDI boards and also sees a board that is plugged in later.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Interface, MaybeFuture};
+use parking_lot::Mutex;
 
 use super::{every_channel, Driver, Found, Port};
-use crate::config::BoardType;
+use crate::config::{BoardConfig, BoardType};
 
 // Free ids that all hobby projects with this USB software share.
 const VENDOR: u16 = 0x16c0;
@@ -21,8 +23,11 @@ const SET_REPORT: u8 = 0x09;
 /// A feature report without a number.
 const FEATURE: u16 = 0x0300;
 
-pub fn find(devices: &[nusb::DeviceInfo]) -> Vec<Found> {
-    devices
+/// Serial numbers that were read, by plugging. Reading takes the board from other programs.
+static SERIALS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+pub fn find(devices: &[nusb::DeviceInfo], boards: &[BoardConfig]) -> Vec<Found> {
+    let mut found: Vec<_> = devices
         .iter()
         .filter(|device| device.vendor_id() == VENDOR && device.product_id() == PRODUCT)
         .map(|device| {
@@ -47,9 +52,36 @@ pub fn find(devices: &[nusb::DeviceInfo]) -> Vec<Found> {
                 plugged: format!("{port}/{}", device.device_address()),
                 usb_path: Some(port.into()),
                 port: Port::Hid(device.clone()),
+                lasting: None,
             }
         })
-        .collect()
+        .collect();
+    if boards.iter().any(|board| is_old(&board.board_id)) {
+        let names = old_names(found.iter().map(read_serial).collect());
+        for (board, name) in found.iter_mut().zip(names) {
+            if boards.iter().all(|other| other.board_id != board.id) {
+                board.port_id = name;
+                board.lasting = Some(board.id.clone());
+            }
+        }
+    }
+    found
+}
+
+fn read_serial(board: &Found) -> Option<String> {
+    let mut known = SERIALS.lock();
+    let known = known.get_or_insert_default();
+    if let Some(serial) = known.get(&board.plugged) {
+        return Some(serial.clone());
+    }
+    let Port::Hid(device) = &board.port else {
+        return None;
+    };
+    let read = Link::claim(device).and_then(|link| link.report());
+    let read = read.map_err(|error| tracing::debug!("Serial number of a HID board: {error}"));
+    let serial = serial(&read.ok()?)?;
+    known.insert(board.plugged.clone(), serial.clone());
+    Some(serial)
 }
 
 /// `device` is the real path of the USB device below /sys.
@@ -58,6 +90,32 @@ fn id(device: &str) -> String {
     let port = device.rsplit('/').next().unwrap_or_default();
     let hash = format!("{:X}", md5::compute(format!("{from_bus}/{port}")));
     format!("HID:{}", &hash[..8])
+}
+
+/// The report starts with five characters.
+fn serial(report: &[u8]) -> Option<String> {
+    let printable = report
+        .iter()
+        .take(5)
+        .filter(|byte| (b' '..=b'~').contains(byte));
+    let serial: String = printable.map(|byte| char::from(*byte)).collect();
+    Some(serial).filter(|serial| !serial.is_empty())
+}
+
+/// Old versions named a board after its serial number instead of its USB port.
+fn is_old(id: &str) -> bool {
+    id.strip_prefix("HID:")
+        .is_some_and(|id| id.len() != 8 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// The old ids. Many boards are sold with the same serial number, which then names none of them.
+fn old_names(serials: Vec<Option<String>>) -> Vec<Option<String>> {
+    let unique = |serial: &&String| serials.iter().flatten().filter(|s| s == serial).count() == 1;
+    let name = |serial: &Option<String>| {
+        let serial = serial.as_ref().filter(unique)?;
+        Some(format!("HID:{serial}"))
+    };
+    serials.iter().map(name).collect()
 }
 
 fn channels(product: &str) -> Option<u8> {
@@ -76,7 +134,7 @@ pub struct Link(Interface);
 
 impl Link {
     /// Takes the board over from the HID driver of the kernel.
-    pub fn open(device: &nusb::DeviceInfo) -> Result<Self, String> {
+    fn claim(device: &nusb::DeviceInfo) -> Result<Self, String> {
         let handle = device
             .open()
             .wait()
@@ -85,15 +143,19 @@ impl Link {
             .detach_and_claim_interface(0)
             .wait()
             .map_err(|error| format!("The relay board is used by another program: {error}"))?;
-        let link = Self(interface);
+        Ok(Self(interface))
+    }
+
+    pub fn open(device: &nusb::DeviceInfo) -> Result<Self, String> {
+        let link = Self::claim(device)?;
         // Another device with the same shared ids must not get relay commands.
         link.relays()
             .map_err(|error| format!("The device does not answer like a relay board: {error}"))?;
         Ok(link)
     }
 
-    /// One bit per relay. The bytes before it hold the serial number.
-    fn relays(&self) -> Result<u8, String> {
+    /// The serial number and at the end one bit per relay.
+    fn report(&self) -> Result<Vec<u8>, String> {
         let request = ControlIn {
             control_type: ControlType::Class,
             recipient: Recipient::Interface,
@@ -103,8 +165,12 @@ impl Link {
             length: 8,
         };
         let answer = self.0.control_in(request, TIMEOUT).wait();
-        let answer = answer.map_err(|error| error.to_string())?;
-        answer.get(7).copied().ok_or("short answer".into())
+        answer.map_err(|error| error.to_string())
+    }
+
+    fn relays(&self) -> Result<u8, String> {
+        let report = self.report()?;
+        report.get(7).copied().ok_or("short answer".into())
     }
 }
 
@@ -158,6 +224,24 @@ mod tests {
             "/sys/devices/platform/axi/1000120000.pcie/1f00300000.usb/xhci-hcd.1/usb3/3-2/3-2.1";
         // printf usb3/3-2/3-2.1/3-2.1 | md5sum
         assert_eq!(id(pi), "HID:B5F96A62");
+    }
+
+    #[test]
+    fn old_ids_are_the_serial_number() {
+        assert_eq!(serial(b"QAAMZ\0\0\x05"), Some("QAAMZ".into()));
+        // The C# version leaves out what cannot be printed.
+        assert_eq!(serial(b"A\x01B\xffC\0\0\0"), Some("ABC".into()));
+        assert_eq!(serial(&[0; 8]), None);
+        assert!(is_old("HID:QAAMZ"));
+        assert!(!is_old("HID:3D5DF673"));
+        assert!(!is_old("LCUS:/dev/ttyUSB0"));
+    }
+
+    #[test]
+    fn only_a_unique_serial_number_names_a_board() {
+        let some = |text: &str| Some(text.to_string());
+        let names = old_names(vec![some("QAAMZ"), some("SAME1"), None, some("SAME1")]);
+        assert_eq!(names, [some("HID:QAAMZ"), None, None, None]);
     }
 
     #[test]

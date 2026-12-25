@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rustix::fs::{fcntl_setfl, OFlags};
+use rustix::fs::{fcntl_setfl, makedev, mknodat, FileType, Mode, OFlags, CWD};
 use rustix::termios::{
     self, ControlModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios,
 };
@@ -25,6 +25,8 @@ const WRITE_COIL: u8 = 0x05;
 const WRITE_COILS: u8 = 0x0f;
 /// An LCUS board answers this with one byte per relay.
 const LCUS_STATUS: u8 = 0xff;
+/// An LCUS board needs this long for a command. It does not say when it is done.
+const PAUSE: Duration = Duration::from_millis(100);
 
 /// A serial port with a CH340 chip.
 #[derive(Debug, PartialEq)]
@@ -80,11 +82,27 @@ fn find_in(class: &Path, boards: &[BoardConfig], search: bool) -> Vec<Found> {
             path_based: true,
             access_error: None,
             plugged: serial.plugged,
-            usb_path: Some(serial.usb_port),
+            usb_path: Some(serial.usb_port.clone()),
             port: Port::Serial(file, kind),
+            lasting: Some(hash_id(kind, &serial.usb_port)),
         });
     }
     found
+}
+
+/// Docker does not show serial ports that are plugged in later. `device` is their folder in sysfs.
+fn make_node(device: &Path, file: &Path) {
+    let make = || {
+        let numbers = std::fs::read_to_string(device.join("dev")).ok()?;
+        let (major, minor) = numbers.trim().split_once(':')?;
+        let numbers = makedev(major.parse().ok()?, minor.parse().ok()?);
+        let mode = Mode::RUSR | Mode::WUSR;
+        // Without the right to do this, opening the port reports the problem.
+        mknodat(CWD, file, FileType::CharacterDevice, mode, numbers).ok()
+    };
+    if !file.exists() {
+        make();
+    }
 }
 
 fn ports(class: &Path) -> Vec<Serial> {
@@ -130,7 +148,7 @@ fn prefix(kind: BoardType) -> String {
     format!("{kind:?}").to_uppercase()
 }
 
-pub fn hash_id(kind: BoardType, usb_port: &str) -> String {
+fn hash_id(kind: BoardType, usb_port: &str) -> String {
     let hash = format!("{:X}", md5::compute(usb_port));
     format!("{}:{}", prefix(kind), &hash[..8])
 }
@@ -160,13 +178,31 @@ fn lcus(channel: u8, on: bool) -> [u8; 4] {
     ]
 }
 
+/// The relays in the answer to `READ_COILS`.
+fn coils(answer: &[u8]) -> Option<u16> {
+    let hex = std::str::from_utf8(answer).ok()?.trim_end();
+    let bytes = u64::from_str_radix(hex.strip_prefix(':').filter(|hex| hex.len() == 12)?, 16);
+    let bytes = bytes.ok()?.to_be_bytes();
+    let sum = bytes.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte));
+    let [_, _, ADDRESS, READ_COILS, 2, low, high, _] = bytes else {
+        return None;
+    };
+    (sum == 0).then_some(u16::from_le_bytes([low, high]))
+}
+
+/// One byte per relay in the answer to `LCUS_STATUS`.
+fn states(answer: &[u8]) -> Option<&[u8]> {
+    let valid = (1..=8).contains(&answer.len()) && answer.iter().all(|state| *state <= 1);
+    valid.then_some(answer)
+}
+
 /// Finds out what is connected: the kind of board and its number of relays.
 fn probe(file: &Path) -> Result<Option<(BoardType, u8)>, String> {
     let mut line = Line::open(file)?;
     if line.is_modbus()? {
         return Ok(Some((BoardType::Modbus, 16)));
     }
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(PAUSE);
     Ok(line.lcus_channels()?.map(|count| (BoardType::Lcus, count)))
 }
 
@@ -183,6 +219,9 @@ impl Drop for Line {
 
 impl Line {
     fn open(file: &Path) -> Result<Self, String> {
+        if let Some(name) = file.file_name() {
+            make_node(&Path::new("/sys/class/tty").join(name), file);
+        }
         let open = || -> std::io::Result<Self> {
             let port = File::options()
                 .read(true)
@@ -237,8 +276,40 @@ impl Line {
 
     fn lcus_channels(&mut self) -> Result<Option<u8>, String> {
         let answer = self.ask(&[LCUS_STATUS], None)?;
-        let valid = (1..=8).contains(&answer.len()) && answer.iter().all(|state| *state <= 1);
-        Ok(valid.then_some(answer.len() as u8))
+        Ok(states(&answer).map(|states| states.len() as u8))
+    }
+
+    /// Compares the relays with what they should be and returns a warning if they differ.
+    fn check(&mut self, kind: BoardType, used: u16, wanted: u16) -> Result<Option<String>, String> {
+        let mut warning = None;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(PAUSE);
+            }
+            let answer = match kind {
+                BoardType::Lcus => self.ask(&[LCUS_STATUS], None)?,
+                _ => self.modbus(READ_COILS, &[0, 0, 0, 16])?,
+            };
+            let actual = match kind {
+                BoardType::Lcus => states(&answer).map(|states| {
+                    let bits = states.iter().zip(0..).map(|(on, at)| u16::from(*on) << at);
+                    bits.sum()
+                }),
+                _ => coils(&answer),
+            };
+            warning = match actual {
+                Some(actual) if (actual ^ wanted) & used == 0 => return Ok(None),
+                Some(actual) => Some(format!(
+                    "The relays may be wrong: {actual:#b} instead of {wanted:#b}"
+                )),
+                None if answer.is_empty() => {
+                    Some("The relay board does not confirm the commands.".into())
+                }
+                // Something else than expected says nothing about the relays.
+                None => None,
+            };
+        }
+        Ok(warning)
     }
 }
 
@@ -265,7 +336,6 @@ impl Link {
 }
 
 impl Driver for Link {
-    /// Neither kind says reliably whether it obeyed, so there is no warning.
     fn set(
         &mut self,
         channel_count: u8,
@@ -278,18 +348,21 @@ impl Driver for Link {
             let mut data = vec![0, 0, 0, channel_count, bytes];
             data.extend(&wanted.to_le_bytes()[..usize::from(bytes)]);
             self.line.modbus(WRITE_COILS, &data)?;
-            return Ok(None);
-        }
-        for channel in (0..channel_count).filter(|channel| changed & (1 << channel) != 0) {
-            let on = wanted & (1 << channel) != 0;
-            if self.kind == BoardType::Modbus {
-                let value = if on { 0xff } else { 0 };
-                self.line.modbus(WRITE_COIL, &[0, channel, value, 0])?;
-            } else {
-                self.line.ask(&lcus(channel + 1, on), Some(b'\n'))?;
+        } else {
+            for channel in (0..channel_count).filter(|channel| changed & (1 << channel) != 0) {
+                let on = wanted & (1 << channel) != 0;
+                if self.kind == BoardType::Modbus {
+                    let value = if on { 0xff } else { 0 };
+                    self.line.modbus(WRITE_COIL, &[0, channel, value, 0])?;
+                } else {
+                    let sent = self.line.0.write_all(&lcus(channel + 1, on));
+                    sent.map_err(|error| format!("The relay board is gone: {error}"))?;
+                    std::thread::sleep(PAUSE);
+                }
             }
         }
-        Ok(None)
+        self.line
+            .check(self.kind, every_channel(channel_count), wanted)
     }
 }
 
@@ -427,7 +500,12 @@ mod tests {
     }
 
     fn modbus_board() -> (PathBuf, Relays) {
-        board(|message, relays| {
+        modbus_board_with(0)
+    }
+
+    /// `stuck` relays are always on.
+    fn modbus_board_with(stuck: u16) -> (PathBuf, Relays) {
+        board(move |message, relays| {
             let text = std::str::from_utf8(message).unwrap_or_default();
             // Like a real board it says nothing to what it does not understand.
             let Some(hex) = text.strip_prefix(':').and_then(|t| t.strip_suffix("\r\n")) else {
@@ -440,7 +518,10 @@ mod tests {
             assert_eq!(bytes.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b)), 0);
             assert_eq!(bytes[0], 0xfe);
             match bytes[1] {
-                0x01 => return b":FE01020000FF\r\n".to_vec(),
+                0x01 => {
+                    let [low, high] = (*relays | stuck).to_le_bytes();
+                    return modbus(READ_COILS, &[2, low, high]).into_bytes();
+                }
                 0x05 => {
                     let bit = 1 << u16::from_be_bytes([bytes[2], bytes[3]]);
                     *relays = if bytes[4] == 0xff {
@@ -468,10 +549,14 @@ mod tests {
     }
 
     fn lcus_board() -> (PathBuf, Relays) {
-        board(|message, relays| {
+        lcus_board_with(4, 0)
+    }
+
+    fn lcus_board_with(count: u8, stuck: u16) -> (PathBuf, Relays) {
+        board(move |message, relays| {
             if message == [0xff] {
-                return (0..4)
-                    .map(|channel| (*relays >> channel) as u8 & 1)
+                return (0..count)
+                    .map(|channel| ((*relays | stuck) >> channel) as u8 & 1)
                     .collect();
             }
             for frame in message.chunks(4).filter(|frame| frame[0] == 0xa0) {
@@ -517,10 +602,15 @@ mod tests {
         relays.lock().1.clear();
         link.set(16, 0x8001, 0xffff).unwrap();
         wait(&relays, 0x8001);
-        assert_eq!(relays.lock().1.len(), 1, "one command for all relays");
+        let commands = || {
+            let all = &relays.lock().1;
+            let question = modbus(READ_COILS, &[0, 0, 0, 16]).into_bytes();
+            all.iter().filter(|message| **message != question).count()
+        };
+        assert_eq!(commands(), 1, "one command for all relays");
         link.set(16, 0x8100, 0x0101).unwrap();
         wait(&relays, 0x8100);
-        assert_eq!(relays.lock().1.len(), 3, "one command per changed relay");
+        assert_eq!(commands(), 3, "one command per changed relay");
         link.set(8, 0b11, 0xff).unwrap();
         wait(&relays, 0x8103);
     }
@@ -535,7 +625,108 @@ mod tests {
         relays.lock().1.clear();
         link.set(4, 0b0111, 0b0010).unwrap();
         wait(&relays, 0b0111);
-        assert_eq!(relays.lock().1.concat(), lcus(2, true));
+        let sent = relays.lock().1.concat();
+        assert_eq!(sent, [&lcus(2, true)[..], &[LCUS_STATUS]].concat());
+    }
+
+    #[test]
+    fn a_relay_that_did_not_switch_is_reported() {
+        for (kind, (path, _)) in [
+            (BoardType::Modbus, modbus_board_with(0b100)),
+            (BoardType::Lcus, lcus_board_with(4, 0b100)),
+        ] {
+            let mut link = Link::open(&path, kind).unwrap();
+            assert_eq!(link.set(4, 0b111, 0b1111), Ok(None), "{kind:?}");
+            let warning = link.set(4, 0b001, 0b110).unwrap().unwrap();
+            assert!(warning.contains("may be wrong"), "{warning}");
+            // A channel without a relay does not matter.
+            assert_eq!(link.set(2, 0b001, 0b11), Ok(None), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_board_that_stops_answering_is_reported() {
+        let once = std::sync::atomic::AtomicBool::new(true);
+        let (path, _) = board(move |_, _| {
+            let first = once.swap(false, Ordering::Relaxed);
+            if first {
+                b":FE01020000FF\r\n".to_vec()
+            } else {
+                Vec::new()
+            }
+        });
+        let mut link = Link::open(&path, BoardType::Modbus).unwrap();
+        // It stays open. Opening it again and again would switch every relay each time.
+        let warning = link.set(16, 1, 1).unwrap().unwrap();
+        assert!(warning.contains("does not confirm"), "{warning}");
+    }
+
+    #[tokio::test]
+    async fn many_boards_go_off_in_time() {
+        let boards: Vec<_> = (0..4).map(|_| lcus_board_with(8, 0)).collect();
+        let (dir, triggers) = with_port(&boards[0].0, BoardType::Lcus).await;
+        {
+            let Hardware::Mock(present, _) = &triggers.hardware else {
+                unreachable!()
+            };
+            let mut present = present.lock();
+            let first = present.remove(0);
+            for (number, (path, _)) in boards.iter().enumerate() {
+                present.push(Found {
+                    id: format!("LCUS:{number}"),
+                    port_id: None,
+                    port: Port::Serial(path.clone(), BoardType::Lcus),
+                    lasting: None,
+                    ..first.clone()
+                });
+            }
+        }
+        let update = |config: &mut triggers::Saved| {
+            for number in 0..4 {
+                config.boards.push(BoardConfig {
+                    board_id: format!("LCUS:{number}"),
+                    board_type: BoardType::Lcus,
+                    channel_count: 8,
+                    startup_behavior: triggers::Behavior::AllOn,
+                    ..BoardConfig::default()
+                });
+            }
+        };
+        triggers.saved.update(update).unwrap();
+        triggers.start_boards();
+        triggers.apply().await;
+        for (_, relays) in &boards {
+            wait(relays, 0xff);
+        }
+        let start = std::time::Instant::now();
+        triggers.shutdown().await;
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
+        for (_, relays) in &boards {
+            assert_eq!(relays.lock().0, 0);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Docker does not show serial ports that are plugged in later.
+    #[test]
+    fn a_missing_port_file_is_created() {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let dir = std::env::temp_dir().join(format!("mss-node-{}", crate::config::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("dev"), "188:7\n").unwrap();
+        let file = dir.join("ttyUSB7");
+        make_node(&dir, &file);
+        let node = std::fs::metadata(&file).unwrap();
+        assert!(node.file_type().is_char_device());
+        assert_eq!(node.rdev(), rustix::fs::makedev(188, 7));
+        make_node(&dir, &file);
+        make_node(&dir.join("gone"), &dir.join("ttyUSB8"));
+        assert!(!dir.join("ttyUSB8").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -596,6 +787,7 @@ mod tests {
             plugged: plugged.into(),
             usb_path: Some("1-3".into()),
             port: Port::Serial(path.into(), kind),
+            lasting: Some(hash_id(kind, "1-3")),
         }];
     }
 

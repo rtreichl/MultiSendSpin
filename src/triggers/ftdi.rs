@@ -61,6 +61,7 @@ pub fn find(devices: &[nusb::DeviceInfo]) -> Vec<Found> {
                 serial: serial.clone(),
                 usb_path: Some(port),
                 port: Port::Ftdi((*device).clone()),
+                lasting: None,
             }
         })
         .collect()

@@ -85,6 +85,25 @@ test('only the dialog for a new board searches serial ports', async t => {
     assert.deepEqual(searches(), ['./api/triggers/devices/all?search=true']);
 });
 
+test('new boards show their kind and odd channel counts', async t => {
+    const ui = await loadUI(t);
+    const board = (boardType, channelCount) => ({ boardId: boardType, boardType, channelCount, channelCountDetected: true, isPathBased: true });
+    const requests = [];
+    ui.fetch = async (path, options) => {
+        requests.push(options?.body);
+        return { ok: true, json: async () => ({ devices: [board('Modbus', 16), board('Lcus', 3), board('UsbHid', 4)] }) };
+    };
+    ui.loadTriggers = async () => {};
+    ui.showAlert = () => {};
+    await ui.showAddBoardDialog();
+    const select = ui.document.getElementById('addBoardDeviceSelect');
+    assert.deepEqual([...select.options].slice(1).map(o => o.textContent.split(' ')[0]), ['[Modbus]', '[LCUS]', '[HID]']);
+    select.value = 'Lcus';
+    select.onchange();
+    await ui.addBoard();
+    assert.equal(JSON.parse(requests.at(-1)).channelCount, 3);
+});
+
 test('long slugs leave room for channels and the first free ordinal', async t => {
     const { buildRemapSinkDefaults } = await loadUI(t);
     const taken = ['A'.repeat(94) + '_fl_fr', 'A'.repeat(92) + '_fl_fr_2'];

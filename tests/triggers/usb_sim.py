@@ -204,14 +204,16 @@ def hold(board_id, channel, on):
     call("PUT", f"/boards/{board_id}/{channel}/override", {"channel": channel, "on": on})
 
 
-def add(kind, board_id, channels):
+def add(kind, board_id, channels, name=None):
+    """`name` is another id for the same board."""
     def listed():
         devices = call("GET", "/devices/all")["devices"]
         return any(d["boardId"] == board_id and d["isAccessible"] and d["boardType"] == kind for d in devices)
 
     wait("the server finds the board", listed, 40)
     call("PUT", "/enabled", {"enabled": True})
-    call("POST", "/boards", {"boardId": board_id, "boardType": kind, "channelCount": channels})
+    call("POST", "/boards", {"boardId": name or board_id, "boardType": kind, "channelCount": channels})
+    wait("it is saved by its id", lambda: status()["boardId"] == board_id, 1)
 
 
 def replug(make, pins):
@@ -231,6 +233,9 @@ def restart(board_id, pins):
     subprocess.run(["touch", "/control/stop"], check=True)
     wait("the end of the program switches everything off", lambda: board.pins == 0)
     wait("the next start switches everything on", lambda: board.pins == pins, 40)
+    call("PUT", f"/boards/{board_id}", {"startupBehavior": "AllOff"})
+    subprocess.run(["touch", "/control/kill"], check=True)
+    wait("the start after a crash switches everything off", lambda: board.pins == 0, 40)
 
 
 def ftdi():
@@ -271,7 +276,8 @@ def hid():
     [path] = products()
     bus, device = path.split("/")[-3:-1]
     board_id = "HID:" + hashlib.md5(f"{bus}/{device}/{device}".encode()).hexdigest()[:8].upper()
-    add("UsbHid", board_id, 4)
+    # Old versions used the serial number.
+    add("UsbHid", board_id, 4, "HID:QAAMZ")
     [found] = [d for d in call("GET", "/devices/all")["devices"] if d["boardId"] == board_id]
     assert found["channelCount"] == 4 and found["channelCountDetected"] and found["isInUse"], found
     wait("it is connected and off", lambda: status()["isConnected"] and board.writes == [0] * 4)

@@ -6,6 +6,8 @@ description: Turns the sound cards of this computer into Sendspin players for Mu
 # image: REGISTRY/multisendspin
 startup: services
 init: false
+# Seconds to switch every relay off at the end.
+timeout: 20
 arch:
   - amd64
   - aarch64

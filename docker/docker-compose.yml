@@ -6,6 +6,7 @@ services:
     pull_policy: never # loaded with "docker load", not published anywhere
     container_name: multisendspin
     restart: unless-stopped
+    stop_grace_period: 20s # enough to switch every relay off
     init: true
     network_mode: host # to find Music Assistant
     cap_add:
@@ -22,8 +23,8 @@ services:
     device_cgroup_rules:
       - "c 116:* rmw" # sound cards
       - "c 189:* rmw" # USB relay boards: FTDI and HID
+      - "c 188:* rmw" # USB relay boards with a CH340 chip: Modbus and LCUS
     # devices:
-    #   - /dev/ttyUSB0 # relay boards with a CH340 chip: Modbus and LCUS
     #   - /dev/gpiochip0 # GPIO of a Raspberry Pi, see "gpiodetect" for the number
     logging:
       driver: json-file

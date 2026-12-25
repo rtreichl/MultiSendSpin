@@ -5143,7 +5143,7 @@ function renderTriggers() {
                             </span>
                         </div>
                         ${board.errorMessage ? `<div class="alert alert-warning small mb-2"><i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(board.errorMessage)}</div>` : ''}
-                        ${board.gpio?.lines ? `<div class="small mb-2">GPIO lines in channel order: ${escapeHtml(board.gpio.lines.join(', '))} (active ${board.gpio.activeLow ? 'low' : 'high'}). Outputs start OFF even with No Change.</div>` : ''}
+                        ${board.gpio?.lines ? `<div class="small mb-2">GPIO lines in channel order: ${escapeHtml(board.gpio.lines.join(', '))} (active ${board.gpio.activeLow ? 'low' : 'high'}). Outputs start OFF even with No Change. After the program ends, the hardware decides whether they stay as they are.</div>` : ''}
                         ${isVirtualBoard ? '<div class="alert alert-info small mb-2 py-1 px-2"><i class="fas fa-wifi me-1"></i>Virtual board — relay state is published via MQTT. MQTT must be enabled and connected for Home Assistant to mirror amp power.</div>' : ''}
                         <div class="table-responsive">
                         <table class="table table-sm table-hover mb-0">
@@ -5202,6 +5202,18 @@ async function toggleTriggersEnabled(enabled) {
     }
 }
 
+// Selects a channel count, also one that the list does not offer, such as an LCUS board with 3
+function selectChannelCount(select, count) {
+    select.querySelector('[data-odd]')?.remove();
+    if (![...select.options].some(option => option.value === String(count))) {
+        const option = document.createElement('option');
+        option.value = option.textContent = String(count);
+        option.dataset.odd = 'true';
+        select.append(option);
+    }
+    select.value = String(count);
+}
+
 // Show add board dialog
 async function showAddBoardDialog() {
     if (!addBoardModal) {
@@ -5229,7 +5241,7 @@ async function showAddBoardDialog() {
                     // Use boardId as the value (consistent with RelayDeviceInfo)
                     const id = d.boardId;
                     // Build label showing type
-                    const typeLabel = d.boardType === 'UsbHid' ? 'HID' : 'FTDI';
+                    const typeLabel = { UsbHid: 'HID', Modbus: 'Modbus', Lcus: 'LCUS' }[d.boardType] || 'FTDI';
                     // For FTDI boards, don't show channel count in label (user will select model)
                     const isFtdi = d.boardType === 'Ftdi';
                     const channelPart = !isFtdi && d.channelCount ? ` - ${d.channelCount}ch` : '';
@@ -5273,7 +5285,7 @@ async function showAddBoardDialog() {
         } else {
             // Auto-fill channel count from detected value for HID boards
             if (channelCount) {
-                channelCountSelect.value = channelCount;
+                selectChannelCount(channelCountSelect, channelCount);
             }
 
             // Disable channel count selector if auto-detected
@@ -5287,7 +5299,7 @@ async function showAddBoardDialog() {
     };
 
     document.getElementById('addBoardDisplayName').value = '';
-    channelCountSelect.value = '8';
+    selectChannelCount(channelCountSelect, 8);
     channelCountSelect.disabled = false;
     channelCountGroup.title = '';
     ftdiModelSelect.value = 'Ro8';
@@ -5528,7 +5540,7 @@ async function editBoard(boardId) {
         // For HID and other boards, show channel count selector
         ftdiModelGroup.classList.add('d-none');
         channelCountGroup.classList.toggle('d-none', board.boardType === 'Gpio');
-        channelCountSelect.value = String(board.channelCount);
+        selectChannelCount(channelCountSelect, board.channelCount);
         // Disable channel count if auto-detected
         channelCountSelect.disabled = channelCountDetected;
         channelCountHelp.classList.toggle('d-none', !channelCountDetected);

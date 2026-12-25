@@ -14,7 +14,8 @@ FTDI wurde vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom ve
 - Alle 2 Sekunden wird geprüft, ob ein Board fehlt oder neu eingesteckt wurde. Es bekommt dann seine
   Relais zurück, auch ohne offene Web-UI. Die Baseline verbindet nur neu, wenn die UI den Status abfragt.
 - `triggers.yaml` und Board-IDs wie in der Baseline. Ein Modbus- oder LCUS-Board, das dort nach seinem Port heißt
-  (`LCUS:/dev/ttyUSB0`), bekommt nach der ersten Antwort die ID seines USB-Ports. Antwortet dort etwas anderes
+  (`LCUS:/dev/ttyUSB0`), bekommt nach der ersten Antwort die ID seines USB-Ports. Dasselbe gilt für HID-Boards, die
+  in alten Versionen nach ihrer Seriennummer hießen, wenn nur ein Board diese Nummer hat. Antwortet am seriellen Port etwas anderes
   nicht, wird es erst nach **Reconnect** oder erneutem Einstecken wieder gefragt.
 
 ## Was noch fehlt
@@ -29,16 +30,22 @@ FTDI wurde vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom ve
   dann nicht neu verbunden, sonst würden die Relais dauernd klicken.
 - „Startup: No Change“ schaltet wie in der Baseline alles aus.
 - Ein Player ohne Serververbindung oder ohne Ausgang zählt als gestoppt, die Ausschaltverzögerung läuft dann.
-- Modbus, LCUS und GPIO melden nicht, ob das Relais wirklich geschaltet hat.
-- HID-Boards mit einer ID aus alten Versionen (Seriennummer) müssen neu hinzugefügt werden.
-- CH340-Boards brauchen in Docker `--device /dev/ttyUSB0`, GPIO `--device /dev/gpiochip0`
+- Modbus und LCUS werden nach jedem Schalten zurückgelesen. Abweichungen oder Schweigen stehen als Warnung am Board. Ob der
+  Kontakt wirklich schließt, meldet kein Board. GPIO meldet nichts.
+- Boards schalten gleichzeitig. Am Ende des Programms haben alle zusammen 5 Sekunden, ein LCUS-Board mit 8 Relais braucht 1.
+- Nach einem Absturz bleiben die Relais, wie sie sind, bis das Programm wieder startet. Docker startet es von selbst,
+  im Add-on macht das **Watchdog**.
+- GPIO: Was die Ausgänge nach dem Ende des Programms machen, bestimmt die Hardware.
+- CH340-Boards brauchen in Docker `--device-cgroup-rule 'c 188:* rmw'`. Die Gerätedatei legt das Programm selbst an, auch
+  wenn das Board später oder unter anderem Namen kommt. GPIO braucht `--device /dev/gpiochip0`
   (Raspberry Pi 5 mit älterem Kernel: `gpiochip4`).
 - Docker braucht für USB `-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw'`.
 
 ## Geprüft
 - `tests/triggers/run.sh`: simuliertes FT245 am virtuellen USB-Controller des Kernels, Server mit denselben
   Rechten wie in `docker/docker-compose.yml`. Pins je Kanal, 400 Schaltvorgänge, dreimal abziehen, Neustart.
-- Dasselbe mit einem simulierten HID-Board.
+- Dasselbe mit einem simulierten HID-Board, das unter seiner alten ID angelegt wird.
+- Absturz (SIGKILL): Beim nächsten Start gehen die Relais aus.
 - Modbus und LCUS nur in Unit-Tests gegen simulierte Boards an einem Pseudo-Terminal, GPIO nur gegen simulierte
   Leitungen. Der Kernel hier hat weder den CH340-Treiber noch GPIO.
 - `tests/audio/recovery.sh`: ein Relais ohne Verzögerung folgt der Wiedergabe in allen Ausfalltests.

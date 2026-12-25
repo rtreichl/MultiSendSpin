@@ -28,7 +28,7 @@ Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its
 Then open `http://HOST:8096` and follow the wizard. The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
 
-Relay boards with a CH340 chip and GPIO need another line in the compose file, see the comments there.
+GPIO needs another line in the compose file, see the comments there.
 
 **Coming from the C# version?** Copy its config folder to `mss-config`. The settings are read as they are, but Music
 Assistant sees the players as new ones. Go through your output delays: this version plays about 35 ms later than the

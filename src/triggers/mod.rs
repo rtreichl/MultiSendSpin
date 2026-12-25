@@ -47,6 +47,8 @@ struct Found {
     /// Different after every plugging.
     plugged: String,
     port: Port,
+    /// The id by USB port, if old settings can know the board under another one.
+    lasting: Option<String>,
 }
 
 /// Where the relays of a board are switched.
@@ -69,16 +71,6 @@ impl Port {
             Self::Serial(file, kind) => Some(Box::new(serial::Link::open(file, *kind)?)),
             Self::Gpio(settings) => Some(Box::new(gpio::Link::open(settings)?)),
         })
-    }
-}
-
-impl Found {
-    /// The id of a serial board, whose port gets another name when it is plugged in in another order.
-    fn lasting_id(&self) -> Option<String> {
-        match (&self.port, &self.usb_path) {
-            (Port::Serial(_, kind), Some(usb_port)) => Some(serial::hash_id(*kind, usb_port)),
-            _ => None,
-        }
     }
 }
 
@@ -127,7 +119,7 @@ impl Hardware {
                     .map_err(|error| format!("USB devices cannot be listed: {error}"))?
                     .collect();
                 let mut found = ftdi::find(&devices);
-                found.extend(hid::find(&devices));
+                found.extend(hid::find(&devices, boards));
                 found.extend(serial::find(boards, search));
                 found
             }
@@ -440,8 +432,7 @@ impl Triggers {
             return Vec::new();
         }
         let found = self.hardware.list(&boards, false);
-        let mut returned = Vec::new();
-        let mut moved = Vec::new();
+        let mut jobs = Vec::new();
         for board in &boards {
             let id = &board.board_id;
             let Some((wanted, stranger)) = self.state.lock().boards.get(id).map(|state| {
@@ -456,7 +447,7 @@ impl Triggers {
             };
             // Settings of the C# version name the serial port, and any device can have that name.
             let lasting = device
-                .and_then(Found::lasting_id)
+                .and_then(|device| device.lasting.clone())
                 .filter(|new| boards.iter().all(|board| board.board_id != *new));
             let plugged = device.map(|device| &device.plugged);
             if lasting.is_some() && stranger.is_some() && stranger.as_ref() == plugged {
@@ -474,12 +465,38 @@ impl Triggers {
                     Ok(_) => "The relay board is not plugged in.".into(),
                 }),
             };
-            let result = port.and_then(|(port, plugged)| {
+            let switch = move || {
+                let (port, plugged) = port?;
                 match link.filter(|link| link.plugged == plugged) {
                     Some(mut link) => link.set(board.channel_count, wanted).map(|()| link),
                     None => Link::open(&port, plugged, board.channel_count, wanted),
                 }
-            });
+            };
+            jobs.push((board, device, lasting, wanted, switch));
+        }
+        // At the same time, because some boards need a second and the program has to end soon.
+        let done: Vec<_> = std::thread::scope(|scope| {
+            let start = |(board, device, lasting, wanted, switch)| {
+                (board, device, lasting, wanted, scope.spawn(switch))
+            };
+            let started: Vec<_> = jobs.into_iter().map(start).collect();
+            let finish = |(board, device, lasting, wanted, thread)| {
+                let thread: std::thread::ScopedJoinHandle<_> = thread;
+                let failed = |_| Err("Switching the relays failed.".into());
+                (
+                    board,
+                    device,
+                    lasting,
+                    wanted,
+                    thread.join().unwrap_or_else(failed),
+                )
+            };
+            started.into_iter().map(finish).collect()
+        });
+        let mut returned = Vec::new();
+        let mut moved = Vec::new();
+        for (board, device, lasting, wanted, result) in done {
+            let id = &board.board_id;
             let mut state = self.state.lock();
             let Some(state) = state.boards.get_mut(id) else {
                 continue;
@@ -519,7 +536,7 @@ impl Triggers {
                     }
                     state.connected = false;
                     state.error = Some(error);
-                    state.stranger = lasting.and(plugged.cloned());
+                    state.stranger = lasting.and(device.map(|device| device.plugged.clone()));
                 }
             }
         }
@@ -638,6 +655,11 @@ impl Triggers {
         channel_count: u8,
         gpio: Option<GpioSettings>,
     ) -> Result<String> {
+        // The C# version recognizes such a board by its lines.
+        let kind = match kind {
+            BoardType::Unknown if gpio.is_some() => BoardType::Gpio,
+            kind => kind,
+        };
         let mut id = match id.filter(|id| !id.trim().is_empty() && kind != BoardType::Gpio) {
             Some(id) => id,
             None if kind == BoardType::Virtual => {
@@ -670,7 +692,7 @@ impl Triggers {
             let found = self.list(Some(board.clone()), false).await?;
             let device = found.into_iter().find(|device| device.id == id);
             if let Some(device) = device {
-                if let Some(lasting) = device.lasting_id() {
+                if let Some(lasting) = device.lasting.clone() {
                     board.board_id.clone_from(&lasting);
                     id = lasting;
                 }
@@ -884,7 +906,7 @@ impl Triggers {
                 }
             }
         }
-        if tokio::time::timeout(Duration::from_secs(3), self.apply())
+        if tokio::time::timeout(Duration::from_secs(5), self.apply())
             .await
             .is_err()
         {
@@ -1020,7 +1042,10 @@ impl Triggers {
 }
 
 fn valid_count(kind: BoardType, count: u8) -> Result<()> {
-    if !matches!(count, 1 | 2 | 4 | 8 | 16) {
+    // LCUS boards say themselves how many they have, and there are some with 3 or 6.
+    if !matches!(count, 1 | 2 | 4 | 8 | 16)
+        && !(kind == BoardType::Lcus && (1..=8).contains(&count))
+    {
         return Err(Error::bad_request(
             "Channel count must be one of: 1, 2, 4, 8, 16",
         ));
@@ -1049,6 +1074,7 @@ fn mock_boards() -> Vec<Found> {
         access_error: None,
         plugged: "1".into(),
         port: Port::None,
+        lasting: None,
     };
     let ftdi = "Mock 8-Channel FTDI Relay Board";
     vec![
@@ -1151,6 +1177,36 @@ mod tests {
             |count| triggers.add(Some("LCUS:1".into()), None, BoardType::Unknown, count, None);
         assert!(add(16).await.is_err());
         assert!(add(8).await.is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_some_boards_have_odd_channel_counts() {
+        for count in 1..=8 {
+            assert!(valid_count(BoardType::Lcus, count).is_ok(), "{count}");
+        }
+        for (kind, count) in [
+            (BoardType::Lcus, 0),
+            (BoardType::Lcus, 9),
+            (BoardType::Ftdi, 5),
+            (BoardType::Modbus, 3),
+        ] {
+            assert!(valid_count(kind, count).is_err(), "{kind:?} {count}");
+        }
+    }
+
+    #[tokio::test]
+    async fn gpio_lines_tell_the_kind() {
+        let (dir, triggers) = with_board("kind").await;
+        let gpio = GpioSettings {
+            lines: vec![17],
+            active_low: Some(false),
+        };
+        let id = triggers
+            .add(None, None, BoardType::Unknown, 8, Some(gpio))
+            .await
+            .unwrap();
+        assert_eq!(triggers.board(&id).unwrap().board_type, BoardType::Gpio);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

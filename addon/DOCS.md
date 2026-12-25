@@ -26,6 +26,7 @@ A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround prof
 Amplifiers can be switched with USB relay boards (FTDI, HID, Modbus and LCUS) or the GPIO of a Raspberry Pi, see
 **Settings → 12V Triggers**. All relays are off when the add-on starts and ends, unless you choose otherwise there.
 Adding a board switches all of its relays off. Never connect 12 V to a GPIO pin.
+After a crash, the relays go off when the add-on starts again. Switch on **Watchdog** so that this happens by itself.
 
 ## Line-in
 
