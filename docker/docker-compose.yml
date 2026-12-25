@@ -1,0 +1,32 @@
+# Put this file into a folder of its own and run: docker compose up -d
+# Then open http://HOST:8096. It starts again with the computer. Settings stay in ./mss-config.
+services:
+  multisendspin:
+    image: multisendspin
+    pull_policy: never # loaded with "docker load", not published anywhere
+    container_name: multisendspin
+    restart: unless-stopped
+    init: true
+    network_mode: host # to find Music Assistant
+    cap_add:
+      - SYS_NICE
+    environment:
+      NO_COLOR: "1"
+      # LOG_LEVEL: debug
+      # WEB_PORT: "8096"
+    volumes:
+      - ./mss-config:/app/config
+      # Whole folders, so that devices that are plugged in later are seen, too.
+      - /dev/snd:/dev/snd
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 116:* rmw" # sound cards
+      - "c 189:* rmw" # USB relay boards: FTDI and HID
+    # devices:
+    #   - /dev/ttyUSB0 # relay boards with a CH340 chip: Modbus and LCUS
+    #   - /dev/gpiochip0 # GPIO of a Raspberry Pi, see "gpiodetect" for the number
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

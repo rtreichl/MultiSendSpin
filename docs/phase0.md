@@ -79,7 +79,8 @@ Beide sind in `tests/audio` behoben:
 ## Wiederholen
 
 ```
-docker build -f tests/audio/Dockerfile -t mss-test .
+docker build -t multisendspin -f docker/Dockerfile . && docker build -t mss-test-baseline -f tests/audio/Dockerfile \
+  --build-arg BASE=ghcr.io/chrisuthe/multiroom-audio:dev .
 bash tests/audio/run.sh "rust flac 24 0 30 a b" "baseline flac 24 0 30 a b"
 WARM=1 SETTLE=0 bash tests/audio/run.sh "rust flac 24 0 8 a b"  # Beginn des Streams
 WARM=1 SETTLE=0 RESTART=pause bash tests/audio/run.sh "rust flac 24 0 20 a b"  # oder RESTART=skip
@@ -88,21 +89,5 @@ LOSE=1 bash tests/audio/run.sh "rust flac 24 0 10 a"         # Sink entfernen
 
 ## Test mit echten DACs
 
-Auf einem Linux-Host mit Docker. `uname -m` zeigt den Prozessor: Für `x86_64` ist es `out/multisendspin`, für
-`aarch64` `out/arm64/multisendspin`. Die passende Datei und `tests/audio/dac-test.sh` in denselben Ordner kopieren. Ein laufender Multi-Room-Container muss gestoppt sein, weil nur ein PulseAudio die Karten
-öffnen kann.
-
-```
-bash dac-test.sh
-```
-
-Dann `http://HOST:8096` öffnen und zwei Player anlegen. Das Protokoll steht in `dac.log`, die Einstellungen in
-`mss-config/`, Strg+C beendet den Test. (Der Hörtest in Phase 0 lief noch mit einem Programm ohne Web-UI.)
-In Music Assistant die beiden neuen Player gruppieren und Musik mit klaren Anschlägen abspielen.
-
-Darauf achten:
-
-- Beide Räume sind gleichzeitig zu hören, ohne Echo.
-- Der Anfang des Titels fehlt nicht, auch nach einigen Minuten Pause.
-- In den ersten fünf Sekunden springt der Ton nicht.
-- In leisen Passagen klickt nichts.
+Das Skript `dac-test.sh` gibt es nicht mehr. Seit Phase 5 läuft der Test mit dem eigenen Image, siehe
+`docker/docker-compose.yml`. (Der Hörtest in Phase 0 lief noch mit einem Programm ohne Web-UI.)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs scenarios in parallel, three CPU cores each, and prints one JSON line per scenario.
 # Usage: run.sh "IMPL CODEC BIT_DEPTH LOAD SECONDS SINK..." ...
-# Build first: docker build -f tests/audio/Dockerfile -t mss-test .
+# Build first: docker build -t multisendspin -f docker/Dockerfile . && docker build -t mss-test -f tests/audio/Dockerfile .
 set -u
 root=$(cd "$(dirname "$0")/../.." && (pwd -W 2>/dev/null || pwd))
 mkdir -p "$root/out"

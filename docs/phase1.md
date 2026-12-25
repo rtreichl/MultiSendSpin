@@ -49,10 +49,11 @@ Beim Titelwechsel ist Rust weiterhin rund 0,45 s still, die Baseline rund 0,2 s.
 ## Wiederholen
 
 ```
-docker build -f tests/audio/Dockerfile -t mss-test .
+docker build -t multisendspin -f docker/Dockerfile .
+docker build -t mss-test-baseline -f tests/audio/Dockerfile --build-arg BASE=ghcr.io/chrisuthe/multiroom-audio:dev .
 bash tests/audio/recovery.sh
 bash tests/contract/config.sh
-docker run --rm --init -e MOCK_HARDWARE=true -v "$PWD/wwwroot:/app/wwwroot:ro" -p 127.0.0.1:18097:8096 mss-test multisendspin
+docker run --rm --init -e MOCK_HARDWARE=true -p 127.0.0.1:18097:8096 multisendspin
 python tests/contract/contract.py check http://127.0.0.1:18097
 cd tests/js && npm ci && npm test
 ```

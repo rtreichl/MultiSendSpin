@@ -1,10 +1,11 @@
 #!/bin/bash
-# Reads a config folder of the baseline, restarts, and starts under bad conditions. Needs the image mss-test.
+# Reads a config folder of the baseline, restarts, and starts under bad conditions. Needs the image mss-test-baseline,
+# built like in tests/audio/Dockerfile for the comparison.
 set -euo pipefail
 if [ "${1:-}" != inside ]; then
     root=$(cd "$(dirname "$0")/../.." && (pwd -W 2>/dev/null || pwd))
     MSYS_NO_PATHCONV=1 exec timeout 100 docker run --rm --init -v "$root/tests/contract:/c:ro" \
-        -v "$root/wwwroot:/app/wwwroot:ro" mss-test bash /c/config.sh inside
+        -v "$root/wwwroot:/app/wwwroot:ro" mss-test-baseline bash /c/config.sh inside
 fi
 export LOG_LEVEL=warning NO_COLOR=1 MOCK_HARDWARE=true
 cd /app; base=localhost:8096/api json='Content-Type: application/json'

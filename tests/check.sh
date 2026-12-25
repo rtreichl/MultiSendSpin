@@ -1,0 +1,30 @@
+#!/bin/bash
+# Format, lints and all tests that need neither sound nor boards: tests/check.sh
+# Everything runs in containers, so the computer only needs Docker.
+set -u
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")/.."
+root=$(pwd -W 2>/dev/null || pwd)
+logs=$(mktemp -d)
+docker build -q -t mss-build - >/dev/null <<'DOCKERFILE' || exit 1
+FROM rust:1-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends libasound2-dev pkg-config cmake \
+    && rustup component add rustfmt clippy
+DOCKERFILE
+rust() { # NAME FOLDER COMMAND
+    docker run --rm -v "$root:/src" -v mss-cargo:/usr/local/cargo/registry -v "mss-target-$1:/target" \
+        -e CARGO_TARGET_DIR=/target -w "/src/$2" mss-build sh -c "$3" >"$logs/$1" 2>&1
+}
+rust lint . 'cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings' & lint=$!
+rust test . 'cargo test --locked' & unit=$!
+# The library has no lock file of its own; it must not appear in the repository.
+rust library . 'cp -r vendor/sendspin /tmp/library && cd /tmp/library && cargo test' & library=$!
+docker run --rm -v "$root:/w" -w /w/tests/js node:24-slim sh -c '[ -d node_modules ] || npm ci; npm test' >"$logs/ui" 2>&1 & ui=$!
+failed=0
+for part in lint:$lint test:$unit library:$library ui:$ui; do
+    if wait "${part#*:}"; then echo "ok      ${part%%:*}"; else
+        failed=1; echo "FAILED  ${part%%:*}"; tail -n 60 "$logs/${part%%:*}"
+    fi
+done
+grep -h '^test result' "$logs/test" "$logs/library" | awk '{passed += $4; bad += $6} END {print passed " Rust tests passed, " bad " failed"}'
+exit $failed

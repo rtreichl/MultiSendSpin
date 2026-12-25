@@ -26,7 +26,7 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
 
 ## Geprüft
 - `tests/triggers/run.sh`: simuliertes FT245 am virtuellen USB-Controller des Kernels, Server mit denselben
-  Rechten wie in `dac-test.sh`. Pins je Kanal, 400 Schaltvorgänge, dreimal abziehen, Neustart.
+  Rechten wie in `docker/docker-compose.yml`. Pins je Kanal, 400 Schaltvorgänge, dreimal abziehen, Neustart.
 - `tests/audio/recovery.sh`: ein Relais ohne Verzögerung folgt der Wiedergabe in allen Ausfalltests.
 - `tests/contract/contract.py`: 83 von 83 Aufrufen wie die Baseline.
 - Echtes FT245R-Board am Raspberry Pi (arm64, Docker): vom Nutzer am 2026-12-24 bestätigt, Wiedergabe ohne

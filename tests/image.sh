@@ -1,0 +1,30 @@
+#!/bin/bash
+# Tests the image that is shipped: tests/image.sh [IMAGE]
+set -u
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")/.."
+image=${1:-multisendspin:latest} name=mss-image-$$ failed=0
+clean() { docker rm -f $name >/dev/null 2>&1; docker volume rm $name >/dev/null 2>&1; }
+check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
+inside() { docker exec $name sh -c "$1"; }
+within() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
+clean
+docker run -d --name $name -v $name:/app/config "$image" >/dev/null || exit 1
+check "starts and reports healthy" within 20 inside 'curl -fs localhost:8096/api/health'
+check "health check of the image" inside "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' $name)"
+check "web UI" inside 'curl -fs localhost:8096/ | grep -q "js/app.js" && curl -fs localhost:8096/js/app.js -o /dev/null'
+inside 'pactl load-module module-null-sink sink_name=room' >/dev/null
+check "finds audio outputs" within 10 inside 'curl -fs localhost:8096/api/devices | grep -q "\"room\""'
+inside 'curl -fs -X POST localhost:8096/api/players -H "Content-Type: application/json" -d "{\"name\":\"Room\",\"device\":\"room\",\"serverUrl\":\"ws://127.0.0.1:1/sendspin\"}"' >/dev/null
+check "keeps settings in /app/config" inside 'grep -q "Room" /app/config/players.yaml'
+check "runs relays without USB devices" inside 'curl -fs localhost:8096/api/triggers/devices/all'
+check "all libraries are there" inside '! ldd /usr/local/bin/multisendspin /usr/bin/pactl /usr/bin/pulseaudio $(find /usr/lib -path "*pulse*" -name "*.so") 2>&1 | grep "not found"'
+start=$SECONDS
+docker stop -t 15 $name >/dev/null
+check "ends by itself after docker stop" test $((SECONDS - start)) -lt 10 -a "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0
+check "reports the end" sh -c "docker logs $name 2>&1 | grep -q 'Shutting down'"
+size=$(docker save "$image" | gzip -6 | wc -c)
+check "compressed size $((size / 1000000)) MB of at most 100 MB" test "$size" -le 100000000
+[ $failed = 0 ] || docker logs $name 2>&1 | tail -40
+clean
+exit $failed
