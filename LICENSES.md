@@ -2,7 +2,7 @@
 
 | Folder | From | License |
 |---|---|---|
-| `wwwroot/`, `docker/`, `tests/js/`, `src/mock_devices.json`, `tests/contract/fixtures.json` | [Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container), commit `7c9f0f3`, partly changed | MIT, below |
+| `wwwroot/`, `docker/`, `addon/`, `tests/js/`, `src/mock_devices.json`, `tests/contract/fixtures.json` | [Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container), commit `7c9f0f3`, partly changed | MIT, below |
 | `vendor/sendspin/` | [sendspin-rs](https://github.com/Sendspin/sendspin-rs), see its `UPSTREAM.md` | see its `LICENSE` |
 | `vendor/cpal/` | [cpal](https://github.com/RustAudio/cpal), see its `UPSTREAM.md` | Apache-2.0, see its `LICENSE` |
 

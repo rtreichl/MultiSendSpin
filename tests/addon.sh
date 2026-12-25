@@ -1,0 +1,61 @@
+#!/bin/bash
+# Tests the image as a Home Assistant add-on: tests/addon.sh [IMAGE]
+# A second container plays Home Assistant OS: Supervisor API and PulseAudio. Needs the image mss-test for that.
+set -u
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")/.."
+image=${1:-multisendspin:latest} name=mss-addon-$$ os=mss-addon-os-$$ port=62345 failed=0
+clean() { docker rm -f $name $os >/dev/null 2>&1; docker volume rm $name $os >/dev/null 2>&1; }
+trap clean EXIT
+check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
+inside() { docker exec $name sh -c "$1"; }
+host() { docker exec $os sh -c "$1"; }
+within() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
+option() { sed -n "/^$1:/,/^[a-z]/s/^  \([a-z_]*\):.*/\1/p" "$2" | sort; }
+
+check "same version as the program" test "$(sed -n 's/^version: "\(.*\)"/\1/p' addon/config.yaml)" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+check "every option has a schema and a text" test -n "$(option options addon/config.yaml)" -a "$(option options addon/config.yaml)" = "$(option schema addon/config.yaml)" -a \
+    "$(option options addon/config.yaml)" = "$(option configuration addon/translations/en.yaml)"
+check "nothing about MQTT" sh -c '[ -d addon ] && ! grep -rqi mqtt addon'
+
+docker run -d --name $os --init --add-host supervisor:127.0.0.1 -v $os:/run/audio mss-test sh -c '
+    mkdir -p /run/pulse && chmod 777 /run/audio && pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-level=error
+    export PULSE_SERVER=unix:/run/pulse/native
+    until pactl info; do sleep 0.2; done
+    pactl load-module module-null-sink sink_name=card channels=8 channel_map=surround-71
+    pactl load-module module-null-sink sink_name=somebody_else
+    pactl load-module module-native-protocol-unix auth-anonymous=1 socket=/run/audio/pulse.sock
+    exec python3 -c "
+import http.server
+class Supervisor(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        known = self.path == \"/addons/self/info\" and self.headers[\"Authorization\"] == \"Bearer secret\"
+        self.send_response(200 if known else 403)
+        self.end_headers()
+        self.wfile.write(b\"{\\\"result\\\": \\\"ok\\\", \\\"data\\\": {\\\"ingress_port\\\": '$port'}}\")
+http.server.HTTPServer((\"127.0.0.1\", 80), Supervisor).serve_forever()"' >/dev/null || exit 1
+check "Home Assistant OS is simulated" within 20 host 'test -S /run/audio/pulse.sock && curl -s -o /dev/null http://supervisor/'
+[ $failed = 0 ] || { docker logs $os 2>&1 | tail; exit 1; }
+modules() { host 'PULSE_SERVER=unix:/run/pulse/native pactl list short modules' | cut -f2,3 | sort; }
+before=$(modules)
+
+docker volume create $name >/dev/null
+docker run --rm -v $name:/data --entrypoint sh "$image" -c 'echo "{\"log_level\": \"debug\", \"reset_sinks\": true}" > /data/options.json'
+docker run -d --name $name --network container:$os -v $os:/run/audio -v $name:/data -e SUPERVISOR_TOKEN=secret "$image" >/dev/null
+api="curl -fs localhost:$port/api"
+check "answers on the ingress port" within 20 inside "$api/startup | grep -q '\"complete\":true'"
+check "health check of the image" inside "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' $name)"
+check "knows that it is an add-on" sh -c "docker logs $name 2>&1 | grep -q '(haos), config in /data'"
+check "starts no PulseAudio of its own" inside '! pidof pulseaudio'
+check "finds the outputs of Home Assistant" inside "$api/devices | grep -q '\"card\"'"
+zone='{"name":"kitchen","masterSink":"card","channels":2,"channelMappings":[{"outputChannel":"front-left","masterChannel":"rear-left"},{"outputChannel":"front-right","masterChannel":"rear-right"}],"remix":false}'
+check "creates a zone" inside "$api/sinks/remap -H 'Content-Type: application/json' -d '$zone'"
+check "the zone is in the PulseAudio of Home Assistant" sh -c "docker exec -e PULSE_SERVER=unix:/run/pulse/native $os pactl list short sinks | grep -q kitchen"
+check "keeps settings in /data" inside 'grep -q kitchen /data/custom-sinks.yaml'
+docker stop -t 15 $name >/dev/null
+check "ends by itself" test "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0
+check "leaves the PulseAudio of Home Assistant as it was" test "$(modules)" = "$before"
+docker start $name >/dev/null
+check "the zone is back after a restart" within 20 sh -c "docker exec -e PULSE_SERVER=unix:/run/pulse/native $os pactl list short sinks | grep -q kitchen"
+[ $failed = 0 ] || docker logs $name 2>&1 | tail -40
+exit $failed

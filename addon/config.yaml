@@ -1,0 +1,38 @@
+name: MultiSendSpin
+version: "0.1.0"
+slug: multisendspin
+description: Turns the sound cards of this computer into Sendspin players for Music Assistant.
+# The add-on can only be installed once an image is published. Then name it here, without a tag:
+# image: REGISTRY/multisendspin
+startup: services
+init: false
+arch:
+  - amd64
+  - aarch64
+
+audio: true
+# Finds Music Assistant with mDNS.
+host_network: true
+# Sound card details
+devices:
+  - /dev/snd
+  - /proc/asound:/host/asound:ro
+# Relay boards
+udev: true
+uart: true
+usb: true
+gpio: true
+apparmor: true
+
+ingress: true
+# Supervisor picks a free port, the entrypoint asks for it.
+ingress_port: 0
+panel_icon: mdi:speaker-multiple
+panel_title: MultiSendSpin
+
+options:
+  log_level: info
+  reset_sinks: true
+schema:
+  log_level: list(debug|info|warning|error)
+  reset_sinks: bool?

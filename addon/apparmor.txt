@@ -1,0 +1,23 @@
+#include <tunables/global>
+
+profile multisendspin flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  file,
+  signal (send) set=(kill,term,int,hup,cont),
+
+  /entrypoint.sh ix,
+  /bin/** ix,
+  /usr/bin/** ix,
+  /usr/local/bin/** ix,
+
+  # Music Assistant, mDNS, and netlink for the list of network interfaces
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network netlink raw,
+
+  deny /etc/shadow r,
+  deny /etc/passwd w,
+}

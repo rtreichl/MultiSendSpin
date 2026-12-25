@@ -1,0 +1,43 @@
+# MultiSendSpin
+
+Turns every sound card of your Home Assistant computer into a Sendspin player for Music Assistant.
+Needs Music Assistant 2.11.2 or later.
+
+> **Not installable yet.** No image has been published. Until then use Docker, see the README of the project.
+
+## Set up
+
+1. Start the add-on and open its web interface from the sidebar.
+2. Follow the wizard, or choose **Add Player** and pick an output for each room.
+3. The players appear in Music Assistant within a minute. Group them there to play in several rooms.
+
+A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround profile under
+**Settings → Sound Cards**, then create one zone per room under **Settings → Custom Sinks**.
+
+## Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `log_level` | `info` | `debug`, `info`, `warning` or `error` |
+| `reset_sinks` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. |
+
+## Relay boards
+
+Amplifiers can be switched with USB relay boards (FTDI, HID, Modbus and LCUS) or the GPIO of a Raspberry Pi, see
+**Settings → 12V Triggers**. All relays are off when the add-on starts and ends, unless you choose otherwise there.
+Adding a board switches all of its relays off. Never connect 12 V to a GPIO pin.
+
+## Line-in
+
+1. Add the input under **Line-in sources**. If it is missing, choose a sound card profile with an input.
+2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
+
+The connection is encrypted, but neither side checks who the other one is. Somebody in your network could pretend
+to be Music Assistant and listen. Do not add a microphone.
+
+## Good to know
+
+- The add-on has settings of its own. It does not take over those of "Multi-Room Audio Controller". Do not run both
+  at the same time, they would use the same outputs.
+- The web interface has no login of its own. Everybody in your network who knows the port can use it.
+- Volume buttons on USB devices are not supported.
