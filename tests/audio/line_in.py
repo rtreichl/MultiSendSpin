@@ -43,10 +43,12 @@ def now_us():
 class Input:
     """A sound card input: a pipe source and the thread that plays into it."""
 
-    def __init__(self, name, pcm):
-        self.name, self.pcm, self.path = name, pcm, f"/tmp/{name}.fifo"
+    def __init__(self, card, port, pcm):
+        self.name = name = f"alsa_input.alsa_card_{card}.analog-stereo"  # like in Docker
+        self.pcm, self.path = pcm, f"/tmp/{name}.fifo"
+        place = f"/devices/usb1/{port}/{port}:1.0/sound/card{card}"
         self.module = run("pactl", "load-module", "module-pipe-source", f"source_name={name}", f"file={self.path}",
-                          "format=s16le", "rate=48000", "channels=2", f"source_properties=device.description={name}").strip()
+                          "format=s16le", "rate=48000", "channels=2", f'source_properties="device.description={name} device.bus_path={place}"').strip()
         # Without a listener PulseAudio leaves the audio in the pipe and delivers all of it later.
         # A sound card does not do that, so somebody always listens. The odd rate tells it from our program.
         self.listener = subprocess.Popen(["parec", "-d", name, "--rate=44100"], stdout=subprocess.DEVNULL)
@@ -176,15 +178,16 @@ def compare(line, chunks, text):
 async def main():
     logging.basicConfig(level=logging.INFO, filename="/tmp/server.log")
     pcm = signal()
-    line, other = Input("line", pcm), Input("other", pcm[::-1].copy())
+    backwards = pcm[::-1].copy()
+    line, other = Input(2, "1-3", pcm), Input(3, "1-4", backwards)
     server = SendspinServer(asyncio.get_running_loop(), Identity.generate(), "line-in test",
                             pairing_store=InMemoryServerPairingStore(), allow_unencrypted=False)
     await server.start_server(port=8927, advertise_addresses=[], discover_clients=False)
     logging.getLogger().addHandler(Collect(level=logging.WARNING))
 
     _, devices = await asyncio.to_thread(api, "GET", "/devices")
-    check(sorted(d["id"] for d in devices) == ["line", "other"], "monitors are not offered")
-    entry = {"name": "Plattenspieler", "device": "line", "server": "ws://127.0.0.1:8927/sendspin"}
+    check(sorted(d["id"] for d in devices) == [line.name, other.name], "monitors are not offered")
+    entry = {"name": "Plattenspieler", "device": line.name, "server": "ws://127.0.0.1:8927/sendspin"}
     answer = await asyncio.to_thread(api, "POST", "", entry)
     check(answer == (200, {"success": True}), "line-in added")
 
@@ -213,8 +216,16 @@ async def main():
     check(not recordings(), "no other input is recorded instead")
     await until(10, "report of the missing input", status("Input unavailable - retrying"))
     check(not recordings(), "nothing is recorded while the input is missing")
-    line = Input("line", pcm)
-    await until(15, "returned input", status("Ready"))
+    # After a restart the cards can have each other's number.
+    other.unplug()
+    other = Input(2, "1-4", backwards)
+    for _ in range(14):
+        await asyncio.sleep(0.5)
+        if not await asyncio.to_thread(status("Input unavailable - retrying")):
+            raise SystemExit("FAIL another card with the old name is taken for the input")
+    check(not recordings(), "another card with the old name is not recorded")
+    line = Input(3, "1-3", pcm)
+    await until(15, "returned input under a new number", status("Ready"))
     check(not recordings(), "the returned input waits for the server")
     client = next(c for c in server.connected_clients)
     events = asyncio.Queue()

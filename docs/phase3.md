@@ -6,12 +6,16 @@ FTDI wurde vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom ve
 - FTDI-Boards mit FT245 (Denkovi 4 und 8 Kanäle, generisch) und virtuelle Boards.
 - USB-HID-Boards mit DCT-Tech-Protokoll, erkannt am USB-Port.
 - Modbus (16 Kanäle) und LCUS (1 bis 8 Kanäle) hinter einem CH340-Chip. Der Chip steckt auch in vielen anderen
-  Geräten. Deshalb wird nur beim Suchen in der Web-UI etwas an unbekannte Ports gesendet.
+  Geräten. Deshalb wird nur beim Öffnen von **Add Relay Board** etwas an unbekannte Ports gesendet. Danach hat
+  der Port wieder seine alten Einstellungen.
+- Weniger Kanäle einstellen schaltet die wegfallenden Relais zuerst aus.
 - GPIO am Raspberry Pi, 1 bis 16 Leitungen. Leitungen eines anderen Boards werden abgelehnt.
 - Zuordnung zu Sinks, Ein- und Ausschaltverzögerung, Test, Override, Verhalten bei Start und Ende.
 - Alle 2 Sekunden wird geprüft, ob ein Board fehlt oder neu eingesteckt wurde. Es bekommt dann seine
   Relais zurück, auch ohne offene Web-UI. Die Baseline verbindet nur neu, wenn die UI den Status abfragt.
-- `triggers.yaml` und Board-IDs wie in der Baseline.
+- `triggers.yaml` und Board-IDs wie in der Baseline. Ein Modbus- oder LCUS-Board, das dort nach seinem Port heißt
+  (`LCUS:/dev/ttyUSB0`), bekommt nach der ersten Antwort die ID seines USB-Ports. Antwortet dort etwas anderes
+  nicht, wird es erst nach **Reconnect** oder erneutem Einstecken wieder gefragt.
 
 ## Was noch fehlt
 - In der Web-UI lassen sich nur Custom Sinks zuordnen, über die API jeder Sink.

@@ -179,6 +179,9 @@ pub struct LineInConfig {
     pub name: String,
     /// The PulseAudio source.
     pub device: String,
+    /// The sound card. Missing in files of the C# version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identifiers: Option<IdentifiersConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
 }

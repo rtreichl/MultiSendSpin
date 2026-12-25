@@ -22,8 +22,11 @@ für Mikrofone. Deshalb ist jeder Eingang einzeln einzuschalten, und die Web-UI 
 - `src/line_in.rs`: je Eingang ein eigener Sendspin-Client mit der Rolle `source@v1`.
 - `src/audio/capture.rs`: Aufnahme direkt über die Crate `pulseaudio`, PCM 48 kHz, 16 Bit, Stereo, 20-ms-Blöcke.
   Der Stream darf nicht wandern: Verschwindet der Eingang, endet die Aufnahme.
+- Ein Eingang gehört zu seiner Soundkarte an ihrem USB-Port, nicht zum Namen in PulseAudio. In Docker enthält der
+  Name die Kartennummer, und die kann nach einem Neustart eine andere Karte haben.
 - `vendor/sendspin`: die Rolle selbst, siehe `UPSTREAM.md` dort.
-- `line-ins.yaml` hat dasselbe Format wie in der C#-Version. Pairings werden nicht übernommen.
+- `line-ins.yaml` der C#-Version wird gelesen. Dort steht nur der Name, die Karte wird beim ersten Fund ergänzt.
+  Pairings werden nicht übernommen.
 
 ## Geprüft
 
@@ -36,7 +39,8 @@ einen virtuellen Eingang und vergleicht, was bei aiosendspin 14.0.0 ankommt:
 | Audio | Wert für Wert gleich, keine Lücke (12 s und zweimal 4 s, ohne die ersten 0,2 s) |
 | Aufnahmezeitpunkt | im Median 0,6 bis 1,0 ms zu spät angegeben, höchstens 1,2 ms (Ziel 5 ms) |
 | Eingang verschwindet | Aufnahme endet sofort, kein anderer Eingang springt ein |
-| Eingang kommt zurück, Programm startet neu | nach rund 5 s wieder bereit, Freigabe bleibt |
+| Andere Karte bekommt den alten Namen | wird nicht aufgenommen |
+| Eingang kommt unter neuer Nummer zurück, Programm startet neu | nach rund 5 s wieder bereit, Freigabe bleibt |
 | Meldungen des Servers über Regelverstöße | keine |
 
 Mit abgeschaltetem Schutz („Don't move“) schlägt der Test fehl, er erkennt einen falschen Eingang also wirklich.
@@ -44,6 +48,8 @@ Mit abgeschaltetem Schutz („Don't move“) schlägt der Test fehl, er erkennt 
 ## Grenzen
 
 - **Nicht geprüft:** echte Soundkarten mit Eingang und das echte Music Assistant.
+- Steckt die Karte in einem anderen USB-Port, gilt sie als andere Karte: Eingang löschen und neu hinzufügen.
+  Billige Karten haben oft alle dieselbe Seriennummer, an ihr ist eine Verwechslung nicht zu erkennen.
 - Der Eingang meldet immer „Signal vorhanden“. Music Assistant kann die Wiedergabe deshalb nicht von selbst
   starten, sobald eine Platte läuft. Dafür müsste das Programm ständig aufnehmen.
 - Ein verschwundener Eingang steht je nach Zustand erst nach bis zu 12 s in der Web-UI.

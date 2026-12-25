@@ -4848,10 +4848,8 @@ async function loadTriggers() {
         if (devicesResponse.ok) {
             // Store unified device data (includes both FTDI and HID)
             ftdiDevicesData = await devicesResponse.json();
-            // Ensure backwards compatibility - treat count > 0 as library available
-            if (ftdiDevicesData.count > 0) {
-                ftdiDevicesData.libraryAvailable = true;
-            }
+            // All boards are supported. Serial ones are only searched for in the dialog for a new board.
+            ftdiDevicesData.libraryAvailable = true;
         } else {
             ftdiDevicesData = { devices: [], count: 0, ftdiCount: 0, hidCount: 0 };
         }
@@ -5215,7 +5213,7 @@ async function showAddBoardDialog() {
     select.innerHTML = '<option value="">Loading devices...</option>';
 
     try {
-        const response = await fetch('./api/triggers/devices/all');
+        const response = await fetch('./api/triggers/devices/all?search=true');
         const data = await response.json();
         ftdiDevicesData = data;
 

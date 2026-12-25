@@ -20,7 +20,8 @@ use tokio::time::timeout;
 use crate::app::App;
 use crate::audio::capture::{Capture, BIT_DEPTH, CHANNELS, RATE};
 use crate::audio::pactl::{self, Source};
-use crate::config::{self, LineInConfig, YamlFile};
+use crate::config::{self, IdentifiersConfig, LineInConfig, YamlFile};
+use crate::devices;
 use crate::discovery;
 use crate::error::{Error, Result};
 use crate::player::{self, session, StopReason, Task};
@@ -115,19 +116,23 @@ impl LineIns {
     ) -> Result<()> {
         let (name, server) = valid(name, server)?;
         let inputs = inputs(app).await?;
-        if !inputs.iter().any(|input| input.id == device) {
+        let Some(input) = inputs.iter().find(|input| input.id == device) else {
             return Err(Error::bad_request(
                 "Input unavailable. Refresh the input list.",
             ));
-        }
+        };
         let entry = LineInConfig {
             identity_id: config::new_id(),
             name,
             device: device.into(),
+            identifiers: identity(input),
             server,
         };
         let mut running = self.running.lock().await;
-        if self.saved.read(|entries| is_taken(entries, &entry)) {
+        if self
+            .saved
+            .read(|entries| is_taken(entries, &entry.name, input))
+        {
             return Err(Error::conflict("That name or input is already in use."));
         }
         self.saved.update(|entries| entries.push(entry.clone()))?;
@@ -159,6 +164,7 @@ pub async fn inputs(app: &App) -> Result<Vec<Source>> {
         return Ok(vec![Source {
             id: MOCK_INPUT.into(),
             description: "Mock line-in".into(),
+            identifiers: None,
         }]);
     }
     pactl::inputs().await.map_err(Error::internal)
@@ -180,10 +186,51 @@ fn valid(name: &str, server: Option<&str>) -> Result<(String, Option<String>)> {
     Ok((name.into(), server))
 }
 
-fn is_taken(entries: &[LineInConfig], new: &LineInConfig) -> bool {
-    entries.iter().any(|entry| {
-        entry.device == new.device || entry.name.to_lowercase() == new.name.to_lowercase()
+fn is_taken(entries: &[LineInConfig], name: &str, input: &Source) -> bool {
+    entries
+        .iter()
+        .any(|entry| is_input(entry, input) || entry.name.to_lowercase() == name.to_lowercase())
+}
+
+/// The present input that belongs to a saved one.
+fn find<'a>(entry: &LineInConfig, inputs: &'a [Source]) -> std::result::Result<&'a Source, String> {
+    let mut found = inputs.iter().filter(|input| is_input(entry, input));
+    match (found.next(), found.next()) {
+        (Some(input), None) => Ok(input),
+        (None, _) => Err(format!("{} not found", entry.device)),
+        _ => Err(format!("{} exists more than once", entry.device)),
+    }
+}
+
+/// The name alone is not enough. It can hold the number of the sound card, which another card can
+/// have after a restart, and that may be a microphone.
+fn is_input(entry: &LineInConfig, input: &Source) -> bool {
+    if entry.identifiers.is_none() {
+        return entry.device == input.id;
+    }
+    entry.identifiers == identity(input) && profile(&entry.device) == profile(&input.id)
+}
+
+/// The sound card and where it is plugged in. Cheap cards share serial numbers, so a card in
+/// another USB port counts as another one. None if there is no such place.
+fn identity(input: &Source) -> Option<IdentifiersConfig> {
+    let ids = input.identifiers.clone()?;
+    let port = devices::port(ids.bus_path.as_ref()).map(String::from);
+    let place = port.or(ids.bus_path);
+    (place.is_some() || ids.bluetooth_mac.is_some()).then_some(IdentifiersConfig {
+        serial: ids.serial,
+        bus_path: place,
+        vendor_id: ids.vendor_id,
+        product_id: ids.product_id,
+        bluetooth_mac: ids.bluetooth_mac,
+        ..IdentifiersConfig::default()
     })
+}
+
+/// Tells the inputs of one card apart. PulseAudio appends a number to names that exist already.
+fn profile(name: &str) -> Option<&str> {
+    let mut parts = name.rsplit('.');
+    parts.find(|part| part.parse::<u32>().is_err())
 }
 
 fn launch(app: &Arc<App>, entry: LineInConfig) -> Running {
@@ -195,13 +242,13 @@ fn launch(app: &Arc<App>, entry: LineInConfig) -> Running {
 
 async fn run(
     app: Arc<App>,
-    entry: LineInConfig,
+    mut entry: LineInConfig,
     status: Status,
     mut stop: oneshot::Receiver<StopReason>,
 ) {
     let mut pause = FIRST_PAUSE;
     let mut last = String::new();
-    while let Err(Failure(shown, details)) = session(&app, &entry, &status, &mut stop).await {
+    while let Err(Failure(shown, details)) = session(&app, &mut entry, &status, &mut stop).await {
         *status.lock() = shown;
         if details != last {
             tracing::warn!("Line-in '{}': {shown}: {details}", entry.name);
@@ -224,7 +271,7 @@ async fn run(
 /// One connection. Returns without a failure when the user or the end of the program stops it.
 async fn session(
     app: &App,
-    entry: &LineInConfig,
+    entry: &mut LineInConfig,
     status: &Status,
     stop: &mut oneshot::Receiver<StopReason>,
 ) -> std::result::Result<(), Failure> {
@@ -300,7 +347,7 @@ async fn session(
                                 capture = Some(opened);
                                 conn.sender.start_source(format()).await.map_err(lost)
                             }
-                            Err(error) => Err(Failure(NO_AUDIO, error)),
+                            Err(failure) => Err(failure),
                         }
                     }
                     Some(SourceCommandType::Stop) if capture.take().is_some() => {
@@ -354,24 +401,38 @@ async fn session(
     result.map(|_| ())
 }
 
-async fn require_input(app: &App, entry: &LineInConfig) -> std::result::Result<(), Failure> {
+/// Checks that the input is there and follows it to its present name.
+async fn require_input(app: &App, entry: &mut LineInConfig) -> std::result::Result<(), Failure> {
     let unavailable = |details| Failure(NO_INPUT, details);
     let inputs = inputs(app)
         .await
         .map_err(|error| unavailable(error.message))?;
-    if inputs.iter().any(|input| input.id == entry.device) {
-        Ok(())
-    } else {
-        Err(unavailable(format!("{} not found", entry.device)))
+    let input = find(entry, &inputs).map_err(unavailable)?;
+    let identifiers = identity(input);
+    if input.id != entry.device || identifiers != entry.identifiers {
+        (entry.device, entry.identifiers) = (input.id.clone(), identifiers);
+        tracing::info!("Line-in '{}' uses {}", entry.name, entry.device);
+        let saved = app.line_ins.saved.update(|entries| {
+            for saved in entries.iter_mut() {
+                if saved.identity_id == entry.identity_id {
+                    saved.clone_from(entry);
+                }
+            }
+        });
+        if let Err(error) = saved {
+            tracing::error!("{error}");
+        }
     }
+    Ok(())
 }
 
-async fn open(app: &App, entry: &LineInConfig) -> std::result::Result<Capture, String> {
+async fn open(app: &App, entry: &mut LineInConfig) -> std::result::Result<Capture, Failure> {
+    require_input(app, entry).await?;
     if app.env.mock {
-        Ok(Capture::simulated())
-    } else {
-        Capture::open(&entry.device).await
+        return Ok(Capture::simulated());
     }
+    let capture = Capture::open(&entry.device).await;
+    capture.map_err(|error| Failure(NO_AUDIO, error))
 }
 
 fn format() -> SourceFormat {
@@ -387,6 +448,7 @@ fn format() -> SourceFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::devices::Identifiers;
 
     fn entry(name: &str, device: &str) -> LineInConfig {
         LineInConfig {
@@ -411,11 +473,103 @@ mod tests {
         }
     }
 
+    /// An input the way Docker names it, with the number of the card.
+    fn input(card: u8, profile: &str, port: &str) -> Source {
+        Source {
+            id: format!("alsa_input.alsa_card_{card}.{profile}"),
+            description: String::new(),
+            identifiers: Some(Identifiers {
+                // Cheap cards of one kind all have the same.
+                serial: Some("0001".into()),
+                bus_path: Some(format!("/devices/usb1/{port}/{port}:1.0/sound/card{card}")),
+                ..Identifiers::default()
+            }),
+        }
+    }
+
+    fn saved(input: &Source) -> LineInConfig {
+        LineInConfig {
+            identifiers: identity(input),
+            ..entry("Vinyl", &input.id)
+        }
+    }
+
+    fn found(entry: &LineInConfig, inputs: &[Source]) -> Option<String> {
+        find(entry, inputs).ok().map(|input| input.id.clone())
+    }
+
+    #[test]
+    fn another_card_with_the_same_name_is_not_recorded() {
+        let vinyl = saved(&input(2, "analog-stereo", "1-3"));
+        let microphone = input(2, "analog-stereo", "1-4");
+        assert_eq!(found(&vinyl, std::slice::from_ref(&microphone)), None);
+        // Both cards are there, with swapped numbers.
+        let turned = input(3, "analog-stereo", "1-3");
+        assert_eq!(
+            found(&vinyl, &[microphone, turned.clone()]),
+            Some(turned.id)
+        );
+    }
+
+    #[test]
+    fn a_card_is_found_under_its_new_number() {
+        let vinyl = saved(&input(2, "analog-stereo", "1-3"));
+        let digital = input(5, "iec958-stereo", "1-3");
+        let analog = input(5, "analog-stereo", "1-3");
+        assert_eq!(
+            found(&vinyl, &[digital.clone(), analog.clone()]),
+            Some(analog.id)
+        );
+        assert_eq!(found(&vinyl, &[digital]), None);
+    }
+
+    #[test]
+    fn names_with_a_counter_belong_to_the_same_card() {
+        // PulseAudio on Home Assistant counts cards of the same kind like this.
+        let named = |id: &str, port: &str| Source {
+            id: id.into(),
+            description: String::new(),
+            identifiers: Some(Identifiers {
+                bus_path: Some(port.into()),
+                ..Identifiers::default()
+            }),
+        };
+        let vinyl = saved(&named("alsa_input.usb-C.analog-stereo", "usb-0:3:1.0"));
+        let inputs = [
+            named("alsa_input.usb-C.analog-stereo", "usb-0:4:1.0"),
+            named("alsa_input.usb-C.analog-stereo.2", "usb-0:3:1.0"),
+        ];
+        assert_eq!(found(&vinyl, &inputs), Some(inputs[1].id.clone()));
+        // Nobody can tell which one it is.
+        let twice = [inputs[1].clone(), inputs[1].clone()];
+        assert_eq!(found(&vinyl, &twice), None);
+    }
+
+    #[test]
+    fn entries_of_the_old_version_are_found_by_name() {
+        let card = input(2, "analog-stereo", "1-3");
+        let old = entry("Vinyl", &card.id);
+        assert_eq!(found(&old, std::slice::from_ref(&card)), Some(card.id));
+        // An input without a sound card has nothing else.
+        let pipe = Source {
+            id: "pipe".into(),
+            description: String::new(),
+            identifiers: None,
+        };
+        assert_eq!(
+            found(&saved(&pipe), std::slice::from_ref(&pipe)),
+            Some(pipe.id)
+        );
+    }
+
     #[test]
     fn name_and_input_are_used_once() {
-        let known = [entry("Vinyl", "usb"), entry("Übung", "hdmi")];
-        assert!(is_taken(&known, &entry("Tape", "usb")));
-        assert!(is_taken(&known, &entry("übung", "spdif")));
-        assert!(!is_taken(&known, &entry("Tape", "spdif")));
+        let card = input(2, "analog-stereo", "1-3");
+        let known = [saved(&card), entry("Übung", "hdmi")];
+        assert!(is_taken(&known, "Tape", &card));
+        assert!(is_taken(&known, "Tape", &input(4, "analog-stereo", "1-3")));
+        let free = input(2, "analog-stereo", "1-4");
+        assert!(is_taken(&known, "übung", &free));
+        assert!(!is_taken(&known, "Tape", &free));
     }
 }

@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
 const page = new JSDOM(read('index.html')).window.document;
-const markup = ['remapSinkModal', 'wizardContent', 'addGpioBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
+const markup = ['remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
 const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js'].map(read);
 
 async function loadUI(t) {
@@ -66,6 +66,23 @@ test('GPIO dialog rejects duplicate and empty lines and submits ordered active-l
         await ui.addGpioBoard();
     }
     assert.deepEqual(requests, [{ boardType: 'Gpio', displayName: null, gpio: { lines: [27, 17, 22], activeLow: true } }]);
+});
+
+test('only the dialog for a new board searches serial ports', async t => {
+    const ui = await loadUI(t);
+    const requests = [];
+    ui.fetch = async path => {
+        requests.push(path);
+        return { ok: true, json: async () => ({ enabled: true, boards: [], sinks: [], devices: [], count: 0 }) };
+    };
+    const searches = () => requests.filter(path => path.includes('search=true'));
+    await ui.loadTriggers();
+    assert.ok(requests.includes('./api/triggers/devices/all'));
+    assert.deepEqual(searches(), []);
+    // Serial boards that are not set up are unknown here, so nothing found must not lock the switch.
+    assert.equal(ui.document.getElementById('triggersEnabled').disabled, false);
+    await ui.showAddBoardDialog();
+    assert.deepEqual(searches(), ['./api/triggers/devices/all?search=true']);
 });
 
 test('long slugs leave room for channels and the first free ordinal', async t => {

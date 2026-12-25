@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rustix::fs::{fcntl_setfl, OFlags};
-use rustix::termios::{self, ControlModes, OptionalActions, QueueSelector, SpecialCodeIndex};
+use rustix::termios::{
+    self, ControlModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios,
+};
 
 use super::{every_channel, Driver, Found, Port};
 use crate::config::{BoardConfig, BoardType};
@@ -124,7 +126,7 @@ fn prefix(kind: BoardType) -> String {
     format!("{kind:?}").to_uppercase()
 }
 
-fn hash_id(kind: BoardType, usb_port: &str) -> String {
+pub fn hash_id(kind: BoardType, usb_port: &str) -> String {
     let hash = format!("{:X}", md5::compute(usb_port));
     format!("{}:{}", prefix(kind), &hash[..8])
 }
@@ -164,20 +166,30 @@ fn probe(file: &Path) -> Result<Option<(BoardType, u8)>, String> {
     Ok(line.lcus_channels()?.map(|count| (BoardType::Lcus, count)))
 }
 
-/// An open serial port with 9600 baud, 8 bits, no parity.
-struct Line(File);
+/// An open serial port with 9600 baud, 8 bits, no parity, and the settings it had before.
+struct Line(File, Termios);
+
+impl Drop for Line {
+    /// The port may belong to something else that only got asked.
+    fn drop(&mut self) {
+        let _ = termios::tcsetattr(&self.0, OptionalActions::Now, &self.1);
+        let _ = termios::ioctl_tiocnxcl(&self.0);
+    }
+}
 
 impl Line {
     fn open(file: &Path) -> Result<Self, String> {
-        let open = || -> std::io::Result<File> {
+        let open = || -> std::io::Result<Self> {
             let port = File::options()
                 .read(true)
                 .write(true)
                 // Without NONBLOCK it would wait for a modem.
                 .custom_flags((OFlags::NOCTTY | OFlags::NONBLOCK).bits() as i32)
                 .open(file)?;
+            let before = termios::tcgetattr(&port)?;
             termios::ioctl_tiocexcl(&port)?;
-            let mut mode = termios::tcgetattr(&port)?;
+            let port = Self(port, before.clone());
+            let mut mode = before;
             mode.make_raw();
             mode.control_modes |= ControlModes::CREAD | ControlModes::CLOCAL;
             mode.control_modes -= ControlModes::CSTOPB | ControlModes::CRTSCTS;
@@ -185,13 +197,11 @@ impl Line {
             // A read ends when nothing comes for 0.2 s.
             mode.special_codes[SpecialCodeIndex::VMIN] = 0;
             mode.special_codes[SpecialCodeIndex::VTIME] = 2;
-            termios::tcsetattr(&port, OptionalActions::Now, &mode)?;
-            fcntl_setfl(&port, OFlags::empty())?;
+            termios::tcsetattr(&port.0, OptionalActions::Now, &mode)?;
+            fcntl_setfl(&port.0, OFlags::empty())?;
             Ok(port)
         };
-        let port =
-            open().map_err(|error| format!("{} cannot be opened: {error}", file.display()))?;
-        Ok(Self(port))
+        open().map_err(|error| format!("{} cannot be opened: {error}", file.display()))
     }
 
     /// Sends a command and returns the answer up to `end` or until nothing more comes.
@@ -281,12 +291,14 @@ impl Driver for Link {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
     use std::sync::Arc;
 
     use parking_lot::Mutex;
     use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
 
     use super::*;
+    use crate::triggers::{self, Hardware, Triggers};
 
     /// The frames of the C# tests, which took them from the manuals.
     #[test]
@@ -425,10 +437,13 @@ mod tests {
                     let count = u16::from_be_bytes([bytes[4], bytes[5]]);
                     assert_eq!(bytes[6], count.div_ceil(8) as u8);
                     assert_eq!(bytes.len(), 8 + usize::from(bytes[6]));
-                    *relays = bytes[7..bytes.len() - 1]
+                    let wanted = bytes[7..bytes.len() - 1]
                         .iter()
                         .enumerate()
                         .fold(0, |bits, (at, byte)| bits | u16::from(*byte) << (8 * at));
+                    // Relays that the command does not name stay as they are.
+                    let named = every_channel(count as u8);
+                    *relays = *relays & !named | wanted & named;
                 }
                 other => panic!("function {other}"),
             }
@@ -491,7 +506,7 @@ mod tests {
         wait(&relays, 0x8100);
         assert_eq!(relays.lock().1.len(), 3, "one command per changed relay");
         link.set(8, 0b11, 0xff).unwrap();
-        wait(&relays, 0b11);
+        wait(&relays, 0x8103);
     }
 
     #[test]
@@ -505,6 +520,141 @@ mod tests {
         link.set(4, 0b0111, 0b0010).unwrap();
         wait(&relays, 0b0111);
         assert_eq!(relays.lock().1.concat(), lcus(2, true));
+    }
+
+    #[test]
+    fn channels_that_are_dropped_go_off() {
+        for (kind, (path, relays), count) in [
+            (BoardType::Modbus, modbus_board(), 16),
+            (BoardType::Lcus, lcus_board(), 4),
+        ] {
+            let last = 1 << (count - 1);
+            let port = Port::Serial(path, kind);
+            let mut link = triggers::Link::open(&port, "1", count, last | 0b01).unwrap();
+            wait(&relays, last | 0b01);
+            link.set(2, 0b10).unwrap();
+            wait(&relays, 0b10);
+        }
+    }
+
+    #[test]
+    fn a_search_leaves_the_port_as_it_was() {
+        let (path, _) = board(|_, _| Vec::new());
+        // Somebody else uses it already.
+        let other = File::options().read(true).write(true).open(&path).unwrap();
+        let mode = || {
+            let mode = termios::tcgetattr(&other).unwrap();
+            (mode.output_speed(), mode.local_modes, mode.input_modes)
+        };
+        let before = mode();
+        assert_ne!(before.0, 9600);
+        assert_eq!(probe(&path), Ok(None));
+        assert_eq!(mode(), before);
+        assert!(File::open(&path).is_ok(), "no longer reserved");
+    }
+
+    /// Simulated hardware with one real serial port.
+    async fn with_port(path: &Path, kind: BoardType) -> (PathBuf, Arc<Triggers>) {
+        let dir = std::env::temp_dir().join(format!("mss-port-{}", crate::config::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let triggers = Arc::new(Triggers::new(&dir, true));
+        triggers.set_enabled(true).await.unwrap();
+        plug(&triggers, path, kind, "1");
+        (dir, triggers)
+    }
+
+    fn plug(triggers: &Triggers, path: &Path, kind: BoardType, plugged: &str) {
+        let Hardware::Mock(present, _) = &triggers.hardware else {
+            unreachable!()
+        };
+        *present.lock() = vec![Found {
+            id: hash_id(kind, "1-3"),
+            port_id: Some(name_id(kind, Path::new("/dev/ttyUSB0"))),
+            kind,
+            serial: None,
+            description: String::new(),
+            channels: 4,
+            channels_known: true,
+            path_based: true,
+            access_error: None,
+            plugged: plugged.into(),
+            usb_path: Some("1-3".into()),
+            port: Port::Serial(path.into(), kind),
+        }];
+    }
+
+    /// Settings of the C# version with a board that has the name of its serial port.
+    fn old_board(triggers: &Triggers) {
+        let update = |config: &mut triggers::Saved| {
+            config.boards.push(BoardConfig {
+                board_id: "LCUS:/dev/ttyUSB0".into(),
+                display_name: Some("Rack".into()),
+                board_type: BoardType::Lcus,
+                channel_count: 4,
+                ..BoardConfig::default()
+            });
+        };
+        triggers.saved.update(update).unwrap();
+        triggers.start_boards();
+    }
+
+    #[tokio::test]
+    async fn a_board_named_after_its_port_is_tied_to_the_usb_port() {
+        let (path, relays) = lcus_board();
+        let (dir, triggers) = with_port(&path, BoardType::Lcus).await;
+        old_board(&triggers);
+        triggers.apply().await;
+        let id = hash_id(BoardType::Lcus, "1-3");
+        let board = triggers.board(&id).unwrap();
+        assert_eq!(board.display_name.as_deref(), Some("Rack"));
+        assert!(triggers.board("LCUS:/dev/ttyUSB0").is_err());
+        triggers.test(&id, 2, true).await.unwrap();
+        wait(&relays, 0b10);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_stranger_with_the_name_of_a_board_is_asked_once() {
+        let (path, heard) = board(|_, _| Vec::new());
+        let (dir, triggers) = with_port(&path, BoardType::Lcus).await;
+        old_board(&triggers);
+        let id = "LCUS:/dev/ttyUSB0";
+        for _ in 0..3 {
+            triggers.apply().await;
+        }
+        assert_eq!(heard.lock().1.len(), 1);
+        assert!(triggers.board(id).is_ok(), "it may still come back");
+        // The user, or plugging it in again, starts another try.
+        triggers.reconnect(id).await.unwrap();
+        assert_eq!(heard.lock().1.len(), 2);
+        plug(&triggers, &path, BoardType::Lcus, "2");
+        triggers.apply().await;
+        assert_eq!(heard.lock().1.len(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_wanted_search_asks_strangers() {
+        let (path, _) = lcus_board();
+        let (dir, triggers) = with_port(&path, BoardType::Lcus).await;
+        let searches = || match &triggers.hardware {
+            Hardware::Mock(_, searches) => searches.load(Ordering::Relaxed),
+            Hardware::Usb => unreachable!(),
+        };
+        triggers.devices(false).await.unwrap();
+        for id in ["MOCK001", "LCUS:/dev/ttyUSB0"] {
+            // The kind and the lasting id come from the board, not from the request.
+            triggers
+                .add(Some(id.into()), None, BoardType::Ftdi, 4, None)
+                .await
+                .unwrap();
+        }
+        assert_eq!(searches(), 0);
+        let board = triggers.board(&hash_id(BoardType::Lcus, "1-3")).unwrap();
+        assert_eq!(board.board_type, BoardType::Lcus);
+        triggers.devices(true).await.unwrap();
+        assert_eq!(searches(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -301,7 +301,7 @@ fn remember(app: &App, found: &[Device]) {
 }
 
 /// The place where a card is plugged in, without its number, which can change.
-fn port(bus_path: Option<&String>) -> Option<&str> {
+pub fn port(bus_path: Option<&String>) -> Option<&str> {
     bus_path?.split_once("/sound/card").map(|(port, _)| port)
 }
 

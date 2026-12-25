@@ -116,8 +116,15 @@ async fn enable(State(app): Shared, Body(body): Body<Enable>) -> Result<Json<Val
     Ok(Json(status(&app)))
 }
 
-async fn devices(State(app): Shared) -> Result<Json<Value>> {
-    app.triggers.devices().await.map(Json)
+#[derive(Deserialize)]
+struct Search {
+    /// Asks unknown serial devices whether they are a relay board.
+    #[serde(default)]
+    search: bool,
+}
+
+async fn devices(State(app): Shared, Query(query): Query<Search>) -> Result<Json<Value>> {
+    app.triggers.devices(query.search).await.map(Json)
 }
 
 #[derive(Deserialize)]

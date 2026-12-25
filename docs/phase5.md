@@ -26,7 +26,7 @@ Einmal war das eine etwas besser, einmal das andere. Ein sicherer Vorteil ist nu
 
 | Test | Ergebnis |
 |---|---|
-| `tests/check.sh` | 699 Rust-Tests und die UI-Tests |
+| `tests/check.sh` | 708 Rust-Tests und die UI-Tests |
 | `tests/image.sh` | Start, Health-Check, alle Bibliotheken, sauberes Ende, Größe |
 | `tests/addon.sh` | Add-on-Modus mit nachgebautem Supervisor und PulseAudio: Ingress-Port, Einstellungen in `/data`, lässt beim Ende keine Module zurück |
 | API-Vertrag | 137 von 137 Aufrufen |

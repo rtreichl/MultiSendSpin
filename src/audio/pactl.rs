@@ -71,6 +71,8 @@ pub async fn sinks() -> Result<Vec<Device>, String> {
 pub struct Source {
     pub id: String,
     pub description: String,
+    #[serde(skip)]
+    pub identifiers: Option<Identifiers>,
 }
 
 pub async fn inputs() -> Result<Vec<Source>, String> {
@@ -89,7 +91,11 @@ fn parse_inputs(text: &str) -> Vec<Source> {
             || field(block, "Monitor of Sink").is_some_and(|sink| sink != "n/a");
         if !monitor {
             let description = field(block, "Description").unwrap_or_else(|| id.clone());
-            inputs.push(Source { id, description });
+            inputs.push(Source {
+                id,
+                description,
+                identifiers: identifiers(block),
+            });
         }
     }
     inputs
@@ -338,7 +344,7 @@ mod tests {
         let source = |name: &str, sink: &str, class: &str| {
             format!(
                 "Source #1\n\tState: RUNNING\n\tName: {name}\n\tDescription: Küche {name}\n\
-                 \tMonitor of Sink: {sink}\n\tProperties:\n\t\tdevice.class = \"{class}\"\n"
+                 \tMonitor of Sink: {sink}\n\tProperties:\n\t\tdevice.class = \"{class}\"\n\t\tdevice.bus_path = \"usb-3\"\n"
             )
         };
         let text = [
@@ -351,6 +357,10 @@ mod tests {
         let expected = Source {
             id: "alsa_input.usb".into(),
             description: "Küche alsa_input.usb".into(),
+            identifiers: Some(Identifiers {
+                bus_path: Some("usb-3".into()),
+                ..Identifiers::default()
+            }),
         };
         assert_eq!(parse_inputs(&text), [expected]);
     }

@@ -10,6 +10,7 @@ mod serial;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,6 +72,16 @@ impl Port {
     }
 }
 
+impl Found {
+    /// The id of a serial board, whose port gets another name when it is plugged in in another order.
+    fn lasting_id(&self) -> Option<String> {
+        match (&self.port, &self.usb_path) {
+            (Port::Serial(_, kind), Some(usb_port)) => Some(serial::hash_id(*kind, usb_port)),
+            _ => None,
+        }
+    }
+}
+
 /// Switches the relays of one kind of board.
 trait Driver: Send {
     /// Bit 0 is channel 1. `changed` holds the channels that may differ from the last call.
@@ -97,7 +108,8 @@ fn usb_access_error(device: &nusb::DeviceInfo) -> Option<String> {
 
 enum Hardware {
     Usb,
-    Mock(Mutex<Vec<Found>>),
+    /// The second value counts the searches.
+    Mock(Mutex<Vec<Found>>, AtomicU32),
 }
 
 impl Hardware {
@@ -119,7 +131,10 @@ impl Hardware {
                 found.extend(serial::find(boards, search));
                 found
             }
-            Self::Mock(boards) => boards.lock().clone(),
+            Self::Mock(boards, searches) => {
+                searches.fetch_add(search.into(), Ordering::Relaxed);
+                boards.lock().clone()
+            }
         };
         let configured = |id: &str| boards.iter().any(|board| board.board_id == id);
         for board in &mut found {
@@ -168,7 +183,13 @@ impl Link {
 
     fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
         if channel_count != self.channel_count {
-            self.write(channel_count, wanted, every_channel(channel_count))?;
+            // Nobody could switch off channels that are gone.
+            let stay = every_channel(channel_count);
+            let dropped = every_channel(self.channel_count) & !stay;
+            if dropped != 0 {
+                self.write(self.channel_count, self.written & stay, dropped)?;
+            }
+            self.write(channel_count, wanted, stay)?;
         } else if wanted != self.written {
             self.write(channel_count, wanted, wanted ^ self.written)?;
         }
@@ -272,6 +293,8 @@ struct Board {
     serial: Option<String>,
     usb_path: Option<String>,
     path_based: bool,
+    /// Which device did not answer although it has the port name of this board.
+    stranger: Option<String>,
 }
 
 impl Board {
@@ -330,7 +353,7 @@ impl Triggers {
         }
         let triggers = Self {
             hardware: if mock {
-                Hardware::Mock(Mutex::new(mock_boards()))
+                Hardware::Mock(Mutex::new(mock_boards()), AtomicU32::new(0))
             } else {
                 Hardware::Usb
             },
@@ -418,26 +441,32 @@ impl Triggers {
         }
         let found = self.hardware.list(&boards, false);
         let mut returned = Vec::new();
+        let mut moved = Vec::new();
         for board in &boards {
             let id = &board.board_id;
-            let Some(wanted) = self
-                .state
-                .lock()
-                .boards
-                .get(id)
-                .map(|state| state.wanted(board.channel_count))
-            else {
+            let Some((wanted, stranger)) = self.state.lock().boards.get(id).map(|state| {
+                let wanted = state.wanted(board.channel_count);
+                (wanted, state.stranger.clone())
+            }) else {
                 continue;
             };
             let device = match &found {
                 Ok(found) => found.iter().find(|device| device.id == *id),
                 Err(_) => None,
             };
+            // Settings of the C# version name the serial port, and any device can have that name.
+            let lasting = device
+                .and_then(Found::lasting_id)
+                .filter(|new| boards.iter().all(|board| board.board_id != *new));
+            let plugged = device.map(|device| &device.plugged);
+            if lasting.is_some() && stranger.is_some() && stranger.as_ref() == plugged {
+                continue;
+            }
             let link = links.remove(id);
             let port = match (device, board.board_type, &board.gpio, &self.hardware) {
                 (Some(device), ..) => Ok((device.port.clone(), device.plugged.as_str())),
                 (_, BoardType::Virtual, ..) => Ok((Port::None, "")),
-                (_, BoardType::Gpio, Some(_), Hardware::Mock(_)) => Ok((Port::None, "")),
+                (_, BoardType::Gpio, Some(_), Hardware::Mock(..)) => Ok((Port::None, "")),
                 (_, BoardType::Gpio, Some(gpio), _) => Ok((Port::Gpio(gpio.clone()), "")),
                 (_, BoardType::Gpio, None, _) => Err("The GPIO lines are missing.".into()),
                 _ => Err(match &found {
@@ -471,6 +500,9 @@ impl Triggers {
                     }
                     state.connected = true;
                     state.known = true;
+                    if let Some(lasting) = lasting {
+                        moved.push((id.clone(), lasting));
+                    }
                     if link.warning.is_some() && link.warning != state.error {
                         tracing::warn!(
                             "Relay board '{name}': {}",
@@ -487,10 +519,39 @@ impl Triggers {
                     }
                     state.connected = false;
                     state.error = Some(error);
+                    state.stranger = lasting.and(plugged.cloned());
                 }
             }
         }
+        for (old, new) in moved {
+            self.rename(&mut links, &old, &new);
+        }
         returned
+    }
+
+    /// Ties a board that is saved under the name of its serial port to its USB port.
+    fn rename(&self, links: &mut HashMap<String, Link>, old: &str, new: &str) {
+        let saved = self.saved.update(|config| {
+            if config.boards.iter().any(|board| board.board_id == new) {
+                return false;
+            }
+            let board = config.boards.iter_mut().find(|b| b.board_id == old);
+            board.map(|board| board.board_id = new.into()).is_some()
+        });
+        match saved {
+            Ok(true) => {
+                if let Some(link) = links.remove(old) {
+                    links.insert(new.into(), link);
+                }
+                let boards = &mut self.state.lock().boards;
+                if let Some(board) = boards.remove(old) {
+                    boards.insert(new.into(), board);
+                }
+                tracing::info!("Relay board '{old}' is now '{new}', named after its USB port");
+            }
+            Ok(false) => {}
+            Err(error) => tracing::error!("{error}"),
+        }
     }
 
     /// Takes over what plays right now, as pairs of player and sink.
@@ -577,7 +638,7 @@ impl Triggers {
         channel_count: u8,
         gpio: Option<GpioSettings>,
     ) -> Result<String> {
-        let id = match id.filter(|id| !id.trim().is_empty() && kind != BoardType::Gpio) {
+        let mut id = match id.filter(|id| !id.trim().is_empty() && kind != BoardType::Gpio) {
             Some(id) => id,
             None if kind == BoardType::Virtual => {
                 format!("VIRTUAL:{}", &config::new_id()[..8])
@@ -605,9 +666,14 @@ impl Triggers {
             ..BoardConfig::default()
         };
         if !matches!(kind, BoardType::Virtual | BoardType::Gpio) {
-            let found = self.search().await?;
+            // Known to the search it is found without asking other devices what they are.
+            let found = self.list(Some(board.clone()), false).await?;
             let device = found.into_iter().find(|device| device.id == id);
             if let Some(device) = device {
+                if let Some(lasting) = device.lasting_id() {
+                    board.board_id.clone_from(&lasting);
+                    id = lasting;
+                }
                 valid_count(device.kind, channel_count)?;
                 board.board_type = device.kind;
                 board.usb_path = device.usb_path;
@@ -684,6 +750,9 @@ impl Triggers {
         // The lock can be held for seconds by a board that does not answer.
         let closed = tokio::task::spawn_blocking(move || this.links.lock().remove(&board));
         drop(closed.await);
+        if let Some(board) = self.state.lock().boards.get_mut(id) {
+            board.stranger = None;
+        }
         self.changed().await;
         Ok(())
     }
@@ -901,22 +970,25 @@ impl Triggers {
         })
     }
 
-    async fn search(self: &Arc<Self>) -> Result<Vec<Found>> {
+    /// The boards that are plugged in. A search asks unknown serial devices what they are.
+    async fn list(self: &Arc<Self>, new: Option<BoardConfig>, search: bool) -> Result<Vec<Found>> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || {
             // Questions to unknown serial devices must not mix with commands to a relay board.
             let _links = this.links.lock();
-            let boards = this.saved.read(|config| config.boards.clone());
-            this.hardware.list(&boards, true)
+            let mut boards = this.saved.read(|config| config.boards.clone());
+            boards.extend(new);
+            this.hardware.list(&boards, search)
         })
         .await
         .map_err(|error| Error::internal(error.to_string()))?
         .map_err(Error::internal)
     }
 
-    /// Every board that is plugged in, also the ones that are not set up.
-    pub async fn devices(self: &Arc<Self>) -> Result<Value> {
-        let found = self.search().await?;
+    /// Every board that is plugged in, also the ones that are not set up. Without `search`, serial
+    /// ones that are not set up are missing.
+    pub async fn devices(self: &Arc<Self>, search: bool) -> Result<Value> {
+        let found = self.list(None, search).await?;
         let state = self.state.lock();
         let count = |kind| found.iter().filter(|device| device.kind == kind).count();
         let devices: Vec<_> = found
@@ -1130,7 +1202,7 @@ mod tests {
     }
 
     fn plug(triggers: &Triggers, boards: Vec<Found>) {
-        let Hardware::Mock(present) = &triggers.hardware else {
+        let Hardware::Mock(present, _) = &triggers.hardware else {
             unreachable!()
         };
         *present.lock() = boards;
