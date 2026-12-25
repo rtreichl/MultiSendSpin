@@ -5,9 +5,10 @@
 
 mod ftdi;
 mod hid;
+mod serial;
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,6 +53,7 @@ enum Port {
     None,
     Ftdi(nusb::DeviceInfo),
     Hid(nusb::DeviceInfo),
+    Serial(PathBuf, BoardType),
 }
 
 /// Switches the relays of one kind of board.
@@ -84,8 +86,13 @@ enum Hardware {
 }
 
 impl Hardware {
-    /// The boards that are plugged in, under the ids that the settings use for them.
-    fn list(&self, boards: &[BoardConfig]) -> std::result::Result<Vec<Found>, String> {
+    /// The boards that are plugged in, under the ids that the settings use for them. Without
+    /// `search`, serial boards that are not set up are left out.
+    fn list(
+        &self,
+        boards: &[BoardConfig],
+        search: bool,
+    ) -> std::result::Result<Vec<Found>, String> {
         let mut found = match self {
             Self::Usb => {
                 let devices: Vec<_> = nusb::list_devices()
@@ -94,6 +101,7 @@ impl Hardware {
                     .collect();
                 let mut found = ftdi::find(&devices);
                 found.extend(hid::find(&devices));
+                found.extend(serial::find(boards, search));
                 found
             }
             Self::Mock(boards) => boards.lock().clone(),
@@ -135,6 +143,7 @@ impl Link {
             None | Some(Port::None) => None,
             Some(Port::Ftdi(device)) => Some(Box::new(ftdi::Link::open(device)?)),
             Some(Port::Hid(device)) => Some(Box::new(hid::Link::open(device)?)),
+            Some(Port::Serial(file, kind)) => Some(Box::new(serial::Link::open(file, *kind)?)),
         };
         let mut link = Self {
             driver,
@@ -397,7 +406,7 @@ impl Triggers {
         if boards.is_empty() {
             return Vec::new();
         }
-        let found = self.hardware.list(&boards);
+        let found = self.hardware.list(&boards, false);
         let mut returned = Vec::new();
         for board in &boards {
             let id = &board.board_id;
@@ -572,13 +581,10 @@ impl Triggers {
             ..BoardConfig::default()
         };
         if kind != BoardType::Virtual {
-            let this = self.clone();
-            let found = tokio::task::spawn_blocking(move || this.hardware.list(&[]))
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?
-                .map_err(Error::internal)?;
+            let found = self.search().await?;
             let device = found.into_iter().find(|device| device.id == id);
             if let Some(device) = device {
+                valid_count(device.kind, channel_count)?;
                 board.board_type = device.kind;
                 board.usb_path = device.usb_path;
             } else if !kind.supported() {
@@ -858,16 +864,22 @@ impl Triggers {
         })
     }
 
-    /// Every board that is plugged in, also the ones that are not set up.
-    pub async fn devices(self: &Arc<Self>) -> Result<Value> {
+    async fn search(self: &Arc<Self>) -> Result<Vec<Found>> {
         let this = self.clone();
-        let found = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
+            // Questions to unknown serial devices must not mix with commands to a relay board.
+            let _links = this.links.lock();
             let boards = this.saved.read(|config| config.boards.clone());
-            this.hardware.list(&boards)
+            this.hardware.list(&boards, true)
         })
         .await
         .map_err(|error| Error::internal(error.to_string()))?
-        .map_err(Error::internal)?;
+        .map_err(Error::internal)
+    }
+
+    /// Every board that is plugged in, also the ones that are not set up.
+    pub async fn devices(self: &Arc<Self>) -> Result<Value> {
+        let found = self.search().await?;
         let state = self.state.lock();
         let count = |kind| found.iter().filter(|device| device.kind == kind).count();
         let devices: Vec<_> = found
@@ -900,7 +912,7 @@ impl Triggers {
 
 impl BoardType {
     fn supported(self) -> bool {
-        matches!(self, Self::Ftdi | Self::UsbHid | Self::Unknown)
+        !matches!(self, Self::Gpio)
     }
 }
 
@@ -918,8 +930,11 @@ fn valid_count(kind: BoardType, count: u8) -> Result<()> {
             "Channel count must be one of: 1, 2, 4, 8, 16",
         ));
     }
-    if kind == BoardType::Ftdi && count > 8 {
-        return Err(Error::bad_request("FTDI boards have at most 8 channels."));
+    if matches!(kind, BoardType::Ftdi | BoardType::Lcus) && count > 8 {
+        return Err(Error::bad_request(format!(
+            "{} boards have at most 8 channels.",
+            format!("{kind:?}").to_uppercase()
+        )));
     }
     Ok(())
 }
@@ -1029,6 +1044,18 @@ mod tests {
             .await
             .unwrap();
         (dir, triggers)
+    }
+
+    #[tokio::test]
+    async fn the_board_limits_its_channels() {
+        let (dir, triggers) = with_board("count").await;
+        let mut board = mock_boards().remove(0);
+        (board.id, board.serial, board.kind) = ("LCUS:1".into(), None, BoardType::Lcus);
+        plug(&triggers, vec![board]);
+        let add = |count| triggers.add(Some("LCUS:1".into()), None, BoardType::Unknown, count);
+        assert!(add(16).await.is_err());
+        assert!(add(8).await.is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn written(triggers: &Triggers) -> Option<u16> {
