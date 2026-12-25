@@ -35,6 +35,8 @@ panel_title: MultiSendSpin
 options:
   log_level: info
   reset_sinks: true
+  password: ""
 schema:
   log_level: list(debug|info|warning|error)
   reset_sinks: bool?
+  password: password?

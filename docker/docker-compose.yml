@@ -15,6 +15,7 @@ services:
       NO_COLOR: "1"
       # LOG_LEVEL: debug
       # WEB_PORT: "8096"
+      # WEB_PASSWORD: "..." # asked for by the browser, with any user name
     volumes:
       - ./mss-config:/app/config
       # Whole folders, so that devices that are plugged in later are seen, too.

@@ -66,9 +66,13 @@ async fn main() {
     let work = async {
         tokio::join!(
             async {
-                axum::serve(listener, api::router(app.clone()))
-                    .await
-                    .expect("the web server runs")
+                axum::serve(
+                    listener,
+                    api::router(app.clone())
+                        .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                .expect("the web server runs")
             },
             async {
                 app.start().await;

@@ -607,6 +607,7 @@ mod tests {
             config_dir: dir.clone(),
             web_root: dir.clone(),
             port: 0,
+            password: None,
             log_level: "info",
             version: String::new(),
             build: String::new(),

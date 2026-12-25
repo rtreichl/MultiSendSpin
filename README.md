@@ -41,7 +41,8 @@ an `image:` line, and the repository a `repository.yaml`. Its documentation is i
 
 ## Known limits
 
-- **No login.** Everybody in your network can use the web interface and its API, and switch relays with it.
+- **No password by default.** Everybody in your network can use the web interface and its API, and switch relays with it.
+  Set `WEB_PASSWORD` in the compose file to change that. It travels unencrypted, so choose one that you use nowhere else.
 - **Unverified first contact.** Connections are encrypted, but the library cannot pair with a PIN yet. Somebody in your
   network could pretend to be Music Assistant when you add a line-in. Afterwards a line-in only accepts that same server.
   Do not add a microphone.

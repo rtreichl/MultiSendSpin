@@ -1,5 +1,6 @@
 //! The REST API of the web UI, compatible with the C# version.
 
+mod auth;
 mod cards;
 mod devices;
 mod diagnostics;
@@ -41,6 +42,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(line_ins::routes())
         .fallback(unknown)
         .method_not_allowed_fallback(unknown);
+    let env = &app.env;
+    let guard = auth::Guard::new(env.password.clone(), env.haos, env.port);
     Router::new()
         .nest("/api", api)
         .route("/healthz", get(|| async { "Healthy" }))
@@ -52,6 +55,10 @@ pub fn router(app: Arc<App>) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache, must-revalidate"),
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(guard),
+            auth::check,
         ))
         .with_state(app)
 }

@@ -5,7 +5,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 image=${1:-multisendspin:latest} name=mss-addon-$$ os=mss-addon-os-$$ port=62345 failed=0
-clean() { docker rm -f $name $os >/dev/null 2>&1; docker volume rm $name $os >/dev/null 2>&1; }
+clean() { docker rm -f $name $os >/dev/null 2>&1; docker volume rm $name $os >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; }
 trap clean EXIT
 check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
 inside() { docker exec $name sh -c "$1"; }
@@ -18,7 +18,9 @@ check "every option has a schema and a text" test -n "$(option options addon/con
     "$(option options addon/config.yaml)" = "$(option configuration addon/translations/en.yaml)"
 check "nothing about MQTT" sh -c '[ -d addon ] && ! grep -rqi mqtt addon'
 
-docker run -d --name $os --init --add-host supervisor:127.0.0.1 -v $os:/run/audio mss-test sh -c '
+# The network of Home Assistant. Its own address there is 172.30.32.2.
+docker network create --subnet 172.30.32.0/24 $name >/dev/null || exit 1
+docker run -d --name $os --init --network $name --ip 172.30.32.3 --add-host supervisor:127.0.0.1 -v $os:/run/audio mss-test sh -c '
     mkdir -p /run/pulse && chmod 777 /run/audio && pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-level=error
     export PULSE_SERVER=unix:/run/pulse/native
     until pactl info; do sleep 0.2; done
@@ -46,6 +48,12 @@ api="curl -fs localhost:$port/api"
 check "answers on the ingress port" within 20 inside "$api/startup | grep -q '\"complete\":true'"
 check "health check of the image" inside "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' $name)"
 check "knows that it is an add-on" sh -c "docker logs $name 2>&1 | grep -q '(haos), config in /data'"
+from() { # ADDRESS PATH [CURL OPTIONS]
+    local ip=$1 path=$2; shift 2
+    docker run --rm --network $name --ip "$ip" --entrypoint curl mss-test -s -o /dev/null -w '%{http_code}' "$@" "http://172.30.32.3:$port$path"
+}
+check "Home Assistant may open it" test "$(from 172.30.32.2 /)" = 200
+check "nobody else may open it" test "$(from 172.30.32.9 /)$(from 172.30.32.9 /api/players)" = 403403
 check "starts no PulseAudio of its own" inside '! pidof pulseaudio'
 check "finds the outputs of Home Assistant" inside "$api/devices | grep -q '\"card\"'"
 zone='{"name":"kitchen","masterSink":"card","channels":2,"channelMappings":[{"outputChannel":"front-left","masterChannel":"rear-left"},{"outputChannel":"front-right","masterChannel":"rear-right"}],"remix":false}'
@@ -57,5 +65,11 @@ check "ends by itself" test "$(docker inspect -f '{{.State.ExitCode}}' $name)" =
 check "leaves the PulseAudio of Home Assistant as it was" test "$(modules)" = "$before"
 docker start $name >/dev/null
 check "the zone is back after a restart" within 20 sh -c "docker exec -e PULSE_SERVER=unix:/run/pulse/native $os pactl list short sinks | grep -q kitchen"
+docker stop -t 15 $name >/dev/null
+docker run --rm -v $name:/data --entrypoint sh "$image" -c 'echo "{\"password\": \"secret\"}" > /data/options.json'
+docker start $name >/dev/null
+check "it starts with a password" within 20 inside "$api/startup | grep -q '\"complete\":true'"
+check "others may open it with the password" test "$(from 172.30.32.9 / -u x:secret)" = 200
+check "but not without" test "$(from 172.30.32.9 /)$(from 172.30.32.2 /)" = 401200
 [ $failed = 0 ] || docker logs $name 2>&1 | tail -40
 exit $failed

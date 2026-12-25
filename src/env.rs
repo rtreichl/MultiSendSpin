@@ -13,6 +13,8 @@ pub struct Env {
     pub config_dir: PathBuf,
     pub web_root: PathBuf,
     pub port: u16,
+    /// For the web UI. Without one, everybody in the network can use it.
+    pub password: Option<String>,
     /// Filter directive for our own modules: debug, info, warn or error.
     pub log_level: &'static str,
     pub version: String,
@@ -44,6 +46,12 @@ impl Env {
             port: var("WEB_PORT")
                 .and_then(|port| port.parse().ok())
                 .unwrap_or(8096),
+            password: if haos {
+                options["password"].as_str().map(String::from)
+            } else {
+                var("WEB_PASSWORD")
+            }
+            .filter(|password| !password.is_empty()),
             log_level: match level
                 .or(var("LOG_LEVEL"))
                 .unwrap_or_default()

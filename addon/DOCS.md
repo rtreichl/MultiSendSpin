@@ -19,6 +19,7 @@ A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround prof
 | Option | Default | Meaning |
 |---|---|---|
 | `log_level` | `info` | `debug`, `info`, `warning` or `error` |
+| `password` | empty | Opens the web interface to other devices in your network, with any user name and this password. Empty: only Home Assistant can open it. |
 | `reset_sinks` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. |
 
 ## Relay boards
@@ -44,5 +45,6 @@ Assistant again, choose **Trust new server**. Do not add a microphone.
 
 - The add-on has settings of its own. It does not take over those of "Multi-Room Audio Controller". Do not run both
   at the same time, they would use the same outputs.
-- The web interface has no login of its own. Everybody in your network who knows the port can use it.
+- Only Home Assistant can open the web interface, unless you set a `password`. That one travels unencrypted, so choose
+  one that you use nowhere else.
 - Volume buttons on USB devices are not supported.
