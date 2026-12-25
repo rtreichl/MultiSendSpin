@@ -3,8 +3,6 @@
 Turns every sound card of your Home Assistant computer into a Sendspin player for Music Assistant.
 Needs Music Assistant 2.11.2 or later.
 
-> **Not installable yet.** No image has been published. Until then use Docker, see the README of the project.
-
 ## Set up
 
 1. Start the add-on and open its web interface from the sidebar.
@@ -40,6 +38,12 @@ Assistant plays it. Switch on the automatic start in Music Assistant, too.
 The connection is encrypted, but nobody checks who answers when you add an input. Somebody in your network could pretend
 to be Music Assistant at that moment. After you allowed the input, it only accepts the same server. If you set up Music
 Assistant again, choose **Trust new server**. Do not add a microphone.
+
+## MQTT
+
+Enter your MQTT broker under **Settings → System**, `localhost` for the Mosquitto add-on, with a Home Assistant user. Home Assistant then
+finds a device "MultiSendSpin" with a restart button, the version, every relay and what is wrong with players and relay
+boards. Everybody who can write to the broker can switch relays, too. The connection is not encrypted.
 
 ## Good to know
 

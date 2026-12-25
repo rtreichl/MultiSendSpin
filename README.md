@@ -9,20 +9,12 @@ interface.
 - Switches amplifiers with relay boards when a room plays
 - Sends a line-in, such as a record player, to Music Assistant
 - Finds sound cards again after unplugging and continues the music
+- Shows on one page which sound card, output, relay and amplifier belong together
+- Tells Home Assistant over MQTT about relays and faults, and can be restarted and updated from there
 
 Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 
 ## Set up with Docker
-
-No image is published yet, so build it first. This also works on another computer:
-
-```bash
-docker build -t multisendspin -f docker/Dockerfile .                            # for this computer
-docker build -t multisendspin:arm64 --platform linux/arm64 -f docker/Dockerfile . # for a Raspberry Pi
-```
-
-To move an image to another computer, use `docker save IMAGE | gzip > image.tar.gz` here and `docker load -i image.tar.gz`
-there. Rename the one for the Raspberry Pi there with `docker tag multisendspin:arm64 multisendspin`.
 
 Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its own and run `docker compose up -d`.
 Then open `http://HOST:8096` and follow the wizard. The program starts again with the computer. Its settings are in
@@ -34,10 +26,42 @@ GPIO needs another line in the compose file, see the comments there.
 Assistant sees the players as new ones. Go through your output delays: this version plays about 35 ms later than the
 old one, exactly on the server's schedule.
 
+To update by hand, run `docker compose pull && docker compose up -d`.
+
 ## Home Assistant add-on
 
-[addon/](addon/) has the add-on, but it cannot be installed before an image is published: `addon/config.yaml` then needs
-an `image:` line, and the repository a `repository.yaml`. Its documentation is in [addon/DOCS.md](addon/DOCS.md).
+Add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store and install MultiSendSpin. Its
+documentation is in [addon/DOCS.md](addon/DOCS.md).
+
+## Setup page
+
+**Setup** in the header shows how everything is connected: the program, sound cards and relay boards, outputs with their
+channels and players, relays or GPIO pins, and the amplifiers. Green is in use, dashed red is missing. Select a box to
+change it. `http://HOST:8096/#setup` opens the page directly.
+
+## Home Assistant over MQTT
+
+Enter the IP address of your MQTT broker under **Settings → System**; names that end in `.local` do not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its
+MQTT integration uses the same broker:
+
+| Entity | Meaning |
+|---|---|
+| Running, Version | Whether the program runs, and which version |
+| Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
+| Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
+| Amp ROOM | Whether the relay of this amplifier is on |
+| Amp ROOM override | Holds the relay on, whatever plays |
+| PLAYER problem, BOARD problem | On if the sound card, Music Assistant or the relay board is missing. The attribute `message` says what |
+
+A problem is reported at once, also when Music Assistant only restarts. Let automations wait with `for: "00:01:00"`.
+
+**Updates.** The program asks GitHub every six hours for a new version, but only while MQTT is switched on. To install one from
+Home Assistant, the container needs access to Docker: remove the `#` before `/var/run/docker.sock` in the compose file.
+**This gives the container full control over the computer.** Set `WEB_PASSWORD` as well. An update takes about a minute
+without music. If the new version does not work, the old one comes back and **Update** says why in `message`.
+
+Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
+not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text.
 
 ## Known limits
 
@@ -49,7 +73,9 @@ an `image:` line, and the repository a `repository.yaml`. Its documentation is i
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
   loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
-- Not supported: MQTT and volume buttons on USB devices.
+- **Power loss during an update.** For a few seconds, neither the old nor the new container runs. If the power fails
+  just then, start it again with `docker start multisendspin`.
+- Not supported: volume buttons on USB devices, players as MQTT entities (use Music Assistant for them), MQTT with TLS.
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
   Only simulated: HID, Modbus, LCUS and GPIO relays, line-in and the add-on.
 
@@ -61,12 +87,15 @@ Everything runs in containers, only Docker and Bash are needed.
 bash tests/check.sh                                        # format, lints, unit and UI tests
 docker build -t multisendspin -f docker/Dockerfile . && bash tests/image.sh
 docker build -t mss-test -f tests/audio/Dockerfile .       # needed by the tests below
+bash tests/mqtt.sh && bash tests/update.sh                 # Home Assistant over MQTT, updates in a Docker of their own
 bash tests/addon.sh                                        # as a Home Assistant add-on
 bash tests/audio/recovery.sh && bash tests/audio/zones.sh  # unplugging, crashes, zones
 bash tests/audio/line_in.sh                                # run it alone, it measures time (about a minute)
 bash tests/triggers/run.sh                                 # relay boards on a simulated USB bus
 docker run --rm -e MOCK_HARDWARE=true -p 8096:8096 multisendspin # web interface without sound cards
 ```
+
+To publish a version, set it in `Cargo.toml`, `Cargo.lock` and `addon/config.yaml` and push a tag such as `v0.2.0`.
 
 The design and the results of each phase are in [docs/](docs/design.md) (German). `vendor/` has patched copies of
 `sendspin-rs` and `cpal`, the changes are listed in the `UPSTREAM.md` files there.

@@ -1,9 +1,8 @@
 name: MultiSendSpin
-version: "0.1.0"
+version: "0.2.0"
 slug: multisendspin
 description: Turns the sound cards of this computer into Sendspin players for Music Assistant.
-# The add-on can only be installed once an image is published. Then name it here, without a tag:
-# image: REGISTRY/multisendspin
+image: ghcr.io/rtreichl/multisendspin
 startup: services
 init: false
 # Seconds to switch every relay off at the end.

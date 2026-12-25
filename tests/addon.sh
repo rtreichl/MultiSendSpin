@@ -5,7 +5,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 image=${1:-multisendspin:latest} name=mss-addon-$$ os=mss-addon-os-$$ port=62345 failed=0
-clean() { docker rm -f $name $os >/dev/null 2>&1; docker volume rm $name $os >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; }
+clean() { docker rm -f $name $os $name-broker >/dev/null 2>&1; docker volume rm $name $os >/dev/null 2>&1; docker network rm $name >/dev/null 2>&1; }
 trap clean EXIT
 check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
 inside() { docker exec $name sh -c "$1"; }
@@ -16,7 +16,6 @@ option() { sed -n "/^$1:/,/^[a-z]/s/^  \([a-z_]*\):.*/\1/p" "$2" | sort; }
 check "same version as the program" test "$(sed -n 's/^version: "\(.*\)"/\1/p' addon/config.yaml)" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 check "every option has a schema and a text" test -n "$(option options addon/config.yaml)" -a "$(option options addon/config.yaml)" = "$(option schema addon/config.yaml)" -a \
     "$(option options addon/config.yaml)" = "$(option configuration addon/translations/en.yaml)"
-check "nothing about MQTT" sh -c '[ -d addon ] && ! grep -rqi mqtt addon'
 
 # The network of Home Assistant. Its own address there is 172.30.32.2.
 docker network create --subnet 172.30.32.0/24 $name >/dev/null || exit 1
@@ -35,6 +34,11 @@ class Supervisor(http.server.BaseHTTPRequestHandler):
         self.send_response(200 if known else 403)
         self.end_headers()
         self.wfile.write(b\"{\\\"result\\\": \\\"ok\\\", \\\"data\\\": {\\\"ingress_port\\\": '$port'}}\")
+    def do_POST(self):
+        known = self.path == \"/addons/self/restart\" and self.headers[\"Authorization\"] == \"Bearer secret\"
+        open(\"/tmp/restart\", \"w\").write(\"asked\") if known else None
+        self.send_response(200 if known else 403)
+        self.end_headers()
 http.server.HTTPServer((\"127.0.0.1\", 80), Supervisor).serve_forever()"' >/dev/null || exit 1
 check "Home Assistant OS is simulated" within 20 host 'test -S /run/audio/pulse.sock && curl -s -o /dev/null http://supervisor/'
 [ $failed = 0 ] || { docker logs $os 2>&1 | tail; exit 1; }
@@ -59,6 +63,14 @@ check "finds the outputs of Home Assistant" inside "$api/devices | grep -q '\"ca
 zone='{"name":"kitchen","masterSink":"card","channels":2,"channelMappings":[{"outputChannel":"front-left","masterChannel":"rear-left"},{"outputChannel":"front-right","masterChannel":"rear-right"}],"remix":false}'
 check "creates a zone" inside "$api/sinks/remap -H 'Content-Type: application/json' -d '$zone'"
 check "the zone is in the PulseAudio of Home Assistant" sh -c "docker exec -e PULSE_SERVER=unix:/run/pulse/native $os pactl list short sinks | grep -q kitchen"
+docker run -d --name $name-broker --network container:$os eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf >/dev/null
+inside "$api/mqtt -X PUT -H 'Content-Type: application/json' -d '{\"enabled\":true,\"host\":\"127.0.0.1\",\"port\":1883}'" >/dev/null
+check "connects to Home Assistant over MQTT" within 10 inside "$api/mqtt | grep -q '\"connected\":true'"
+id=multisendspin/multisendspin_$(inside "sed -n 's/^instance_id: \(.\{8\}\).*/\1/p' /data/mqtt.yaml")
+check "leaves updates to Home Assistant" sh -c "docker exec $name-broker mosquitto_sub -t '#' -v -W 1 | grep restart/config && ! docker exec $name-broker mosquitto_sub -t 'homeassistant/update/#' -W 1 | grep ."
+docker exec $name-broker mosquitto_pub -t $id/restart/set -m PRESS
+check "a restart is left to the Supervisor" within 10 host 'grep -q asked /tmp/restart'
+check "and the program waits for it" inside "$api/health"
 check "keeps settings in /data" inside 'grep -q kitchen /data/custom-sinks.yaml'
 docker stop -t 15 $name >/dev/null
 check "ends by itself" test "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0
