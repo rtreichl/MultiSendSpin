@@ -61,7 +61,8 @@ Home Assistant, the container needs access to Docker: remove the `#` before `/va
 without music. If the new version does not work, the old one comes back and **Update** says why in `message`.
 
 Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
-not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text.
+not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text. Use a user of its own for it. If the
+address or port of the broker changes, the password has to be entered again, so that nobody can have it sent elsewhere.
 
 ## Known limits
 
@@ -74,7 +75,8 @@ not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain tex
   loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
 - **Power loss during an update.** For a few seconds, neither the old nor the new container runs. If the power fails
-  just then, start it again with `docker start multisendspin`.
+  just then, start it again with `docker start multisendspin`. The old container stays behind, called
+  `multisendspin-old-` and a number. Remove it with `docker rm`.
 - Not supported: volume buttons on USB devices, players as MQTT entities (use Music Assistant for them), MQTT with TLS.
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
   Only simulated: HID, Modbus, LCUS and GPIO relays, line-in and the add-on.

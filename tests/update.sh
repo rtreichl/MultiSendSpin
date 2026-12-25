@@ -1,12 +1,22 @@
 #!/bin/bash
 # Updates over MQTT, good and bad ones, in about a minute: bash tests/update.sh [IMAGE]
-# Everything happens in a Docker of its own, with a registry of its own, so that the containers and
-# images of this computer stay as they are.
+# Everything happens in two Dockers of their own, with a registry each, so that the containers and
+# images of this computer stay as they are. Bad and good updates run at the same time.
 set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 image=${1:-multisendspin:latest}
-dind=mss-update-$$
+if [ -z "${PART:-}" ]; then
+    for helper in eclipse-mosquitto:2 registry:2; do
+        docker image inspect $helper >/dev/null 2>&1 || docker pull -q $helper >/dev/null || exit 1
+    done
+    PART=bad bash tests/update.sh "$image" & bad=$!
+    PART=good bash tests/update.sh "$image" & good=$!
+    wait $bad; failed=$?
+    wait $good && exit $failed
+    exit 1
+fi
+dind=mss-update-$PART-$$
 trap 'docker rm -fv $dind >/dev/null 2>&1' EXIT
 failed=0
 inside() { docker exec -i $dind sh -c "$1"; }
@@ -76,25 +86,32 @@ base=multisendspin/$(inside 'grep instance_id /root/mss-config/mqtt.yaml' | sed 
 old=$(container)
 inside 'docker inspect -f {{.Image}} multisendspin > /root/old'
 
-fails "image not published yet" "still version 1.0.0"
-publish 1.1.0 'ENTRYPOINT ["false"]'
-fails "new version crashes" "does not start"
-publish 1.1.0 'HEALTHCHECK --interval=1s --retries=2 CMD false'
-fails "new version is not healthy" "does not work"
-
-publish 1.1.0
-install
-check "good update: the new version runs" says /health '"version":"1.1.0"'
-check "good update: the old container is gone" alone
-check "good update: a new container" [ "$(container)" != "$old" ]
-check "good update: the players are there" says /players '"name":"Bad"'
-check "good update: Home Assistant knows" topic "$base/update " '"installed_version":"1.1.0"'
-check "good update: own settings are kept" inside 'docker inspect multisendspin | grep -q "WEB_PORT=8123"'
-# Compose starts it once more, because it does not know the new image yet.
-inside 'cd /root && docker compose up -d' >/dev/null 2>&1
-check "good update: compose still knows the container" says /health '"version":"1.1.0"'
-check "good update: and there is only one" alone
-api PUT /mqtt '{"enabled":true,"host":"localhost","port":1883}' >/dev/null # looks again
-check "good update: the old image is removed" inside '! docker images -q --no-trunc | grep -q "$(cat /root/old)"'
+if [ $PART = bad ]; then
+    fails "image not published yet" "still version 1.0.0"
+    publish 1.1.0 'ENTRYPOINT ["false"]'
+    fails "new version crashes" "does not start"
+    publish 1.1.0 'HEALTHCHECK --interval=1s --retries=2 CMD false'
+    fails "new version is not healthy" "does not work"
+    inside 'cd /root && docker compose up -d' >/dev/null 2>&1
+    check "after a failed update: compose stays with the old version" [ "$(container)" = "$old" ]
+else
+    # What a power failure during an earlier update leaves behind
+    inside 'docker create --name multisendspin-old base' >/dev/null
+    publish 1.1.0
+    install
+    check "good update: the new version runs" says /health '"version":"1.1.0"'
+    inside 'docker rm multisendspin-old' >/dev/null
+    check "good update: the old container is gone" alone
+    check "good update: a new container" [ "$(container)" != "$old" ]
+    check "good update: the players are there" says /players '"name":"Bad"'
+    check "good update: Home Assistant knows" topic "$base/update " '"installed_version":"1.1.0"'
+    check "good update: own settings are kept" inside 'docker inspect multisendspin | grep -q "WEB_PORT=8123"'
+    publish 1.2.0
+    inside 'cd /root && docker compose pull && docker compose up -d' >/dev/null 2>&1
+    check "update by hand: compose still knows the container" says /health '"version":"1.2.0"'
+    check "update by hand: and there is only one" alone
+    check "update by hand: the one before counts as good" inside 'docker logs multisendspin 2>&1 | grep -q "Updated to 1.2.0"'
+    check "update by hand: the old image is removed" inside '! docker images -q --no-trunc | grep -q "$(cat /root/old)"'
+fi
 [ $failed = 0 ] || { inside 'docker ps -a; docker logs --tail 40 multisendspin; cat /root/mss-config/update.yaml'; }
 exit $failed

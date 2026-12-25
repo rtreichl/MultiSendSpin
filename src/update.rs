@@ -99,7 +99,8 @@ impl Updates {
         if last.version.is_empty() {
             return;
         }
-        if last.error.is_none() && last.version == env.version {
+        // Somebody may have installed an even newer one by hand since then.
+        if last.error.is_none() && !newer(&last.version, &env.version) {
             // The helper still uses the old image right after the start. Then the next look removes it.
             let old = format!("/images/{PREVIOUS}");
             if docker("DELETE", &old, None).await.is_ok() {
@@ -109,11 +110,19 @@ impl Updates {
             return;
         }
         let error = last.error.unwrap_or("It did not finish.".into());
-        self.failed(&last.version, &error);
+        self.failed(&last.version, &error).await;
         let _ = file.update(|attempt| *attempt = Attempt::default());
     }
 
-    fn failed(&self, version: &str, error: &str) {
+    async fn failed(&self, version: &str, error: &str) {
+        // Otherwise the next "docker compose up" starts the version that does not work.
+        if let Ok(container) = replaceable().await {
+            if let Err(error) = tag(&container, &image()).await {
+                tracing::warn!(
+                    "The image of the running version did not get its name back: {error}"
+                );
+            }
+        }
         let error = format!("Update to {version} failed, still running the old version. {error}");
         tracing::error!("{error}");
         self.change(|status| {
@@ -146,7 +155,7 @@ impl Updates {
             Err(error) => error,
         };
         let _ = attempt(&env.config_dir).update(|attempt| *attempt = Attempt::default());
-        self.failed(&version, &error);
+        self.failed(&version, &error).await;
     }
 }
 
@@ -209,19 +218,25 @@ async fn replaceable() -> Result<Value> {
 
 /// Docker mounts some files from a folder that is called like the container.
 fn own_container(mountinfo: &str) -> Option<&str> {
-    let (_, rest) = mountinfo.split_once("/containers/")?;
-    let id = rest.split('/').next()?;
-    (id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
+    let folders = mountinfo.split("/containers/").skip(1);
+    folders
+        .filter_map(|rest| rest.split('/').next())
+        .find(|id| id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Gives the image of the container another name.
+async fn tag(container: &Value, image: &str) -> Result<Value> {
+    let id = container["Image"].as_str().unwrap_or_default();
+    let (name, tag) = split(image);
+    let path = format!("/images/{id}/tag?repo={name}&tag={tag}");
+    docker("POST", &path, None).await
 }
 
 /// Downloads the new image and starts the helper from the old one.
 async fn start_helper(env: &Env, version: &str) -> Result<String> {
     let container = replaceable().await?;
     let id = container["Id"].as_str().unwrap_or_default();
-    let old_image = container["Image"].as_str().unwrap_or_default();
-    let (name, tag) = split(PREVIOUS);
-    let keep = format!("/images/{old_image}/tag?repo={name}&tag={tag}");
-    docker("POST", &keep, None).await.map_err(|error| {
+    tag(&container, PREVIOUS).await.map_err(|error| {
         format!("The image of this container is gone, please run \"docker compose up -d\". {error}")
     })?;
     let image = image();
@@ -293,7 +308,8 @@ pub async fn replace(old: &str, image: &str, dir: &Path) {
         let name = container["Name"].as_str().unwrap_or_default();
         let name = name.trim_start_matches('/').to_string();
         let next = successor(&container, &old_image, image);
-        renamed(format!("{name}-old")).await?;
+        // With a part of its id, because one from an interrupted update may still be there.
+        renamed(format!("{name}-old-{old:.12}")).await?;
         // The old one still runs, so nothing is lost if Docker does not like the new one.
         match docker(
             "POST",
@@ -482,7 +498,15 @@ mod tests {
             own_container(&format!("1 2 0:3 / / rw - overlay\n{}", line("docker"))),
             Some(&*id)
         );
-        assert_eq!(own_container("1 2 0:3 / / rw - overlay\n"), None);
+        // The user's own folder may be called like that, too.
+        let own = "9 2 8:1 /home/pi/containers/mss/mss-config /app/config rw - ext4 /dev/sda1 rw\n";
+        assert_eq!(
+            own_container(&format!("{own}{}", line("docker"))),
+            Some(&*id)
+        );
+        for elsewhere in ["1 2 0:3 / / rw - overlay\n", own] {
+            assert_eq!(own_container(elsewhere), None);
+        }
     }
 
     #[test]

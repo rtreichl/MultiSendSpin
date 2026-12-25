@@ -253,9 +253,12 @@ window.addEventListener('hashchange', () => {
     if (setupVisible()) showPlayersView();
     else showSetupView();
 });
-window.addEventListener('resize', () => {
-    if (setupVisible() && setupShown) drawSetupLines(JSON.parse(setupShown).links);
-});
+// The boxes move with the window, and once more when the font arrives.
+for (const [target, event] of [[window, 'resize'], [document.fonts, 'loadingdone']]) {
+    target.addEventListener(event, () => {
+        if (setupVisible() && setupShown) drawSetupLines(JSON.parse(setupShown).links);
+    });
+}
 document.addEventListener('DOMContentLoaded', () => {
     if (location.hash === '#setup') showSetupView();
 });

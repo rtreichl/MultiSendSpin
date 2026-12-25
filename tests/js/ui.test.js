@@ -16,6 +16,7 @@ async function loadUI(t) {
     const { document } = window;
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
     window.bootstrap = { Modal: class { show() {} hide() {} } };
+    document.fonts = new window.EventTarget();
     for (const source of scripts) {
         const script = document.createElement('script');
         script.textContent = source;
@@ -603,6 +604,12 @@ test('the setup view is a page of its own whose boxes open the dialogs', async t
     assert.equal(ui.eval('opened.join()'), 'Bad,triggers');
     const amp = [...document.querySelectorAll('.setup-node')].find(node => node.textContent.includes('Amp Bad'));
     assert.match(amp.textContent.replace(/\s+/g, ' '), /Audio from Bad.*Power from Relay 2/, 'the connections are there as text, too');
+    // The boxes move when the font arrives after them.
+    const lines = document.querySelector('.setup-lines');
+    const drawn = lines.innerHTML;
+    lines.innerHTML = '';
+    document.fonts.dispatchEvent(new ui.Event('loadingdone'));
+    assert.equal(lines.innerHTML, drawn);
     ui.eval('showPlayersView()');
     assert.deepEqual(hidden(), ['logsView', 'setupView']);
 });
@@ -623,7 +630,7 @@ test('the system settings show and save the connection to Home Assistant', async
     let mqtt = { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss', hasPassword: true, connected: false, errorMessage: 'The user name or password is wrong.' };
     ui.fetch = async (url, options) => {
         if (options) sent.push([url, JSON.parse(options.body)]);
-        const answer = url === './api/mqtt' ? mqtt : { success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1 };
+        const answer = url === './api/mqtt' ? mqtt : { success: true, message: 'Restart players.', bufferSeconds: 30, playerCount: 1 };
         return { ok: true, json: async () => answer };
     };
     await ui.eval('openSystemSettingsModal()');
@@ -638,7 +645,15 @@ test('the system settings show and save the connection to Home Assistant', async
     await ui.eval('saveSystemSettings()');
     const saved = () => sent.filter(([url]) => url === './api/mqtt').at(-1)[1];
     assert.deepEqual(saved(), { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss' }, 'an untouched password is left out');
-    assert.ok(sent.some(([url]) => url === './api/settings/buffer'), 'one button saves both');
+    const message = field('systemSaveMessage');
+    assert.equal(message.textContent, 'Saved.');
+    assert.ok(!sent.some(([url]) => url === './api/settings/buffer'), 'nobody has to restart players for MQTT');
+    field('bufferSlider').value = 20;
+    await ui.eval('saveSystemSettings()');
+    assert.deepEqual(sent.find(([url]) => url === './api/settings/buffer')[1], { bufferSeconds: 20 }, 'one button saves both');
+    assert.equal(message.textContent, 'Restart players.');
+    await ui.eval('saveSystemSettings()');
+    assert.equal(message.textContent, 'Saved.', 'the buffer is the same as before now');
 
     field('mqttPassword').value = 'new';
     mqtt = { ...mqtt, connected: true, errorMessage: null };

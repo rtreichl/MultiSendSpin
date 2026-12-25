@@ -18,6 +18,8 @@ wird in den vorhandenen Dialogen. Line-in ist nicht enthalten.
 - Befehle, die der Broker aufbewahrt (retained), werden nie ausgeführt und gelöscht. Sonst gäbe es eine Neustart-Schleife.
 - Ohne TLS. Anders als beim Original gibt es keine Umgebungsvariablen, nur die Web-UI und `mqtt.yaml`.
 - Als Add-on übernimmt der Supervisor Neustart und Updates.
+- Das Passwort gilt nur für die Adresse und den Port, für die es eingegeben wurde. Sonst könnte es sich jeder, der die
+  Web-UI erreicht, an einen eigenen Rechner schicken lassen.
 
 ## Selbst-Update
 
@@ -32,14 +34,17 @@ auf den Health-Check. Klappt etwas nicht, kommt der alte zurück und meldet den 
 - Docker löscht das alte Image, sobald `latest` auf ein neues zeigt. Es heißt deshalb während des Updates
   `multisendspin:previous`.
 - `docker compose up -d` legt den Container nach einem Update einmal neu an, mit derselben Version.
-- Fällt genau zwischen Stopp und Start der Strom aus, bleiben beide Container gestoppt.
+- Fällt genau zwischen Stopp und Start der Strom aus, bleiben beide Container gestoppt. Der alte heißt dann
+  `multisendspin-old-<Nummer>` und stört spätere Updates nicht.
+- Scheitert ein Update, bekommt das laufende Image den Namen `latest` zurück. Sonst startet das nächste
+  `docker compose up -d` die kaputte Version.
 
 ## Geprüft
 
 | Test | Ergebnis |
 |---|---|
 | `tests/mqtt.sh` | gegen einen echten Broker: falsches Passwort, Broker weg und wieder da, gelöschtes Board, Reste, Neustart |
-| `tests/update.sh` | in einem eigenen Docker: Image fehlt, stürzt ab, wird nicht gesund, gutes Update |
+| `tests/update.sh` | in eigenen Dockern: Image fehlt, stürzt ab, wird nicht gesund, danach `compose up`; gutes Update trotz Rest eines alten, danach Update von Hand |
 | `tests/addon.sh` | Neustart über den nachgebauten Supervisor, keine Update-Entität |
 | Home Assistant (Image `stable`) | findet alle Entitäten; Override, Neustart, Störungen und Update-Anzeige von dort aus ausgelöst |
 

@@ -105,7 +105,21 @@ impl Mqtt {
         }
         let port = u16::try_from(change.port).ok().filter(|port| *port > 0);
         let port = port.ok_or(Error::bad_request("Port must be between 1 and 65535."))?;
+        let moved = |settings: &Settings| settings.host != host || settings.port != port;
+        let has_password = |settings: &Settings| !settings.password.is_empty();
+        if change.password.is_none()
+            && !change.username.is_empty()
+            && self.saved.read(|old| moved(old) && has_password(old))
+        {
+            return Err(Error::bad_request(
+                "Enter the password again, because the address or port is a different one.",
+            ));
+        }
         self.saved.update(|settings| {
+            if moved(settings) {
+                // Otherwise anybody could have it sent to a computer of their own.
+                settings.password.clear();
+            }
             settings.enabled = change.enabled;
             settings.host = host.into();
             settings.port = port;
@@ -651,11 +665,11 @@ mod tests {
         ] {
             assert!(change(true, host, port, None).is_err(), "{host}:{port}");
         }
-        change(true, "other", 1884, None).unwrap();
+        change(true, "broker", 1883, None).unwrap();
         let saved = Mqtt::new(&dir).saved.read(Clone::clone);
         assert_eq!(
             (&*saved.host, saved.port, &*saved.password),
-            ("other", 1884, "secret")
+            ("broker", 1883, "secret")
         );
         let id = saved.instance_id;
         change(false, "", 1883, Some("")).unwrap();
@@ -665,6 +679,38 @@ mod tests {
             (false, "", id)
         );
         assert!(!mqtt.view().to_string().contains("secret"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_password_only_goes_to_the_broker_it_was_entered_for() {
+        let dir = std::env::temp_dir().join(format!("mss-mqtt-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mqtt = Mqtt::new(&dir);
+        let change = |enabled, host: &str, port, username: &str, password: Option<&str>| {
+            mqtt.change(Change {
+                enabled,
+                host: host.into(),
+                port,
+                username: username.into(),
+                password: password.map(String::from),
+            })
+        };
+        let password = || mqtt.saved.read(|settings| settings.password.clone());
+        change(true, "broker", 1883, "me", Some("secret")).unwrap();
+        for (enabled, host, port) in [
+            (true, "thief", 1883),
+            (true, "broker", 1884),
+            (false, "thief", 1883),
+        ] {
+            assert!(change(enabled, host, port, "me", None).is_err());
+            assert_eq!(mqtt.view()["host"], "broker");
+        }
+        // Without a user name it is not sent now, but it could be later.
+        change(true, "thief", 1883, "", None).unwrap();
+        assert_eq!(password(), "");
+        change(true, "other", 1884, "me", Some("new")).unwrap();
+        assert_eq!(password(), "new");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -5973,6 +5973,7 @@ async function reconnectTriggerBoard() {
 // ── System Settings ──────────────────────────────────────────────
 
 let _bufferPlayerCount = 0;
+let _bufferSeconds = 0;
 
 async function openSystemSettingsModal() {
     try {
@@ -5982,7 +5983,8 @@ async function openSystemSettingsModal() {
         const mqtt = await mqttResp.json();
 
         _bufferPlayerCount = data.playerCount;
-        document.getElementById('bufferSlider').value = data.bufferSeconds;
+        _bufferSeconds = data.bufferSeconds;
+        document.getElementById('bufferSlider').value = _bufferSeconds;
         updateBufferMemoryTable();
         document.getElementById('mqttEnabled').checked = mqtt.enabled;
         document.getElementById('mqttHost').value = mqtt.host;
@@ -6067,7 +6069,12 @@ async function saveSystemSettings() {
         return data;
     };
     try {
-        const buffer = await save('./api/settings/buffer', { bufferSeconds: parseInt(value('bufferSlider'), 10) });
+        const bufferSeconds = parseInt(value('bufferSlider'), 10);
+        let text = 'Saved.';
+        if (bufferSeconds !== _bufferSeconds) {
+            text = (await save('./api/settings/buffer', { bufferSeconds })).message;
+            _bufferSeconds = bufferSeconds;
+        }
         await save('./api/mqtt', {
             enabled: document.getElementById('mqttEnabled').checked,
             host: value('mqttHost'),
@@ -6076,7 +6083,7 @@ async function saveSystemSettings() {
             ...(value('mqttPassword') && { password: value('mqttPassword') })
         });
         message.className = 'small me-auto text-success';
-        message.textContent = buffer.message;
+        message.textContent = text;
         // The connection needs a moment.
         setTimeout(showMqttStatus, 2000);
     } catch (err) {
