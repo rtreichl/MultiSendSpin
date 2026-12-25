@@ -199,7 +199,7 @@
             <div class="container-fluid py-2">
                 <div class="row g-2 align-items-center">
                     <div class="col-auto">
-                        <select class="form-select form-select-sm" id="logLevelFilter" onchange="refreshLogs()">
+                        <select class="form-select form-select-sm" id="logLevelFilter" aria-label="Level" onchange="refreshLogs()">
                             <option value="">All Levels</option>
                             <option value="debug">Debug</option>
                             <option value="information">Info</option>
@@ -208,7 +208,7 @@
                         </select>
                     </div>
                     <div class="col-auto">
-                        <select class="form-select form-select-sm" id="logCategoryFilter" onchange="refreshLogs()">
+                        <select class="form-select form-select-sm" id="logCategoryFilter" aria-label="Category" onchange="refreshLogs()">
                             <option value="">All Categories</option>
                             <option value="System">System</option>
                             <option value="Player">Player</option>
@@ -222,7 +222,7 @@
                     <div class="col">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><i class="fas fa-search"></i></span>
-                            <input type="text" class="form-control" id="logSearchInput"
+                            <input type="text" class="form-control" id="logSearchInput" aria-label="Search logs"
                                    placeholder="Search logs..." oninput="debouncedLogSearch()">
                         </div>
                     </div>
@@ -239,7 +239,7 @@
                         </div>
                     </div>
                     <div class="col-auto">
-                        <button class="btn btn-sm btn-outline-secondary" onclick="refreshLogs()">
+                        <button class="btn btn-sm btn-outline-secondary" aria-label="Refresh logs" onclick="refreshLogs()">
                             <i class="fas fa-sync-alt"></i>
                         </button>
                     </div>
@@ -269,7 +269,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="playerModalTitle"><i class="fas fa-plus-circle me-2" id="playerModalIcon"></i><span id="playerModalTitleText">Add New Player</span></h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <form id="playerForm">
@@ -329,7 +329,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-chart-bar me-2"></i>Player Details</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="playerStatsBody">
                     Loading...
@@ -345,9 +345,9 @@
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title font-monospace">
                         <i class="fas fa-terminal me-2"></i>Stats for Nerds
-                        <span id="statsPlayerName" class="ms-2 text-secondary"></span>
+                        <span id="statsPlayerName" class="ms-2 opacity-75"></span>
                     </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body font-monospace stats-body" id="statsForNerdsBody">
                     <div class="text-center py-4">
@@ -367,7 +367,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Create Combine Sink</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <form id="combineSinkForm">
@@ -407,7 +407,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-random me-2"></i>Create Remap Sink</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <form id="remapSinkForm">
@@ -474,7 +474,7 @@
                     <h5 class="modal-title">
                         <i class="fas fa-file-import me-2"></i>Import from default.pa
                     </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted mb-3">
@@ -534,7 +534,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Custom Sinks</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
@@ -573,7 +573,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-bolt me-2"></i>12V Trigger Control</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
@@ -639,11 +639,11 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-plus me-2"></i>Add Relay Board</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">Available Devices</label>
+                        <label class="form-label" for="addBoardDeviceSelect">Available Devices</label>
                         <select class="form-select" id="addBoardDeviceSelect">
                             <option value="">Loading devices...</option>
                         </select>
@@ -727,7 +727,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-plus me-2"></i>Add Virtual Board</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted small">
@@ -764,7 +764,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-sd-card me-2"></i>Audio Device Configuration</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
@@ -802,7 +802,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="confirmModalTitle">Confirm</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <p id="confirmModalMessage">Are you sure?</p>
@@ -821,10 +821,10 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="promptModalTitle">Enter Value</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <label class="form-label" id="promptModalLabel">Value:</label>
+                    <label class="form-label" id="promptModalLabel" for="promptModalInput">Value:</label>
                     <input type="text" class="form-control" id="promptModalInput" placeholder="">
                 </div>
                 <div class="modal-footer">
@@ -841,7 +841,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="fas fa-edit me-2"></i>Edit Board Settings</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="editBoardId">

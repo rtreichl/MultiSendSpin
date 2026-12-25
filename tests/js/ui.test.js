@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
 const page = new JSDOM(read('index.html')).window.document;
-const markup = ['remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
+const markup = ['playersView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
 const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js'].map(read);
 
 async function loadUI(t) {
@@ -35,6 +35,84 @@ test('the page works without internet and behind a path prefix', () => {
         assert.doesNotMatch(file, /^(https?:)?\//, 'Home Assistant serves the page under a prefix');
         assert.ok(existsSync(join(__dirname, '../../wwwroot', file)), `${file} is missing`);
     }
+});
+
+// What a screen reader says. A placeholder does not count, it is gone once something is typed.
+const nameOf = control => [
+    control.getAttribute('aria-label'),
+    ...[...(control.labels ?? [])].map(label => label.textContent),
+    control.matches('select') ? '' : control.textContent,
+    control.title
+].map(text => text?.trim()).find(Boolean);
+const controls = root => [...root.querySelectorAll('button, select, input:not([type=hidden]), [role=button]')];
+const nameless = root => controls(root).filter(control => !nameOf(control)).map(control => control.outerHTML.slice(0, 160));
+
+const player = { name: 'Bad', device: 'one', state: 'Reconnecting', volume: 20, isMuted: false };
+const board = {
+    boardId: 'HID:X', boardType: 'UsbHid', displayName: 'Amps', channelCount: 1, isConnected: true,
+    triggers: [{ channel: 1, customSinkNames: ['Zone'], relayState: 'Off', onDelaySeconds: 0, offDelaySeconds: 60 }]
+};
+async function showEverything(t) {
+    const ui = await loadUI(t);
+    ui.bootstrap.Tooltip = class { static getInstance() {} };
+    ui.fetch = async () => ({ ok: true, json: async () => ({}) });
+    ui.eval(`
+        players = { Bad: ${JSON.stringify(player)} };
+        customSinks = { Zone: { name: 'Zone', type: 'Remap', state: 'Loaded', volume: 40 } };
+        soundCards = [{ index: 3, name: 'alsa_card.one', description: 'USB Card', profiles: [{ name: 'a', isAvailable: true }, { name: 'b', isAvailable: true }], activeProfile: 'a', maxVolume: 80, isMuted: false }];
+        soundCardDevices = [{ id: 'alsa_output.one.a', cardIndex: 3 }];
+        customSinksList = [{ name: 'Zone' }, { name: 'Other' }];
+        ftdiDevicesData = { libraryAvailable: true, count: 1 };
+        triggersData = { enabled: true, totalChannels: 1, boards: [${JSON.stringify(board)}] };
+        renderPlayers(); renderSinks(); renderSoundCards(); renderTriggers();
+    `);
+    return ui;
+}
+
+test('every control says what it is for', async t => {
+    assert.deepEqual(nameless(page), []);
+    const ui = await showEverything(t);
+    for (const id of ['players-container', 'customSinksContainer', 'soundCardsContainer', 'triggersContainer']) {
+        const part = ui.document.getElementById(id);
+        assert.ok(controls(part).length > 0, id);
+        assert.deepEqual(nameless(part), [], id);
+    }
+    const wizard = ui.document.createElement('div');
+    wizard.innerHTML = ui.eval(`Wizard.devices = [{ id: 'one', name: 'USB Card', maxChannels: 2, defaultSampleRate: 48000 }]; Wizard.cards = soundCards; Wizard.customSinks = [{ id: 'Zone', name: 'Zone', type: 'Remap' }]; Wizard.renderCards() + Wizard.renderIdentify() + Wizard.renderSinks() + Wizard.renderPlayers()`);
+    assert.ok(wizard.querySelector('#sink-tone-btn-Zone'));
+    assert.deepEqual(nameless(wizard), []);
+});
+
+test('controls that appear once per player, zone or relay say which one they belong to', async t => {
+    const { document } = await showEverything(t);
+    const names = selector => [...document.querySelectorAll(selector)].map(nameOf);
+    assert.deepEqual(names('#players-container input[type=range]'), ['Volume of Bad']);
+    assert.deepEqual(names('#players-container [data-bs-toggle=dropdown]'), ['More actions for Bad']);
+    assert.deepEqual(names('#players-container .card-mute-toggle'), ['Mute Bad']);
+    assert.deepEqual(names('#customSinksContainer input[type=range]'), ['Volume of Zone']);
+    assert.deepEqual(names('#customSinksContainer [data-bs-toggle=dropdown]'), ['More actions for Zone']);
+    assert.deepEqual(names('.device-header-mute'), ['Mute USB Card']);
+    assert.deepEqual(names('#triggersContainer [role=switch]'), ['Override relay 1']);
+    assert.deepEqual(names('#triggersContainer td:last-child button'), ['Turn relay 1 on', 'Turn relay 1 off']);
+});
+
+test('the mute button names what it does next', async t => {
+    const ui = await showEverything(t);
+    const button = ui.document.querySelector('.card-mute-toggle');
+    await ui.setPlayerMute('Bad', true);
+    assert.equal(nameOf(button), 'Unmute Bad');
+    assert.equal(button.title, 'Unmute');
+    const card = ui.document.querySelector('.device-header-mute');
+    await ui.setSoundCardMute('alsa_card.one', true, 3);
+    assert.equal(nameOf(card), 'Unmute USB Card');
+});
+
+test('relay rows keep their column names and tell on from off when they are stacked', async t => {
+    const { document } = await showEverything(t);
+    const heads = [...document.querySelectorAll('.trigger-table th')].map(head => head.textContent.trim());
+    const cells = [...document.querySelectorAll('.trigger-table tbody td')];
+    assert.deepEqual(cells.slice(1, 5).map(cell => cell.dataset.label), heads.slice(1, 5));
+    assert.deepEqual([...cells[5].querySelectorAll('button')].map(button => button.textContent.trim()), ['On', 'Off']);
 });
 
 test('line-in status survives player refresh, warns about microphones and is removed when collapsed', async t => {

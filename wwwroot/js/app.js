@@ -1438,7 +1438,7 @@ function getPlayerMuteDisplayState(player) {
     const isMuted = player?.isMuted || false;
     return {
         isMuted,
-        label: isMuted ? 'Muted' : 'Unmuted',
+        label: isMuted ? 'Unmute' : 'Mute',
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -1492,7 +1492,7 @@ async function setPlayerMute(playerName, muted) {
             if (icon) {
                 icon.className = `fas ${state.icon} ${state.iconClass}`;
             }
-            button.setAttribute('aria-label', state.label);
+            button.setAttribute('aria-label', `${state.label} ${playerName}`);
             button.setAttribute('title', state.label);
         }
     } catch (error) {
@@ -1647,7 +1647,7 @@ async function showPlayerStats(name) {
                 <i class="fas fa-minus"></i>
             </button>
             <div class="input-group input-group-sm delay-input-group">
-                <input type="number" class="form-control text-center" id="delayInput"
+                <input type="number" class="form-control text-center" id="delayInput" aria-label="Output delay in milliseconds"
                     value="${player.delayMs}" min="0" max="5000" step="10"
                     onchange="setDelay('${escapeJsString(name)}', this.value)"
                     onkeydown="if(event.key==='Enter'){setDelay('${escapeJsString(name)}', this.value); event.preventDefault();}">
@@ -1722,7 +1722,7 @@ function renderPlayers() {
                                     <i class="fas fa-terminal"></i>
                                 </button>
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown">
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="More actions for ${escapeAttr(name)}">
                                         <i class="fas fa-ellipsis-v"></i>
                                     </button>
                                     <ul class="dropdown-menu">
@@ -1762,12 +1762,13 @@ function renderPlayers() {
                             </div>
                             <div class="d-flex align-items-center">
                                 <input type="range" class="form-range form-range-sm flex-grow-1 volume-slider" min="0" max="100" value="${player.volume}"
+                                    aria-label="Volume of ${escapeAttr(name)}"
                                     onchange="setVolume('${escapeJsString(name)}', this.value)"
                                     oninput="this.nextElementSibling.textContent = this.value + '%'; setVolumeDebounced('${escapeJsString(name)}', this.value)">
                                 <span class="volume-display ms-2 small">${player.volume}%</span>
                                 <button class="btn card-mute-toggle ms-2"
                                         title="${getPlayerMuteDisplayState(player).label}"
-                                        aria-label="${getPlayerMuteDisplayState(player).label}"
+                                        aria-label="${getPlayerMuteDisplayState(player).label} ${escapeAttr(name)}"
                                         onclick="togglePlayerMute('${escapeJsString(name)}')">
                                     <i class="fas ${getPlayerMuteDisplayState(player).icon} ${getPlayerMuteDisplayState(player).iconClass}"></i>
                                 </button>
@@ -2626,7 +2627,7 @@ function renderSinks() {
                                     <i class="fas fa-volume-up"></i>
                                 </button>
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown">
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="More actions for ${escapeAttr(name)}">
                                         <i class="fas fa-ellipsis-v"></i>
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end">
@@ -2684,7 +2685,7 @@ function renderSinks() {
                                            value="${sink.volume != null ? sink.volume : 100}"
                                            oninput="onSinkVolumeInput(this, '${escapeJsString(name)}')"
                                            onchange="setSinkVolume('${escapeJsString(name)}', this.value)"
-                                           title="Lautstärke">
+                                           aria-label="Volume of ${escapeAttr(name)}">
                                     <i class="fas fa-volume-up text-muted" style="width:14px;"></i>
                                     <span class="text-muted small sink-vol-label" id="sink-vol-label-${escapeHtml(name)}" style="min-width:38px;text-align:right;">${sink.volume != null ? sink.volume : 100}%</span>
                                 </div>
@@ -3752,7 +3753,7 @@ function renderSoundCards(savedScrollTop = 0) {
                                 <i class="${busIcon} text-primary me-2" title="${busLabel}"></i>
                                 <span class="fw-bold device-header-name" title="${escapeHtml(deviceName)}">${escapeHtml(deviceName)}</span>
                                 <input type="text" class="device-header-alias form-control form-control-sm ms-2"
-                                       placeholder="Alias"
+                                       placeholder="Alias" aria-label="Alias for ${escapeAttr(deviceName)}"
                                        value="${escapeHtml(deviceAlias)}"
                                        data-device-id="${escapeHtml(deviceId)}"
                                        data-original-alias="${escapeHtml(deviceAlias)}"
@@ -3766,23 +3767,22 @@ function renderSoundCards(savedScrollTop = 0) {
                         </div>
                     </button>
                     <span class="device-header-volume small text-muted">Max Vol: ${maxVolumeDisplay}%</span>
-                    <span class="device-header-mute"
-                          role="button"
-                          tabindex="0"
+                    <button type="button" class="device-header-mute"
                           title="${escapeHtml(muteState.label)}"
-                          aria-label="${escapeHtml(muteState.label)}"
+                          aria-label="${muteState.label} ${escapeAttr(deviceName)}"
+                          data-label="${escapeAttr(deviceName)}"
                           data-card-name="${escapeJsString(card.name)}"
                           data-card-index="${card.index}"
                           onclick="handleDeviceHeaderMute(event, this)">
                         <i class="fas ${muteState.icon} ${muteState.iconClass}"></i>
-                    </span>
+                    </button>
                 </h2>
                 <div id="device-${cardKey}" class="accordion-collapse collapse ${isExpanded ? 'show' : ''}"
                      data-bs-parent="#soundCardsAccordion">
                     <div class="accordion-body">
                         <!-- Row 1: Max Volume slider with driver info -->
                         <div class="mb-2">
-                            <label class="form-label small text-muted mb-1">Max Volume</label>
+                            <label class="form-label small text-muted mb-1" for="settings-max-volume-${card.index}">Max Volume</label>
                             <div class="d-flex align-items-center gap-2">
                                 <input type="range" class="form-range flex-grow-1" min="0" max="100" step="1"
                                        value="${card.maxVolume || 100}"
@@ -3796,7 +3796,7 @@ function renderSoundCards(savedScrollTop = 0) {
                         <!-- Row 2: Boot Mute | Audio Profile -->
                         <div class="d-flex flex-wrap align-items-center gap-3 mb-1">
                             <div class="d-flex align-items-center gap-2">
-                                <label class="form-label small text-muted mb-0">Boot Mute</label>
+                                <label class="form-label small text-muted mb-0" for="settings-boot-mute-select-${card.index}">Boot Mute</label>
                                 <select class="form-select form-select-sm" style="width: auto;"
                                         id="settings-boot-mute-select-${card.index}"
                                         onchange="setSoundCardBootMute('${escapeJsString(card.name)}', this.value, ${card.index})">
@@ -3807,7 +3807,7 @@ function renderSoundCards(savedScrollTop = 0) {
                             </div>
                             ${hasMultipleProfiles ? `
                                 <div class="d-flex align-items-center gap-2 flex-grow-1">
-                                    <label class="form-label small text-muted mb-0">Profile</label>
+                                    <label class="form-label small text-muted mb-0" for="settings-profile-select-${card.index}">Profile</label>
                                     <select class="form-select form-select-sm flex-grow-1"
                                             id="settings-profile-select-${card.index}"
                                             onchange="setSoundCardProfile('${escapeJsString(card.name)}', this.value, ${card.index})">
@@ -3954,7 +3954,7 @@ function getCardMuteDisplayState(card) {
     if (typeof card.isMuted !== 'boolean') {
         return {
             isMuted: false,
-            label: 'Mute status unknown',
+            label: 'Mute (status unknown)',
             icon: 'fa-question-circle',
             iconClass: 'text-muted'
         };
@@ -3963,7 +3963,7 @@ function getCardMuteDisplayState(card) {
     const isMuted = card.isMuted;
     return {
         isMuted,
-        label: isMuted ? 'Muted' : 'Unmuted',
+        label: isMuted ? 'Unmute' : 'Mute',
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -4000,7 +4000,7 @@ async function setSoundCardMute(cardName, muted, cardIndex) {
             if (icon) {
                 icon.className = `fas ${muteState.icon} ${muteState.iconClass}`;
             }
-            button.setAttribute('aria-label', muteState.label);
+            button.setAttribute('aria-label', `${muteState.label} ${button.dataset.label}`);
             button.setAttribute('title', muteState.label);
         }
     } catch (error) {
@@ -5011,13 +5011,13 @@ function renderTriggers() {
                         <span class="badge bg-primary">CH ${trigger.channel}</span>
                         ${activeStatus}
                     </td>
-                    <td>
+                    <td data-label="Sink">
                         <div id="trigger-sink-${boardIdSafe}-${trigger.channel}"
                              class="trigger-sink-picker">
                             ${renderSinkChips(boardId, trigger.channel, trigger.customSinkNames, customSinksList, controlsDisabled)}
                         </div>
                     </td>
-                    <td>
+                    <td data-label="On Delay">
                         <div class="input-group input-group-sm" style="min-width: 9rem;">
                             <input type="number" class="form-control" aria-label="On delay in seconds"
                                    id="trigger-on-delay-${boardIdSafe}-${trigger.channel}"
@@ -5028,7 +5028,7 @@ function renderTriggers() {
                             <span class="input-group-text">s</span>
                         </div>
                     </td>
-                    <td>
+                    <td data-label="Off Delay">
                         <div class="input-group input-group-sm" style="min-width: 8rem;">
                             <input type="number" class="form-control"
                                    aria-label="Off delay in seconds"
@@ -5040,9 +5040,9 @@ function renderTriggers() {
                             <span class="input-group-text">s</span>
                         </div>
                     </td>
-                    <td>
+                    <td data-label="Override">
                         <div class="form-check form-switch mb-0" title="Manual override — force the relay ON regardless of playback state">
-                            <input class="form-check-input" type="checkbox" role="switch"
+                            <input class="form-check-input" type="checkbox" role="switch" aria-label="Override relay ${trigger.channel}"
                                    id="trigger-override-${boardIdSafe}-${trigger.channel}"
                                    ${overrideChecked}
                                    ${controlsDisabled ? 'disabled' : ''}
@@ -5053,15 +5053,15 @@ function renderTriggers() {
                     <td class="text-end" style="white-space: nowrap;">
                         <button class="${onBtnClass}"
                                 onclick="testTrigger('${boardId}', ${trigger.channel}, true)"
-                                title="Turn relay ON"
+                                title="Turn relay ON" aria-label="Turn relay ${trigger.channel} on"
                                 ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i>
+                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> On</span>
                         </button>
                         <button class="${offBtnClass}"
                                 onclick="testTrigger('${boardId}', ${trigger.channel}, false)"
-                                title="Turn relay OFF"
+                                title="Turn relay OFF" aria-label="Turn relay ${trigger.channel} off"
                                 ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i>
+                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> Off</span>
                         </button>
                     </td>
                 </tr>
@@ -5146,7 +5146,7 @@ function renderTriggers() {
                         ${board.gpio?.lines ? `<div class="small mb-2">GPIO lines in channel order: ${escapeHtml(board.gpio.lines.join(', '))} (active ${board.gpio.activeLow ? 'low' : 'high'}). Outputs start OFF even with No Change. After the program ends, the hardware decides whether they stay as they are.</div>` : ''}
                         ${isVirtualBoard ? '<div class="alert alert-info small mb-2 py-1 px-2"><i class="fas fa-wifi me-1"></i>Virtual board — relay state is published via MQTT. MQTT must be enabled and connected for Home Assistant to mirror amp power.</div>' : ''}
                         <div class="table-responsive">
-                        <table class="table table-sm table-hover mb-0">
+                        <table class="table table-sm table-hover mb-0 trigger-table">
                             <thead>
                                 <tr>
                                     <th>Channel</th>
@@ -5716,14 +5716,14 @@ function renderSinkChips(boardId, channel, names, allSinks, disabled) {
         const label = sink ? (sink.description || sink.name) : name;
         const remove = disabled ? '' :
             `<button type="button" class="btn-close btn-close-white ms-1" style="font-size:.5rem"
-                     aria-label="Remove" title="Remove zone"
+                     aria-label="Remove ${escapeAttr(label)}" title="Remove zone"
                      onclick="removeTriggerSink('${escapeJsAttr(boardId)}', ${channel}, '${escapeJsAttr(name)}')"></button>`;
         return `<span class="badge bg-primary d-inline-flex align-items-center me-1 mb-1">${escapeHtml(label)}${remove}</span>`;
     }).join('');
 
     const remaining = (allSinks || []).filter(s => !safeNames.includes(s.name));
     const addControl = (disabled || remaining.length === 0) ? '' : `
-        <select class="form-select form-select-sm mt-1"
+        <select class="form-select form-select-sm mt-1" aria-label="Add zone to relay ${channel}"
                 onchange="addTriggerSink('${escapeJsAttr(boardId)}', ${channel}, this.value); this.value='';">
             <option value="">+ Add zone…</option>
             ${remaining.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.description || s.name)}</option>`).join('')}

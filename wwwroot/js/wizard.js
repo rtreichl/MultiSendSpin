@@ -435,7 +435,7 @@ const Wizard = {
                         </div>
 
                         <div class="mb-2">
-                            <label class="form-label small text-muted mb-1">Audio Profile</label>
+                            <label class="form-label small text-muted mb-1" for="profile-select-${card.index}">Audio Profile</label>
                             <select class="form-select"
                                     id="profile-select-${card.index}"
                                     onchange="Wizard.setCardProfile('${escapeJsString(card.name)}', this.value, ${card.index})">
@@ -577,7 +577,7 @@ const Wizard = {
                             <small class="text-muted d-block">${device.maxChannels}ch, ${formatSampleRate(device.defaultSampleRate)}${portHint ? ` · <i class="fab fa-usb"></i> ${portHint}` : ''}</small>
                             <div class="input-group input-group-sm mt-2 alias-input-group">
                                 <input type="text" class="form-control"
-                                       placeholder="e.g., Kitchen Speaker"
+                                       placeholder="e.g., Kitchen Speaker" aria-label="Name for ${escapeAttr(device.alias || device.name)}"
                                        id="alias-${escapeHtml(device.id)}"
                                        value="${escapeHtml(alias)}"
                                        ${isHidden ? 'disabled' : ''}
@@ -726,7 +726,7 @@ const Wizard = {
                                 title="Play test tone">
                             <i class="fas fa-volume-up"></i>
                         </button>
-                        <button class="btn btn-outline-danger"
+                        <button class="btn btn-outline-danger" title="Remove this sink"
                                 onclick="Wizard.removeCustomSink('${escapeJsString(sink.id)}')">
                             <i class="fas fa-trash"></i>
                         </button>
@@ -764,13 +764,13 @@ const Wizard = {
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="mb-3">
-                                        <label class="form-label">Sink Name <span class="text-danger">*</span></label>
+                                        <label class="form-label" for="wizardCombineName">Sink Name <span class="text-danger">*</span></label>
                                         <input type="text" class="form-control" id="wizardCombineName"
                                                placeholder="kitchen_dining">
                                         <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
                                     </div>
                                     <div class="mb-3">
-                                        <label class="form-label">Description</label>
+                                        <label class="form-label" for="wizardCombineDesc">Description</label>
                                         <input type="text" class="form-control" id="wizardCombineDesc"
                                                placeholder="Kitchen + Dining Room">
                                     </div>
@@ -822,20 +822,20 @@ const Wizard = {
                                 <div class="row">
                                     <div class="col-md-6">
                                         <div class="mb-3">
-                                            <label class="form-label">Sink Name <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="wizardRemapName">Sink Name <span class="text-danger">*</span></label>
                                             <input type="text" class="form-control" id="wizardRemapName"
                                                    placeholder="surround_rear"
                                                    oninput="Wizard.markRemapFieldEdited('name')">
                                             <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">Description</label>
+                                            <label class="form-label" for="wizardRemapDesc">Description</label>
                                             <input type="text" class="form-control" id="wizardRemapDesc"
                                                    placeholder="Surround Card - Rear Speakers"
                                                    oninput="Wizard.markRemapFieldEdited('desc')">
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">Master Device <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="wizardRemapMaster">Master Device <span class="text-danger">*</span></label>
                                             <select class="form-select" id="wizardRemapMaster"
                                                     onchange="Wizard.updateRemapChannels(); Wizard.updateBasicRemaps()">
                                                 <option value="">Select a device...</option>
@@ -944,7 +944,7 @@ const Wizard = {
         if (isMono) {
             channelPicker.innerHTML = `
                 <div class="mb-3">
-                    <label class="form-label">Source Channel</label>
+                    <label class="form-label" for="wizardRemapMono">Source Channel</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapMono"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -963,7 +963,7 @@ const Wizard = {
         } else {
             channelPicker.innerHTML = `
                 <div class="mb-3">
-                    <label class="form-label">Left Channel</label>
+                    <label class="form-label" for="wizardRemapLeft">Left Channel</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapLeft"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -978,7 +978,7 @@ const Wizard = {
                     </div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label">Right Channel</label>
+                    <label class="form-label" for="wizardRemapRight">Right Channel</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapRight"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -1282,7 +1282,7 @@ const Wizard = {
                             </div>
                             <div class="d-flex align-items-center">
                                 <label class="me-2 text-muted small">Vol:</label>
-                                <input type="range" class="form-range wizard-volume-slider"
+                                <input type="range" class="form-range wizard-volume-slider" aria-label="Volume of ${escapeAttr(alias)}"
                                        min="0" max="100" value="75"
                                        id="volume-${escapeHtml(device.id)}"
                                        oninput="document.getElementById('volume-label-${escapeHtml(device.id)}').textContent = this.value + '%'">
