@@ -116,7 +116,7 @@ async fn artwork_activation_reports_latest_settings(automatic_player_state: Opti
         .unwrap();
     server_tx
         .send(
-            serde_json::to_string(&Message::ServerCommand(ServerCommand { player: None }))
+            serde_json::to_string(&Message::ServerCommand(ServerCommand { source: None, player: None }))
                 .unwrap()
                 .into(),
         )
@@ -1634,7 +1634,7 @@ async fn test_public_websocket_clear_commands_and_fallback() {
     assert!(matches!(player.recv().await, Some(PlayerEvent::Clear)));
 
     server_tx
-        .send(text_message(&Message::ServerCommand(ServerCommand {
+        .send(text_message(&Message::ServerCommand(ServerCommand { source: None,
             player: Some(PlayerCommand {
                 command: PlayerCommandType::Volume,
                 volume: Some(73),
@@ -1647,7 +1647,7 @@ async fn test_public_websocket_clear_commands_and_fallback() {
     controls.changed().await.unwrap();
     assert_eq!(controls.borrow().volume, 73);
 
-    let invalid = Message::ServerCommand(ServerCommand {
+    let invalid = Message::ServerCommand(ServerCommand { source: None,
         player: Some(PlayerCommand {
             command: PlayerCommandType::Volume,
             volume: None,
@@ -1662,7 +1662,7 @@ async fn test_public_websocket_clear_commands_and_fallback() {
         .unwrap();
     assert!(matches!(
         fallback,
-        Message::ServerCommand(ServerCommand {
+        Message::ServerCommand(ServerCommand { source: None,
             player: Some(PlayerCommand { volume: None, .. })
         })
     ));
@@ -2016,7 +2016,7 @@ async fn test_cleartext_after_handshake_closes_without_goodbye() {
         let mut server = server.await.unwrap();
         server.activate_with(vec![], vec![]).await;
         server
-            .send_raw(text_message(&Message::ServerCommand(ServerCommand {
+            .send_raw(text_message(&Message::ServerCommand(ServerCommand { source: None,
                 player: None,
             })))
             .await;
