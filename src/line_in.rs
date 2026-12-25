@@ -594,11 +594,11 @@ fn format() -> SourceFormat {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::devices::Identifiers;
 
-    fn mock_app() -> (std::path::PathBuf, Arc<App>) {
+    pub(crate) fn mock_app() -> (std::path::PathBuf, Arc<App>) {
         let dir = std::env::temp_dir().join(format!("mss-line-in-{}", config::new_id()));
         let env = crate::env::Env {
             haos: false,

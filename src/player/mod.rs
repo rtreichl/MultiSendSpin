@@ -644,6 +644,11 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
             }
         };
 
+        let hosts: Vec<_> = servers.iter().map(|server| session::host(server)).collect();
+        let unreachable = format!(
+            "Cannot connect to Music Assistant at {}. Is it running? The log has the details.",
+            hosts.join(" or ")
+        );
         let job = Job {
             name: name.clone(),
             servers,
@@ -662,6 +667,7 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
         if was_connected {
             failures = 0;
         }
+        let mut shown = None;
         let error = match result {
             Ok(End::Stopped) => return,
             Ok(End::SinkGone) => {
@@ -669,6 +675,10 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
                 resume |= was_playing && config.auto_resume;
                 player.update(|status| *status = Status::again(status, State::WaitingForDevice));
                 continue;
+            }
+            Ok(End::NoConnection(error)) => {
+                shown = Some(unreachable);
+                error
             }
             Ok(End::Closed) => "The server closed the connection.".to_string(),
             Ok(End::Frozen) => "The server does not answer any more.".to_string(),
@@ -682,7 +692,7 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
         );
         player.update(|status| {
             *status = Status::again(status, State::Reconnecting);
-            status.error = Some(error);
+            status.error = Some(shown.unwrap_or(error));
             status.attempts = Some(failures);
             status.next_attempt = jiff::Timestamp::now()
                 .checked_add(pause)
@@ -703,5 +713,41 @@ impl Status {
             created_at: old.created_at.clone(),
             ..Self::new(state)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_missing_server_is_explained_without_technical_terms() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        crate::devices::refresh(&app).await.unwrap();
+        let new = NewPlayer {
+            name: "Bath".into(),
+            device: String::new(),
+            server: Some("ws://127.0.0.1:1/sendspin".into()),
+            volume: 20,
+            delay_ms: 0,
+            advertised_format: None,
+            buffer_size_ms: 100,
+        };
+        app.players.create(&app, new).await.unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let view = app.players.view(&app, "Bath").unwrap();
+                if let Some(error) = view["errorMessage"].as_str() {
+                    break error.to_string();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        assert_eq!(
+            error.await.unwrap(),
+            "Cannot connect to Music Assistant at 127.0.0.1:1. Is it running? The log has the details."
+        );
+        app.players.stop("Bath").await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

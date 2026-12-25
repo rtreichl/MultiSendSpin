@@ -47,12 +47,20 @@ pub struct Job {
     pub mock: bool,
 }
 
-/// Why a session ended without an error.
+/// Why a session ended, except for errors while it was running.
 pub enum End {
     Stopped,
+    /// With the technical reason.
+    NoConnection(String),
     SinkGone,
     Closed,
     Frozen,
+}
+
+/// `192.168.1.2:8927` of `ws://192.168.1.2:8927/sendspin`
+pub fn host(server: &str) -> &str {
+    let rest = server.split_once("://").map_or(server, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
 }
 
 /// `resume` asks the server to continue the music. It stays set until that has happened.
@@ -68,13 +76,12 @@ pub async fn run(
     let mut wanted = player.controls.subscribe();
     let first = *wanted.borrow_and_update();
     let (client, server) = tokio::select! {
-        connected = connect(&job, first) => connected?,
+        connected = connect(&job, first) => match connected {
+            Ok(connected) => connected,
+            Err(error) => return Ok(End::NoConnection(error.to_string())),
+        },
         _ = &mut *stop => return Ok(End::Stopped),
     };
-    let address = server
-        .split("://")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next());
     let server_name = client.server_hello().name.clone();
     tracing::info!(
         "Player '{}' connected to {server_name} at {server}",
@@ -83,7 +90,7 @@ pub async fn run(
     player.update(|status| {
         *status = super::Status::again(status, State::Connected);
         status.server_name = Some(server_name);
-        status.address = address.map(String::from);
+        status.address = Some(host(&server).into());
         status.connected_at = Some(super::now());
     });
 
