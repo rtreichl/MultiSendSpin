@@ -22,13 +22,20 @@ Stand: 25.12.2026. Version 1 ist vollständig umgesetzt. Nichts ist veröffentli
 Je ein Lauf über 45 s mit FLAC 48 kHz/24 Bit auf virtuellen Ausgängen. Bei der CPU liegen beide Programme gleichauf:
 Einmal war das eine etwas besser, einmal das andere. Ein sicherer Vorteil ist nur der kleinere RAM- und Platzbedarf.
 
+## Zugriff auf die Web-UI
+
+- Docker: ohne `WEB_PASSWORD` offen wie das Original. Mit Passwort fragt der Browser danach, der Benutzername ist egal.
+  Ein Cookie ersetzt es bis zum Neustart des Programms. Falsche Passwörter werden einzeln geprüft und kosten je 1 s.
+- Add-on: Home Assistant verlangt, dass nur `172.30.32.2` zugreift. Andere Geräte brauchen die Option `password`.
+- Es gibt kein HTTPS, das Passwort geht unverschlüsselt durchs Netz.
+
 ## Geprüft
 
 | Test | Ergebnis |
 |---|---|
-| `tests/check.sh` | 708 Rust-Tests und die UI-Tests |
-| `tests/image.sh` | Start, Health-Check, alle Bibliotheken, sauberes Ende, Größe |
-| `tests/addon.sh` | Add-on-Modus mit nachgebautem Supervisor und PulseAudio: Ingress-Port, Einstellungen in `/data`, lässt beim Ende keine Module zurück |
+| `tests/check.sh` | 725 Rust-Tests und 27 UI-Tests |
+| `tests/image.sh` | Start, Health-Check, alle Bibliotheken, sauberes Ende, Größe, Passwort |
+| `tests/addon.sh` | Add-on-Modus mit nachgebautem Supervisor und PulseAudio: Ingress-Port, Einstellungen in `/data`, lässt beim Ende keine Module zurück, antwortet ohne Passwort nur Home Assistant |
 | API-Vertrag | 137 von 137 Aufrufen |
 | Ausfälle, Zonen, Relais, Line-in | alle bestanden |
 
