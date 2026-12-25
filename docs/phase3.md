@@ -1,16 +1,19 @@
-# Phase 3: 12V-Trigger (Teil 1: FTDI)
+# Phase 3: 12V-Trigger
 
-Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
+FTDI wurde vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
 
 ## Was geht
 - FTDI-Boards mit FT245 (Denkovi 4 und 8 Kanäle, generisch) und virtuelle Boards.
+- USB-HID-Boards mit DCT-Tech-Protokoll, erkannt am USB-Port.
+- Modbus (16 Kanäle) und LCUS (1 bis 8 Kanäle) hinter einem CH340-Chip. Der Chip steckt auch in vielen anderen
+  Geräten. Deshalb wird nur beim Suchen in der Web-UI etwas an unbekannte Ports gesendet.
+- GPIO am Raspberry Pi, 1 bis 16 Leitungen. Leitungen eines anderen Boards werden abgelehnt.
 - Zuordnung zu Sinks, Ein- und Ausschaltverzögerung, Test, Override, Verhalten bei Start und Ende.
 - Alle 2 Sekunden wird geprüft, ob ein Board fehlt oder neu eingesteckt wurde. Es bekommt dann seine
   Relais zurück, auch ohne offene Web-UI. Die Baseline verbindet nur neu, wenn die UI den Status abfragt.
 - `triggers.yaml` und Board-IDs wie in der Baseline.
 
 ## Was noch fehlt
-- USB-HID, Modbus, LCUS und GPIO. Einträge bleiben in der Datei erhalten, das Board zeigt einen Fehler.
 - In der Web-UI lassen sich nur Custom Sinks zuordnen, über die API jeder Sink.
 
 ## Zu beachten
@@ -22,13 +25,21 @@ Vorgezogen, weil das Relais auf dem Testhost den USB-DAC mit Strom versorgt.
   dann nicht neu verbunden, sonst würden die Relais dauernd klicken.
 - „Startup: No Change“ schaltet wie in der Baseline alles aus.
 - Ein Player ohne Serververbindung oder ohne Ausgang zählt als gestoppt, die Ausschaltverzögerung läuft dann.
-- Docker braucht `-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw'`.
+- Modbus, LCUS und GPIO melden nicht, ob das Relais wirklich geschaltet hat.
+- HID-Boards mit einer ID aus alten Versionen (Seriennummer) müssen neu hinzugefügt werden.
+- CH340-Boards brauchen in Docker `--device /dev/ttyUSB0`, GPIO `--device /dev/gpiochip0`
+  (Raspberry Pi 5 mit älterem Kernel: `gpiochip4`).
+- Docker braucht für USB `-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw'`.
 
 ## Geprüft
 - `tests/triggers/run.sh`: simuliertes FT245 am virtuellen USB-Controller des Kernels, Server mit denselben
   Rechten wie in `docker/docker-compose.yml`. Pins je Kanal, 400 Schaltvorgänge, dreimal abziehen, Neustart.
+- Dasselbe mit einem simulierten HID-Board.
+- Modbus und LCUS nur in Unit-Tests gegen simulierte Boards an einem Pseudo-Terminal, GPIO nur gegen simulierte
+  Leitungen. Der Kernel hier hat weder den CH340-Treiber noch GPIO.
 - `tests/audio/recovery.sh`: ein Relais ohne Verzögerung folgt der Wiedergabe in allen Ausfalltests.
-- `tests/contract/contract.py`: 83 von 83 Aufrufen wie die Baseline.
+- `tests/contract/contract.py`: 125 von 125 Aufrufen wie die Baseline.
 - Echtes FT245R-Board am Raspberry Pi (arm64, Docker): vom Nutzer am 2026-12-24 bestätigt, Wiedergabe ohne
   bemerktes Stocken. Umstecken des DACs während der Wiedergabe ist noch nicht zurückgemeldet.
+- **Offen:** HID, Modbus, LCUS und GPIO an echter Hardware.
 - **Offen:** ob auf dem Host der serielle Kernel-Treiber `ftdi_sio` geladen war und das Board abgeben musste.

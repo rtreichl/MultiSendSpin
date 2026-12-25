@@ -4,6 +4,7 @@
 //! so a board that was unplugged gets its relays back without anybody asking.
 
 mod ftdi;
+mod gpio;
 mod hid;
 mod serial;
 
@@ -19,7 +20,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::config::{
-    self, Behavior, BoardConfig, BoardType, TriggerConfig, Triggers as Saved, YamlFile,
+    self, Behavior, BoardConfig, BoardType, GpioSettings, TriggerConfig, Triggers as Saved,
+    YamlFile,
 };
 use crate::error::{Error, Result};
 use crate::signalr::Hub;
@@ -54,6 +56,19 @@ enum Port {
     Ftdi(nusb::DeviceInfo),
     Hid(nusb::DeviceInfo),
     Serial(PathBuf, BoardType),
+    Gpio(GpioSettings),
+}
+
+impl Port {
+    fn open(&self) -> std::result::Result<Option<Box<dyn Driver>>, String> {
+        Ok(match self {
+            Self::None => None,
+            Self::Ftdi(device) => Some(Box::new(ftdi::Link::open(device)?)),
+            Self::Hid(device) => Some(Box::new(hid::Link::open(device)?)),
+            Self::Serial(file, kind) => Some(Box::new(serial::Link::open(file, *kind)?)),
+            Self::Gpio(settings) => Some(Box::new(gpio::Link::open(settings)?)),
+        })
+    }
 }
 
 /// Switches the relays of one kind of board.
@@ -135,19 +150,14 @@ struct Link {
 
 impl Link {
     fn open(
-        found: Option<&Found>,
+        port: &Port,
+        plugged: &str,
         channel_count: u8,
         wanted: u16,
     ) -> std::result::Result<Self, String> {
-        let driver: Option<Box<dyn Driver>> = match found.map(|found| &found.port) {
-            None | Some(Port::None) => None,
-            Some(Port::Ftdi(device)) => Some(Box::new(ftdi::Link::open(device)?)),
-            Some(Port::Hid(device)) => Some(Box::new(hid::Link::open(device)?)),
-            Some(Port::Serial(file, kind)) => Some(Box::new(serial::Link::open(file, *kind)?)),
-        };
         let mut link = Self {
-            driver,
-            plugged: found.map(|found| found.plugged.clone()).unwrap_or_default(),
+            driver: port.open()?,
+            plugged: plugged.into(),
             channel_count,
             written: wanted,
             warning: None,
@@ -424,21 +434,23 @@ impl Triggers {
                 Err(_) => None,
             };
             let link = links.remove(id);
-            let result = if board.board_type == BoardType::Virtual || device.is_some() {
-                let plugged = device
-                    .map(|device| device.plugged.as_str())
-                    .unwrap_or_default();
+            let port = match (device, board.board_type, &board.gpio, &self.hardware) {
+                (Some(device), ..) => Ok((device.port.clone(), device.plugged.as_str())),
+                (_, BoardType::Virtual, ..) => Ok((Port::None, "")),
+                (_, BoardType::Gpio, Some(_), Hardware::Mock(_)) => Ok((Port::None, "")),
+                (_, BoardType::Gpio, Some(gpio), _) => Ok((Port::Gpio(gpio.clone()), "")),
+                (_, BoardType::Gpio, None, _) => Err("The GPIO lines are missing.".into()),
+                _ => Err(match &found {
+                    Err(error) => error.clone(),
+                    Ok(_) => "The relay board is not plugged in.".into(),
+                }),
+            };
+            let result = port.and_then(|(port, plugged)| {
                 match link.filter(|link| link.plugged == plugged) {
                     Some(mut link) => link.set(board.channel_count, wanted).map(|()| link),
-                    None => Link::open(device, board.channel_count, wanted),
+                    None => Link::open(&port, plugged, board.channel_count, wanted),
                 }
-            } else if let Err(error) = &found {
-                Err(error.clone())
-            } else if board.board_type.supported() {
-                Err("The relay board is not plugged in.".into())
-            } else {
-                Err(unsupported(board.board_type))
-            };
+            });
             let mut state = self.state.lock();
             let Some(state) = state.boards.get_mut(id) else {
                 continue;
@@ -563,37 +575,55 @@ impl Triggers {
         name: Option<String>,
         kind: BoardType,
         channel_count: u8,
+        gpio: Option<GpioSettings>,
     ) -> Result<String> {
-        let id = match id.filter(|id| !id.trim().is_empty()) {
+        let id = match id.filter(|id| !id.trim().is_empty() && kind != BoardType::Gpio) {
             Some(id) => id,
             None if kind == BoardType::Virtual => {
                 format!("VIRTUAL:{}", &config::new_id()[..8])
             }
-            None if kind == BoardType::Gpio => return Err(not_supported(kind)),
+            None if kind == BoardType::Gpio => format!("GPIO:{}", &config::new_id()[..8]),
             None => return Err(Error::bad_request("Board ID is required")),
         };
-        valid_count(kind, channel_count)?;
+        let gpio = gpio.filter(|_| kind == BoardType::Gpio);
+        let channel_count = if kind == BoardType::Gpio {
+            let gpio = gpio
+                .as_ref()
+                .ok_or_else(|| Error::bad_request("Enter 1 to 16 GPIO lines, one per channel."))?;
+            gpio::check(gpio).map_err(Error::bad_request)?;
+            gpio.lines.len() as u8
+        } else {
+            valid_count(kind, channel_count)?;
+            channel_count
+        };
         let mut board = BoardConfig {
             board_id: id.clone(),
             display_name: name.filter(|name| !name.trim().is_empty()),
             board_type: kind,
             channel_count,
+            gpio,
             ..BoardConfig::default()
         };
-        if kind != BoardType::Virtual {
+        if !matches!(kind, BoardType::Virtual | BoardType::Gpio) {
             let found = self.search().await?;
             let device = found.into_iter().find(|device| device.id == id);
             if let Some(device) = device {
                 valid_count(device.kind, channel_count)?;
                 board.board_type = device.kind;
                 board.usb_path = device.usb_path;
-            } else if !kind.supported() {
-                return Err(not_supported(kind));
             }
         }
         self.saved.update(|config| {
             if config.boards.iter().any(|board| board.board_id == id) {
                 return Err(Error::conflict(format!("Board '{id}' already exists")));
+            }
+            let mut others = config.boards.iter().filter_map(|board| board.gpio.as_ref());
+            if board.gpio.as_ref().is_some_and(|gpio| {
+                others.any(|other| other.lines.iter().any(|line| gpio.lines.contains(line)))
+            }) {
+                return Err(Error::bad_request(
+                    "A GPIO line is already assigned to another board.",
+                ));
             }
             config.boards.push(board);
             Ok(())
@@ -604,8 +634,12 @@ impl Triggers {
         Ok(id)
     }
 
-    pub async fn change(self: &Arc<Self>, id: &str, change: BoardChange) -> Result<()> {
+    pub async fn change(self: &Arc<Self>, id: &str, mut change: BoardChange) -> Result<()> {
         let kind = self.board(id)?.board_type;
+        if kind == BoardType::Gpio {
+            // It has as many channels as lines.
+            change.channel_count = None;
+        }
         if let Some(count) = change.channel_count {
             valid_count(kind, count)?;
         }
@@ -860,7 +894,10 @@ impl Triggers {
             "startupBehavior": board.startup_behavior,
             "shutdownBehavior": board.shutdown_behavior,
             "serialNumber": state.serial,
-            "gpio": board.gpio,
+            "gpio": board.gpio.as_ref().map(|gpio| json!({
+                "lines": gpio.lines,
+                "activeLow": gpio.active_low,
+            })),
         })
     }
 
@@ -908,20 +945,6 @@ impl Triggers {
             "modbusCount": count(BoardType::Modbus),
         }))
     }
-}
-
-impl BoardType {
-    fn supported(self) -> bool {
-        !matches!(self, Self::Gpio)
-    }
-}
-
-fn unsupported(kind: BoardType) -> String {
-    format!("{kind:?} relay boards are not supported yet.")
-}
-
-fn not_supported(kind: BoardType) -> Error {
-    Error::new(axum::http::StatusCode::NOT_IMPLEMENTED, unsupported(kind))
 }
 
 fn valid_count(kind: BoardType, count: u8) -> Result<()> {
@@ -1040,7 +1063,7 @@ mod tests {
         let triggers = Arc::new(Triggers::new(&dir, true));
         triggers.set_enabled(true).await.unwrap();
         triggers
-            .add(Some("MOCK001".into()), None, BoardType::Ftdi, 8)
+            .add(Some("MOCK001".into()), None, BoardType::Ftdi, 8, None)
             .await
             .unwrap();
         (dir, triggers)
@@ -1052,9 +1075,49 @@ mod tests {
         let mut board = mock_boards().remove(0);
         (board.id, board.serial, board.kind) = ("LCUS:1".into(), None, BoardType::Lcus);
         plug(&triggers, vec![board]);
-        let add = |count| triggers.add(Some("LCUS:1".into()), None, BoardType::Unknown, count);
+        let add =
+            |count| triggers.add(Some("LCUS:1".into()), None, BoardType::Unknown, count, None);
         assert!(add(16).await.is_err());
         assert!(add(8).await.is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn gpio_boards_survive_a_restart() {
+        let (dir, triggers) = with_board("gpio").await;
+        let settings = |lines: &[i64]| GpioSettings {
+            lines: lines.to_vec(),
+            active_low: Some(true),
+        };
+        let add = |id: Option<&str>, gpio| {
+            triggers.add(id.map(Into::into), None, BoardType::Gpio, 8, gpio)
+        };
+        assert!(add(None, None).await.is_err());
+        assert!(add(None, Some(settings(&[17, 17]))).await.is_err());
+        let id = add(None, Some(settings(&[22, 17, 27]))).await.unwrap();
+        assert!(id.starts_with("GPIO:") && id.len() == 13, "{id}");
+        assert!(add(Some("GPIO:other"), Some(settings(&[17])))
+            .await
+            .is_err());
+        // The wiring decides how many channels there are.
+        let change = BoardChange {
+            channel_count: Some(16),
+            ..BoardChange::default()
+        };
+        triggers.change(&id, change).await.unwrap();
+
+        let again = Arc::new(Triggers::new(&dir, true));
+        again.apply().await;
+        again.hold(&id, 3, true).await.unwrap();
+        assert!(again.hold(&id, 4, true).await.is_err());
+        let status = again.board_status(&id, |sink| sink.into()).unwrap();
+        assert_eq!(status["isConnected"], true);
+        assert_eq!(status["channelCount"], 3);
+        assert_eq!(status["currentRelayStates"], 4);
+        assert_eq!(
+            status["gpio"],
+            json!({"lines": [22, 17, 27], "activeLow": true})
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

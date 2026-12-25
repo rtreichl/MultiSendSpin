@@ -16,6 +16,7 @@ futures-util = { version = "0.3", default-features = false }
 jiff = "0.2"
 md5 = "0.8"
 mdns-sd = "0.20"
+gpiocdev = { version = "0.8", default-features = false, features = ["uapi_v2"] }
 nusb = "0.2"
 parking_lot = "0.12"
 regex = "1"

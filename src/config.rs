@@ -375,6 +375,16 @@ pub enum Behavior {
     NoChange,
 }
 
+/// Relays that are connected to the header of a Raspberry Pi. The file and the API spell it
+/// differently.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GpioSettings {
+    /// GPIO numbers in the order of the channels.
+    pub lines: Vec<i64>,
+    #[serde(alias = "activeLow")]
+    pub active_low: Option<bool>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BoardConfig {
@@ -387,9 +397,8 @@ pub struct BoardConfig {
     pub usb_path: Option<String>,
     pub startup_behavior: Behavior,
     pub shutdown_behavior: Behavior,
-    // GPIO is not supported yet, but the setting survives.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpio: Option<Value>,
+    pub gpio: Option<GpioSettings>,
     pub triggers: Vec<TriggerConfig>,
 }
 
@@ -586,6 +595,10 @@ boards:
         let again: Triggers = serde_yaml_ng::from_str(&text).unwrap();
         assert!(again.boards[0].board_type == BoardType::Gpio);
         assert!(again.boards[0].startup_behavior == Behavior::AllOn);
-        assert_eq!(again.boards[0].gpio.as_ref().unwrap()["lines"][1], 27);
+        let gpio = again.boards[0].gpio.as_ref().unwrap();
+        assert_eq!(
+            (&gpio.lines[..], gpio.active_low),
+            (&[17, 27][..], Some(true))
+        );
     }
 }

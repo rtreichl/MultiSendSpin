@@ -25,7 +25,7 @@
   "status": 200,
   "answer": {
    "status": "healthy",
-   "timestamp": "2026-12-24T19:00:17.7451037Z",
+   "timestamp": "2026-12-25T06:04:27.7011Z",
    "version": "sha-7c9f0f3"
   }
  },
@@ -1216,7 +1216,7 @@
      "isMuted": false,
      "delayMs": 0,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-24T19:00:17.9795957Z",
+     "createdAt": "2026-12-25T06:04:28.0560438Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1266,7 +1266,7 @@
    "isMuted": false,
    "delayMs": 0,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T19:00:17.9795957Z",
+   "createdAt": "2026-12-25T06:04:28.0560438Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1359,7 +1359,7 @@
     "smoothedSyncErrorUs": 0
    },
    "sdkVersion": "10.1.0",
-   "serverTime": "19:00:18"
+   "serverTime": "06:04:28"
   }
  },
  {
@@ -1470,7 +1470,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T19:00:18.2846091Z",
+   "createdAt": "2026-12-25T06:04:28.3808508Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -1527,7 +1527,7 @@
      "isMuted": false,
      "delayMs": 120,
      "outputLatencyMs": 50,
-     "createdAt": "2026-12-24T19:00:18.2846091Z",
+     "createdAt": "2026-12-25T06:04:28.3808508Z",
      "connectedAt": null,
      "errorMessage": null,
      "isClockSynced": false,
@@ -1577,7 +1577,7 @@
    "isMuted": false,
    "delayMs": 120,
    "outputLatencyMs": 50,
-   "createdAt": "2026-12-24T19:00:18.2975479Z",
+   "createdAt": "2026-12-25T06:04:28.4391563Z",
    "connectedAt": null,
    "errorMessage": null,
    "isClockSynced": false,
@@ -2371,42 +2371,42 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-24T19:00:18.4893160Z",
+     "timestamp": "2026-12-25T06:04:28.7130166Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device enumeration found 7 output devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T19:00:18.4891623Z",
+     "timestamp": "2026-12-25T06:04:28.7129248Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T19:00:18.4814125Z",
+     "timestamp": "2026-12-25T06:04:28.7055066Z",
      "level": "Information",
      "category": "API",
      "message": "Audio device refresh complete. Found 7 devices",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T19:00:18.4812654Z",
+     "timestamp": "2026-12-25T06:04:28.7053979Z",
      "level": "Warning",
      "category": "System",
      "message": "pactl list cards returned empty output",
      "exception": null
     },
     {
-     "timestamp": "2026-12-24T19:00:18.4768639Z",
+     "timestamp": "2026-12-25T06:04:28.7021886Z",
      "level": "Information",
      "category": "API",
      "message": "Refreshing audio device list via mock backend...",
      "exception": null
     }
    ],
-   "totalCount": 177,
+   "totalCount": 174,
    "skip": 0,
    "take": 5
   }
@@ -2417,7 +2417,7 @@
   "answer": {
    "entries": [
     {
-     "timestamp": "2026-12-24T19:00:18.0810860Z",
+     "timestamp": "2026-12-25T06:04:28.1409712Z",
      "level": "Error",
      "category": "Player",
      "message": "Failed to create player 'Küche 1'",
@@ -2476,7 +2476,7 @@
    "message": "Onboarding completed",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-24T19:00:18.5782778Z",
+    "completedAt": "2026-12-25T06:04:28.789811Z",
     "devicesConfigured": 1,
     "playersCreated": 1,
     "appVersion": "1.0.0.0",
@@ -2492,7 +2492,7 @@
    "message": "Onboarding skipped",
    "status": {
     "completed": true,
-    "completedAt": "2026-12-24T19:00:18.6008342Z",
+    "completedAt": "2026-12-25T06:04:28.7952392Z",
     "devicesConfigured": 0,
     "playersCreated": 0,
     "appVersion": "1.0.0.0",
@@ -3149,7 +3149,7 @@
    "moduleIndex": 100,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "createdAt": "2026-12-25T06:04:29.4818315Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -3201,7 +3201,7 @@
    "moduleIndex": 101,
    "pulseAudioSinkName": "both",
    "errorMessage": null,
-   "createdAt": "2026-12-24T19:00:19.3500415Z",
+   "createdAt": "2026-12-25T06:04:29.5806787Z",
    "slaves": [
     "alsa_output.pci-0000_00_1f.3.analog-stereo",
     "alsa_output.pci-0000_05_04.0.analog-surround-71"
@@ -3223,7 +3223,7 @@
    "moduleIndex": 102,
    "pulseAudioSinkName": "one",
    "errorMessage": null,
-   "createdAt": "2026-12-24T19:00:19.365688Z",
+   "createdAt": "2026-12-25T06:04:29.591572Z",
    "slaves": [
     "alsa_output.pci-0000_00_1f.3.analog-stereo"
    ],
@@ -3246,7 +3246,7 @@
      "moduleIndex": 101,
      "pulseAudioSinkName": "both",
      "errorMessage": null,
-     "createdAt": "2026-12-24T19:00:19.3500415Z",
+     "createdAt": "2026-12-25T06:04:29.5806787Z",
      "slaves": [
       "alsa_output.pci-0000_00_1f.3.analog-stereo",
       "alsa_output.pci-0000_05_04.0.analog-surround-71"
@@ -3264,7 +3264,7 @@
      "moduleIndex": 102,
      "pulseAudioSinkName": "one",
      "errorMessage": null,
-     "createdAt": "2026-12-24T19:00:19.365688Z",
+     "createdAt": "2026-12-25T06:04:29.591572Z",
      "slaves": [
       "alsa_output.pci-0000_00_1f.3.analog-stereo"
      ],
@@ -3281,7 +3281,7 @@
      "moduleIndex": 100,
      "pulseAudioSinkName": "zone",
      "errorMessage": null,
-     "createdAt": "2026-12-24T19:00:19.3028609Z",
+     "createdAt": "2026-12-25T06:04:29.4818315Z",
      "slaves": null,
      "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
      "channels": 2,
@@ -3312,7 +3312,7 @@
    "moduleIndex": 100,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "createdAt": "2026-12-25T06:04:29.4818315Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -3358,7 +3358,7 @@
    "moduleIndex": 103,
    "pulseAudioSinkName": "zone",
    "errorMessage": null,
-   "createdAt": "2026-12-24T19:00:19.3028609Z",
+   "createdAt": "2026-12-25T06:04:29.4818315Z",
    "slaves": null,
    "masterSink": "alsa_output.pci-0000_05_04.0.analog-surround-71",
    "channels": 2,
@@ -4408,7 +4408,7 @@
        "zoneName": null,
        "relayState": "On",
        "isActive": true,
-       "lastActivated": "2026-12-24T19:00:19.8329865Z",
+       "lastActivated": "2026-12-25T06:04:30.2395791Z",
        "scheduledOffTime": null,
        "isOverridden": true,
        "onDelaySeconds": 0.5
@@ -4552,8 +4552,8 @@
      "zoneName": null,
      "relayState": "On",
      "isActive": true,
-     "lastActivated": "2026-12-24T19:00:19.8329865Z",
-     "scheduledOffTime": "2026-12-24T19:00:24.8329865Z",
+     "lastActivated": "2026-12-25T06:04:30.2395791Z",
+     "scheduledOffTime": "2026-12-25T06:04:35.2395791Z",
      "isOverridden": false,
      "onDelaySeconds": 0.5
     },
@@ -4922,7 +4922,7 @@
   "call": "POST /triggers/boards {\"channelCount\": 2, \"boardType\": \"Virtual\"}",
   "status": 201,
   "answer": {
-   "boardId": "VIRTUAL:29bf6669",
+   "boardId": "VIRTUAL:7e4423ba",
    "displayName": null,
    "boardType": "Virtual",
    "isConnected": true,
@@ -5040,8 +5040,100 @@
    "currentRelayStates": 0,
    "startupBehavior": "AllOff",
    "shutdownBehavior": "AllOff",
-   "serialNumber": "VIRTUAL:29bf6669",
+   "serialNumber": "VIRTUAL:7e4423ba",
    "gpio": null
+  }
+ },
+ {
+  "call": "POST /triggers/boards {\"boardId\": \"GPIO:test\", \"boardType\": \"Gpio\", \"gpio\": {\"lines\": [17, 27, 22], \"activeLow\": true}}",
+  "status": 201,
+  "answer": {
+   "boardId": "GPIO:56c65456",
+   "displayName": null,
+   "boardType": "Gpio",
+   "isConnected": true,
+   "state": "Connected",
+   "channelCount": 3,
+   "usbPath": null,
+   "isPortBased": false,
+   "errorMessage": null,
+   "triggers": [
+    {
+     "channel": 1,
+     "customSinkNames": [],
+     "customSinkDisplayNames": [],
+     "offDelaySeconds": 60,
+     "zoneName": null,
+     "relayState": "Off",
+     "isActive": false,
+     "lastActivated": null,
+     "scheduledOffTime": null,
+     "isOverridden": false,
+     "onDelaySeconds": 0
+    },
+    {
+     "channel": 2,
+     "customSinkNames": [],
+     "customSinkDisplayNames": [],
+     "offDelaySeconds": 60,
+     "zoneName": null,
+     "relayState": "Off",
+     "isActive": false,
+     "lastActivated": null,
+     "scheduledOffTime": null,
+     "isOverridden": false,
+     "onDelaySeconds": 0
+    },
+    {
+     "channel": 3,
+     "customSinkNames": [],
+     "customSinkDisplayNames": [],
+     "offDelaySeconds": 60,
+     "zoneName": null,
+     "relayState": "Off",
+     "isActive": false,
+     "lastActivated": null,
+     "scheduledOffTime": null,
+     "isOverridden": false,
+     "onDelaySeconds": 0
+    }
+   ],
+   "currentRelayStates": 0,
+   "startupBehavior": "AllOff",
+   "shutdownBehavior": "AllOff",
+   "serialNumber": "GPIO:56c65456",
+   "gpio": {
+    "lines": [
+     17,
+     27,
+     22
+    ],
+    "activeLow": true
+   }
+  }
+ },
+ {
+  "call": "POST /triggers/boards {\"boardId\": \"GPIO:other\", \"boardType\": \"Gpio\", \"gpio\": {\"lines\": [17], \"activeLow\": true}}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "A GPIO line is already assigned to another board."
+  }
+ },
+ {
+  "call": "POST /triggers/boards {\"boardId\": \"GPIO:other\", \"boardType\": \"Gpio\", \"gpio\": {\"lines\": [40], \"activeLow\": true}}",
+  "status": 400,
+  "answer": {
+   "success": false,
+   "message": "GPIO lines must be Raspberry Pi header offsets from 0 to 27."
+  }
+ },
+ {
+  "call": "DELETE /triggers/boards/GPIO:test ",
+  "status": 404,
+  "answer": {
+   "success": false,
+   "message": "Board 'GPIO:test' not found"
   }
  },
  {
@@ -5067,7 +5159,7 @@
    "enabled": false,
    "boards": [
     {
-     "boardId": "VIRTUAL:29bf6669",
+     "boardId": "VIRTUAL:7e4423ba",
      "displayName": null,
      "boardType": "Virtual",
      "isConnected": false,
@@ -5187,9 +5279,73 @@
      "shutdownBehavior": "AllOff",
      "serialNumber": null,
      "gpio": null
+    },
+    {
+     "boardId": "GPIO:56c65456",
+     "displayName": null,
+     "boardType": "Gpio",
+     "isConnected": false,
+     "state": "Disabled",
+     "channelCount": 3,
+     "usbPath": null,
+     "isPortBased": false,
+     "errorMessage": null,
+     "triggers": [
+      {
+       "channel": 1,
+       "customSinkNames": [],
+       "customSinkDisplayNames": [],
+       "offDelaySeconds": 60,
+       "zoneName": null,
+       "relayState": "Unknown",
+       "isActive": false,
+       "lastActivated": null,
+       "scheduledOffTime": null,
+       "isOverridden": false,
+       "onDelaySeconds": 0
+      },
+      {
+       "channel": 2,
+       "customSinkNames": [],
+       "customSinkDisplayNames": [],
+       "offDelaySeconds": 60,
+       "zoneName": null,
+       "relayState": "Unknown",
+       "isActive": false,
+       "lastActivated": null,
+       "scheduledOffTime": null,
+       "isOverridden": false,
+       "onDelaySeconds": 0
+      },
+      {
+       "channel": 3,
+       "customSinkNames": [],
+       "customSinkDisplayNames": [],
+       "offDelaySeconds": 60,
+       "zoneName": null,
+       "relayState": "Unknown",
+       "isActive": false,
+       "lastActivated": null,
+       "scheduledOffTime": null,
+       "isOverridden": false,
+       "onDelaySeconds": 0
+      }
+     ],
+     "currentRelayStates": 0,
+     "startupBehavior": "AllOff",
+     "shutdownBehavior": "AllOff",
+     "serialNumber": null,
+     "gpio": {
+      "lines": [
+       17,
+       27,
+       22
+      ],
+      "activeLow": true
+     }
     }
    ],
-   "totalChannels": 8
+   "totalChannels": 11
   }
  }
 ]

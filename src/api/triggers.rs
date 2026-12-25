@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::{success, Body, Shared};
 use crate::app::App;
-use crate::config::{BoardType, TriggerConfig};
+use crate::config::{BoardType, GpioSettings, TriggerConfig};
 use crate::error::{Error, Result};
 use crate::triggers::BoardChange;
 
@@ -129,6 +129,7 @@ struct Add {
     board_type: BoardType,
     #[serde(default = "eight")]
     channel_count: u8,
+    gpio: Option<GpioSettings>,
 }
 
 fn eight() -> u8 {
@@ -143,6 +144,7 @@ async fn add(State(app): Shared, Body(body): Body<Add>) -> Result<(StatusCode, J
             body.display_name,
             body.board_type,
             body.channel_count,
+            body.gpio,
         )
         .await?;
     Ok((StatusCode::CREATED, board(&app, &id)?))
