@@ -11,9 +11,10 @@ FROM rust:1-trixie
 RUN apt-get update && apt-get install -y --no-install-recommends libasound2-dev pkg-config cmake \
     && rustup component add rustfmt clippy
 DOCKERFILE
+# They share the whole folder of cargo, because its lock is there, too.
 rust() { # NAME FOLDER COMMAND
-    docker run --rm -v "$root:/src" -v mss-cargo:/usr/local/cargo/registry -v "mss-target-$1:/target" \
-        -e CARGO_TARGET_DIR=/target -w "/src/$2" mss-build sh -c "$3" >"$logs/$1" 2>&1
+    docker run --rm -v "$root:/src" -v mss-cargo-home:/cargo -v "mss-target-$1:/target" \
+        -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -w "/src/$2" mss-build sh -c "$3" >"$logs/$1" 2>&1
 }
 rust lint . 'cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings' & lint=$!
 rust test . 'cargo test --locked' & unit=$!

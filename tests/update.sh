@@ -17,9 +17,17 @@ if [ -z "${PART:-}" ]; then
     exit 1
 fi
 dind=mss-update-$PART-$$
-trap 'docker rm -fv $dind >/dev/null 2>&1' EXIT
 failed=0
 inside() { docker exec -i $dind sh -c "$1"; }
+clean() { # Says why, also if the test gives up early.
+    [ $failed = 0 ] || {
+        inside 'docker ps -a; echo "-- broker"; docker logs --tail 15 broker; echo "-- program"
+            docker logs --tail 40 multisendspin; echo "-- MQTT"; docker exec tool curl -s localhost:8123/api/mqtt
+            cat /root/mss-config/update.yaml' || docker logs --tail 20 $dind
+    } 2>&1 | sed "s/^/[$PART] /"
+    docker rm -fv $dind >/dev/null 2>&1
+}
+trap clean EXIT
 check() { # NAME COMMAND...
     local name=$1 end=$((SECONDS + 40))
     shift
@@ -113,5 +121,4 @@ else
     check "update by hand: the one before counts as good" inside 'docker logs multisendspin 2>&1 | grep -q "Updated to 1.2.0"'
     check "update by hand: the old image is removed" inside '! docker images -q --no-trunc | grep -q "$(cat /root/old)"'
 fi
-[ $failed = 0 ] || { inside 'docker ps -a; docker logs --tail 40 multisendspin; cat /root/mss-config/update.yaml'; }
 exit $failed
