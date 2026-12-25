@@ -46,13 +46,17 @@ fn find_in(class: &Path, boards: &[BoardConfig], search: bool) -> Vec<Found> {
     let mut found = Vec::new();
     for serial in ports(class) {
         let file = PathBuf::from("/dev").join(&serial.name);
-        let known = [BoardType::Modbus, BoardType::Lcus]
-            .into_iter()
-            .find_map(|kind| {
-                let ids = [hash_id(kind, &serial.usb_port), name_id(kind, &file)];
-                let board = boards.iter().find(|board| ids.contains(&board.board_id))?;
+        let configured = |id: &dyn Fn(BoardType) -> String| {
+            let mut kinds = [BoardType::Modbus, BoardType::Lcus].into_iter();
+            kinds.find_map(|kind| {
+                let board = boards.iter().find(|board| board.board_id == id(kind))?;
                 Some((kind, board.channel_count))
-            });
+            })
+        };
+        // The USB port says which board it is. The name can belong to another one by now.
+        let by_port = configured(&|kind| hash_id(kind, &serial.usb_port));
+        let named = by_port.is_none();
+        let known = by_port.or_else(|| configured(&|kind| name_id(kind, &file)));
         let (kind, channels) = match known {
             Some(known) => known,
             None if !search => continue,
@@ -67,7 +71,7 @@ fn find_in(class: &Path, boards: &[BoardConfig], search: bool) -> Vec<Found> {
         };
         found.push(Found {
             id: hash_id(kind, &serial.usb_port),
-            port_id: Some(name_id(kind, &file)),
+            port_id: named.then(|| name_id(kind, &file)),
             kind,
             serial: None,
             description: format!("{kind:?} Relay Board ({channels}ch, {})", serial.name),
@@ -374,10 +378,22 @@ mod tests {
             found,
             [
                 (BoardType::Lcus, 4, Some("LCUS:/dev/ttyUSB1")),
-                (BoardType::Modbus, 16, Some("MODBUS:/dev/ttyUSB2")),
+                (BoardType::Modbus, 16, None),
             ]
         );
         assert!(find_in(&class, &[], false).is_empty());
+
+        // After a restart a board can have the port name that is saved for another one.
+        for stale in [BoardType::Lcus, BoardType::Modbus] {
+            let boards = [
+                board(&name_id(stale, Path::new("/dev/ttyUSB1")), stale, 8),
+                board(&hash_id(BoardType::Lcus, "1-4.1"), BoardType::Lcus, 4),
+            ];
+            let hardware = Hardware::Mock(Mutex::new(find_in(&class, &boards, false)), 0.into());
+            let found = hardware.list(&boards, false).unwrap();
+            let found: Vec<_> = found.iter().map(|f| (f.id.as_str(), f.channels)).collect();
+            assert_eq!(found, [(boards[1].board_id.as_str(), 4)], "{stale:?}");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
