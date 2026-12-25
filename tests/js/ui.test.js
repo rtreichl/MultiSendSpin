@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { existsSync, readFileSync } = require('node:fs');
+const { dirname, join } = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
@@ -23,6 +23,19 @@ async function loadUI(t) {
     }
     return window;
 }
+
+test('the page works without internet and behind a path prefix', () => {
+    const files = [...page.querySelectorAll('link[href], script[src]')].map(e => e.getAttribute('href') ?? e.getAttribute('src'));
+    const inStyles = files.filter(file => file.endsWith('.css') && existsSync(join(__dirname, '../../wwwroot', file)))
+        // Every browser that can run the page takes the first format, woff2.
+        .flatMap(file => [...read(file).matchAll(/url\(["']?([^"')]+\.woff2|https?:[^"')]+)/g)]
+            .map(([, url]) => /^https?:/.test(url) ? url : join(dirname(file), url)));
+    assert.ok(inStyles.length >= 10, 'the fonts are declared');
+    for (const file of [...files, ...inStyles]) {
+        assert.doesNotMatch(file, /^(https?:)?\//, 'Home Assistant serves the page under a prefix');
+        assert.ok(existsSync(join(__dirname, '../../wwwroot', file)), `${file} is missing`);
+    }
+});
 
 test('line-in status survives player refresh, warns about microphones and is removed when collapsed', async t => {
     const { window } = new JSDOM(page.getElementById('playersView').outerHTML, { runScripts: 'outside-only' });

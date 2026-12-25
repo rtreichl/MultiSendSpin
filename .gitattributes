@@ -3,3 +3,6 @@
 *.flac binary
 *.raw binary
 *.wav binary
+*.woff2 binary
+# Published files, kept as they are.
+wwwroot/lib/** -text

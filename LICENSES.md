@@ -5,6 +5,10 @@
 | `wwwroot/`, `docker/`, `addon/`, `tests/js/`, `src/mock_devices.json`, `tests/contract/fixtures.json` | [Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container), commit `7c9f0f3`, partly changed | MIT, below |
 | `vendor/sendspin/` | [sendspin-rs](https://github.com/Sendspin/sendspin-rs), see its `UPSTREAM.md` | see its `LICENSE` |
 | `vendor/cpal/` | [cpal](https://github.com/RustAudio/cpal), see its `UPSTREAM.md` | Apache-2.0, see its `LICENSE` |
+| `wwwroot/lib/bootstrap/` | [Bootstrap](https://getbootstrap.com) 5.3.3 | MIT, see its `LICENSE` |
+| `wwwroot/lib/fontawesome/` | [Font Awesome Free](https://fontawesome.com) 6.0.0 | CC BY 4.0, SIL OFL 1.1 and MIT, see its `LICENSE` |
+| `wwwroot/lib/plex/` | [IBM Plex](https://github.com/IBM/plex) Sans and Mono, packaged by [Fontsource](https://fontsource.org) | SIL OFL 1.1, see its `LICENSE` |
+| `wwwroot/lib/signalr/` | [ASP.NET Core SignalR client](https://github.com/dotnet/aspnetcore) 8.0.0 | MIT, see its `LICENSE` |
 
 MIT License
 
