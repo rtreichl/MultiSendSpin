@@ -45,5 +45,8 @@ Argumenten wird übernommen und nicht neu geladen, auch nach einem Neustart des 
   aus der Baseline.
 - Keine Aussetzer. `tests/contract/contract.py`: 121 von 121 Aufrufen wie erwartet, davon 12 absichtlich anders.
 - Web-UI im Browser: Profil wechseln, Zone anlegen und bearbeiten, kombinieren, Auswahl bei Player und Relais.
-- **Nicht geprüft:** echte Soundkarten. Der Docker-Kernel hat keine Sound-Treiber, Profile laufen im Test
-  über eine Nachbildung von `pactl`.
+- Der Docker-Kernel hat keine Sound-Treiber, Profile laufen im Test über eine Nachbildung von `pactl`.
+- **Echte Karte** (ICUSBAUDIO7D am Raspberry Pi, arm64, Docker, 2026-12-25): Das 7.1-Profil kommt nach einem
+  Programmstart zurück, vier Stereo-Zonen und danach zwei Mono-Zonen (Front links, LFE) wurden geladen.
+  Wiedergabe in der Mono-Zone Front links vom Nutzer bestätigt. Laut API war ihr Relais nach dem Ende wieder aus.
+- **Mit echter Karte offen:** Wiedergabe über LFE, Gleichlauf zweier Zonen, Umstecken mit Zonen.
