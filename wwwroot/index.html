@@ -28,8 +28,11 @@
                         <span id="build-version" class="build-version">loading...</span>
                     </div>
                 </div>
-                <div class="col-auto">
-                    <div class="dropdown d-inline-block me-2">
+                <div class="col-auto d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-light" onclick="showSetupView()">
+                        <i class="fas fa-project-diagram me-1"></i>Setup
+                    </button>
+                    <div class="dropdown">
                         <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Documentation">
                             <i class="fas fa-info-circle me-1"></i>Documentation
                         </button>
@@ -42,7 +45,7 @@
                             </a></li>
                         </ul>
                     </div>
-                    <div class="dropdown d-inline-block me-2">
+                    <div class="dropdown">
                         <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Settings">
                             <i class="fas fa-cog me-1"></i>Settings
                         </button>
@@ -164,6 +167,21 @@
                 </details>
             </div>
         </div>
+        </div>
+    </div>
+
+    <!-- Setup View (hidden by default) -->
+    <div id="setupView" class="container-fluid d-none">
+        <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
+            <button class="btn btn-outline-secondary" onclick="showPlayersView()">
+                <i class="fas fa-arrow-left me-2"></i>Back
+            </button>
+            <h2 class="mb-0">Setup</h2>
+            <span class="text-muted">Select a box to change it.</span>
+        </div>
+        <div id="setup-error" class="alert alert-danger d-none" role="alert"></div>
+        <div id="setup-graph" class="setup-graph">
+            <p class="text-muted">Loading setup...</p>
         </div>
     </div>
 
@@ -935,5 +953,6 @@
     <script src="js/wizard.js"></script>
     <script src="js/app.js"></script>
     <script src="js/line-ins.js"></script>
+    <script src="js/setup-view.js"></script>
 </body>
 </html>

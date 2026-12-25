@@ -4324,10 +4324,16 @@ let logsAutoScroll = true;
 let logsLiveStream = true;
 let logSearchTimeout = null;
 
+function showView(id) {
+    for (const view of ['playersView', 'logsView', 'setupView']) {
+        document.getElementById(view).classList.toggle('d-none', view !== id);
+    }
+    if (location.hash && id !== 'setupView') history.replaceState(null, '', location.pathname + location.search);
+}
+
 // Switch to logs view
 function showLogsView() {
-    document.getElementById('playersView').classList.add('d-none');
-    document.getElementById('logsView').classList.remove('d-none');
+    showView('logsView');
 
     // Initialize logs
     logsData = [];
@@ -4338,8 +4344,7 @@ function showLogsView() {
 
 // Switch back to players view
 function showPlayersView() {
-    document.getElementById('logsView').classList.add('d-none');
-    document.getElementById('playersView').classList.remove('d-none');
+    showView('playersView');
 
     // Cleanup SignalR connection
     if (logsConnection) {

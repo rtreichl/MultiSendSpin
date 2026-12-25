@@ -6,12 +6,12 @@ const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
 const page = new JSDOM(read('index.html')).window.document;
-const markup = ['playersView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
-const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js'].map(read);
+const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal'].map(id => page.getElementById(id).outerHTML).join('');
+const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js', 'js/setup-view.js'].map(read);
 
 async function loadUI(t) {
     // Compile the real inline handlers, but load scripts after startup events to skip network initialization.
-    const { window } = new JSDOM(markup, { runScripts: 'dangerously' });
+    const { window } = new JSDOM(markup, { runScripts: 'dangerously', url: 'http://localhost/' });
     t.after(() => window.close());
     const { document } = window;
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
@@ -457,4 +457,162 @@ test('wizard: combine and identify distinguish identical cards', async t => {
     assert.equal(byId('wizard-combine-dac').labels[0].textContent.trim(), 'USB DAC (card 2)');
     byId('wizardContent').innerHTML = Wizard.renderIdentify();
     assert.equal(byId('device-row-second').querySelector('h6').textContent.trim(), 'USB DAC (card 5)');
+});
+
+// One 7.1 card split into two rooms, an amp behind each relay, and what can go wrong with it.
+const CARD = 'alsa_output.usb-X.analog-surround-71';
+const setup = () => ({
+    version: '1.2.3',
+    cards: [{ name: 'alsa_card.usb-X', index: 2, description: 'ICUSBAUDIO7D', activeProfile: 'output:analog-surround-71' }],
+    devices: [
+        { id: CARD, name: 'ICUSBAUDIO7D 7.1', cardIndex: 2, isDefault: true },
+        { id: 'kueche', name: 'Küche', sinkType: 'Remap' },
+        { id: 'bad', name: 'Bad', sinkType: 'Remap' }
+    ],
+    sinks: [
+        { name: 'kueche', description: 'Küche', type: 'Remap', state: 'Loaded', masterSink: CARD, channelMappings: [{ outputChannel: 'mono', masterChannel: 'front-left' }] },
+        { name: 'bad', description: 'Bad', type: 'Remap', state: 'Loaded', masterSink: CARD, channelMappings: [{ outputChannel: 'mono', masterChannel: 'lfe' }] }
+    ],
+    players: [
+        { name: 'Küche', device: 'kueche', state: 'Playing', volume: 9 },
+        { name: 'Bad', device: 'bad', state: 'Connected', volume: 20 }
+    ],
+    boards: [{
+        boardId: 'FTDI:1', boardType: 'Ftdi', displayName: 'Relais', isConnected: true, channelCount: 4, usbPath: '1-1.2',
+        triggers: [
+            { channel: 1, customSinkNames: ['kueche'], relayState: 'On' },
+            { channel: 2, customSinkNames: ['bad'], relayState: 'Off' },
+            { channel: 3, customSinkNames: [], relayState: 'Off' },
+            { channel: 4, customSinkNames: [], relayState: 'Off' }
+        ]
+    }]
+});
+async function graph(t, change = () => {}) {
+    const ui = await loadUI(t);
+    const data = setup();
+    change(data);
+    const { nodes, links } = JSON.parse(ui.eval(`JSON.stringify(buildSetup(${JSON.stringify(data)}))`));
+    const title = id => nodes.find(node => node.id === id)?.title ?? `no box ${id}`;
+    return {
+        node: name => nodes.find(node => node.title === name),
+        titles: column => nodes.filter(node => node.column === column).map(node => node.title),
+        links: links.map(({ from, to, label, state }) => `${title(from)} -${label}-> ${title(to)}${state ? ` (${state})` : ''}`)
+    };
+}
+
+test('the setup view follows the sound from the card to the amp', async t => {
+    const g = await graph(t);
+    assert.deepEqual([0, 1, 2, 3].map(g.titles), [
+        ['MultiSendSpin'], ['ICUSBAUDIO7D', 'Relais'], ['Küche', 'Bad', 'Relay 1', 'Relay 2'], ['Amp Küche', 'Amp Bad']
+    ]);
+    assert.deepEqual(g.links, [
+        'MultiSendSpin -USB-> ICUSBAUDIO7D (on)',
+        'ICUSBAUDIO7D -Front L-> Küche (on)',
+        'ICUSBAUDIO7D -LFE-> Bad',
+        'MultiSendSpin -USB 1-1.2-> Relais (on)',
+        'Relais -CH 1-> Relay 1 (on)',
+        'Küche -Audio-> Amp Küche (on)',
+        'Relay 1 -Power-> Amp Küche (on)',
+        'Relais -CH 2-> Relay 2',
+        'Bad -Audio-> Amp Bad',
+        'Relay 2 -Power-> Amp Bad'
+    ]);
+    assert.deepEqual(g.node('Küche').players, [{ name: 'Küche', state: 'Playing' }]);
+    assert.ok(g.node('Relais').details.includes('2 of 4 relays without an amp'));
+});
+
+test('the setup view names the GPIO pin of a relay', async t => {
+    const g = await graph(t, data => Object.assign(data.boards[0], { boardType: 'Gpio', usbPath: null, gpio: { lines: [17, 27, 22, 23], activeLow: true } }));
+    assert.ok(g.links.includes('Relais -GPIO 27-> Relay 2'), g.links.join('\n'));
+    assert.ok(g.links.includes('MultiSendSpin -GPIO-> Relais (on)'));
+});
+
+test('the setup view keeps an unplugged card and board in the picture', async t => {
+    const g = await graph(t, data => {
+        data.cards = [];
+        data.devices = [];
+        Object.assign(data.boards[0], { isConnected: false, errorMessage: 'Board is unplugged' });
+        data.boards[0].triggers.forEach(trigger => { trigger.relayState = 'Unknown'; });
+    });
+    assert.equal(g.node(CARD).state, 'missing');
+    assert.equal(g.node('Relais').state, 'missing');
+    assert.ok(g.node('Relais').details.includes('Board is unplugged'));
+    assert.ok(g.links.includes(`${CARD} -LFE-> Bad (missing)`), g.links.join('\n'));
+    assert.ok(g.links.includes('Relais -CH 2-> Relay 2 (missing)'));
+});
+
+test('the setup view resolves combined outputs and survives a loop', async t => {
+    const g = await graph(t, data => {
+        data.sinks.push({ name: 'party', description: 'Party', type: 'Combine', state: 'Loaded', slaves: ['kueche', 'bad', 'loop'] });
+        data.sinks.push({ name: 'loop', description: 'Loop', type: 'Combine', state: 'Loaded', slaves: ['party'] });
+    });
+    for (const link of ['ICUSBAUDIO7D -Front L, LFE-> Party', 'Party -Audio-> Amp Küche', 'Party -Audio-> Amp Bad']) {
+        assert.ok(g.links.includes(link), g.links.join('\n'));
+    }
+});
+
+test('the setup view shows every speaker of a combined output and sorts by card', async t => {
+    const g = await graph(t, data => {
+        data.cards.unshift({ name: 'alsa_card.usb-Y', index: 5, description: 'Modi', activeProfile: 'output:analog-stereo' });
+        data.devices.push({ id: 'modi', name: 'Modi Stereo', cardIndex: 5 });
+        data.sinks.unshift({ name: 'party', description: 'Party', type: 'Combine', state: 'Loaded', slaves: ['bad', 'modi'] });
+        data.boards[0].triggers.reverse();
+    });
+    assert.deepEqual(g.titles(2).slice(0, 4), ['Modi Stereo', 'Küche', 'Bad', 'Party']);
+    assert.deepEqual(g.titles(3), ['Speakers', 'Amp Küche', 'Amp Bad'], 'amps stand in the order of their outputs');
+    assert.deepEqual(g.links.filter(link => link.startsWith('Party')), ['Party -Audio-> Amp Bad', 'Party -Audio-> Speakers']);
+});
+
+test('the setup view shows outputs without an amp relay, whole cards and shared relays', async t => {
+    const g = await graph(t, data => {
+        data.boards[0].triggers = [{ channel: 1, customSinkNames: ['kueche', 'bad'], relayState: 'Off', isOverridden: true }];
+        data.players.push({ name: 'Garage', device: null, state: 'Stopped' });
+        data.players.push({ name: 'Keller', device: 'gone', state: 'Error' });
+    });
+    assert.deepEqual(g.titles(3), ['Amp Küche, Bad', 'Speakers', 'Speakers']);
+    assert.ok(g.links.includes('ICUSBAUDIO7D -All channels-> ICUSBAUDIO7D 7.1'), g.links.join('\n'));
+    assert.deepEqual(g.node('ICUSBAUDIO7D 7.1').players.map(player => player.name), ['Garage'], 'without a device a player uses the default output');
+    assert.equal(g.node('gone').state, 'missing');
+    assert.ok(g.node('Relay 1').details.includes('Override'));
+});
+
+test('the setup view leaves out hidden cards nobody uses and works without relays', async t => {
+    const g = await graph(t, data => {
+        data.boards = [];
+        data.cards.push({ name: 'alsa_card.platform-hdmi', index: 0, description: 'HDMI', activeProfile: 'output:hdmi-stereo' });
+        data.devices.push({ id: 'hdmi', name: 'HDMI', cardIndex: 0, hidden: true });
+    });
+    assert.deepEqual(g.titles(1), ['ICUSBAUDIO7D']);
+    assert.deepEqual(g.titles(3), ['Speakers', 'Speakers']);
+});
+
+test('the setup view is a page of its own whose boxes open the dialogs', async t => {
+    const ui = await loadUI(t);
+    const data = setup();
+    const answers = { '': { version: '1.2.3' }, '/cards': { cards: data.cards }, '/devices': { devices: data.devices }, '/sinks': { sinks: data.sinks }, '/players': { players: data.players }, '/triggers': { enabled: true, boards: data.boards } };
+    ui.fetch = async url => ({ ok: true, json: async () => answers[url.replace('./api', '')] });
+    ui.eval('var opened = []; openEditPlayerModal = name => opened.push(name); openTriggersModal = () => opened.push("triggers");');
+    await ui.eval('showSetupView()');
+    const { document } = ui;
+    const hidden = () => ['playersView', 'logsView', 'setupView'].filter(id => document.getElementById(id).classList.contains('d-none'));
+    assert.deepEqual(hidden(), ['playersView', 'logsView']);
+    assert.deepEqual(nameless(document.getElementById('setupView')), []);
+    const button = text => [...document.querySelectorAll('#setupView button')].find(b => b.textContent.trim().startsWith(text));
+    button('Bad: Connected').click();
+    button('Relay 2').click();
+    assert.equal(ui.eval('opened.join()'), 'Bad,triggers');
+    const amp = [...document.querySelectorAll('.setup-node')].find(node => node.textContent.includes('Amp Bad'));
+    assert.match(amp.textContent.replace(/\s+/g, ' '), /Audio from Bad.*Power from Relay 2/, 'the connections are there as text, too');
+    ui.eval('showPlayersView()');
+    assert.deepEqual(hidden(), ['logsView', 'setupView']);
+});
+
+test('the setup view shows names as text', async t => {
+    const ui = await loadUI(t);
+    const evil = '<img src=x onerror=alert(1)>';
+    const data = setup();
+    data.players[0].name = data.sinks[0].description = data.boards[0].displayName = data.cards[0].description = evil;
+    ui.eval(`renderSetup(buildSetup(${JSON.stringify(data)}))`);
+    assert.equal(ui.document.querySelectorAll('#setupView img').length, 0);
+    assert.ok(ui.document.getElementById('setupView').textContent.includes(evil));
 });
