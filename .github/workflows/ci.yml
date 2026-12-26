@@ -33,15 +33,20 @@ jobs:
       # The program is cross-compiled, only the packages of the image are installed under emulation.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         if: matrix.arch == 'arm64'
-      - run: docker build -t multisendspin --platform linux/${{ matrix.arch }} -f docker/Dockerfile .
-      - run: |
-          bash tests/image.sh
-          bash tests/mqtt.sh
-          bash tests/update.sh
+      - id: build
+        run: docker build -t multisendspin --platform linux/${{ matrix.arch }} -f docker/Dockerfile .
+      - id: server
+        name: Build the server side of Music Assistant and Home Assistant for the tests
         if: matrix.arch == 'amd64'
-      - name: Tests against the server library of Music Assistant
-        if: matrix.arch == 'amd64'
-        run: |
-          docker build -t mss-test -f tests/audio/Dockerfile .
-          bash tests/addon.sh
-          bash tests/audio/zones.sh
+        run: docker build -t mss-test -f tests/audio/Dockerfile .
+      # One failed test does not hide the others.
+      - run: bash tests/image.sh
+        if: ${{ !cancelled() && matrix.arch == 'amd64' && steps.build.outcome == 'success' }}
+      - run: bash tests/mqtt.sh
+        if: ${{ !cancelled() && matrix.arch == 'amd64' && steps.build.outcome == 'success' }}
+      - run: bash tests/update.sh
+        if: ${{ !cancelled() && matrix.arch == 'amd64' && steps.build.outcome == 'success' }}
+      - run: bash tests/addon.sh
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+      - run: bash tests/audio/zones.sh
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
