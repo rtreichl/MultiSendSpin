@@ -147,7 +147,8 @@
     "ok": "OK",
     "save": "Save",
     "mute_name": "Mute {name}",
-    "unmute_name": "Unmute {name}"
+    "unmute_name": "Unmute {name}",
+    "retry": "Try again"
   },
   "line_in": {
     "update_failed": "Could not update line-ins. Refresh and try again.",

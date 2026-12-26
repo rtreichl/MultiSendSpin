@@ -776,6 +776,124 @@ test('the system settings show why saving failed', async t => {
     assert.match(message.className, /danger/);
 });
 
+// Requests wait until the test answers them, oldest first.
+function heldRequests(ui) {
+    const waiting = [];
+    const sent = [];
+    ui.fetch = (url, options) => {
+        if (options) sent.push([url, JSON.parse(options.body)]);
+        return options ? Promise.resolve({ ok: true, json: async () => ({ success: true }) })
+            : new Promise(resolve => waiting.push([url, resolve]));
+    };
+    const answer = async (answers, ok = true) => {
+        for (const [url, resolve] of waiting.splice(0)) resolve({ ok, json: async () => structuredClone(answers[url] ?? {}) });
+        await new Promise(resolve => setTimeout(resolve, 5));
+    };
+    return { waiting, sent, answer };
+}
+
+test('the system settings cannot be saved before they are loaded', async t => {
+    const ui = await loadUI(t);
+    const { waiting, sent, answer } = heldRequests(ui);
+    const field = id => ui.document.getElementById(id);
+    const locked = () => field('mqttHost').matches(':disabled') && field('bufferSlider').matches(':disabled')
+        && ui.document.querySelector('[onclick="saveSystemSettings()"]').matches(':disabled');
+    const retry = () => ui.document.querySelector('#systemLoadError button');
+    const answers = { './api/settings/buffer': { bufferSeconds: 10, playerCount: 1 }, './api/mqtt': { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss', hasPassword: true } };
+    const save = async () => { await ui.eval('saveSystemSettings()'); return sent.length; };
+
+    assert.ok(locked(), 'nothing is loaded yet');
+    ui.eval('void loadSystemSettings()');
+    assert.equal(await save(), 0, 'the empty form must not replace the saved broker');
+    await answer({}, false);
+    assert.ok(locked(), 'loading failed');
+    assert.equal(await save(), 0);
+    assert.ok(!field('systemLoadError').classList.contains('d-none'));
+    assert.ok(!retry().matches(':disabled'));
+    retry().click();
+    assert.ok(field('systemLoadError').classList.contains('d-none'), 'it tries again');
+    await answer(answers);
+    assert.ok(!locked());
+    assert.equal(field('mqttHost').value, '10.0.0.2');
+
+    // The page is opened again, twice, and the first answer comes last.
+    ui.eval('void loadSystemSettings()');
+    assert.ok(locked(), 'the values may be old');
+    const late = waiting.splice(0);
+    ui.eval('void loadSystemSettings()');
+    await answer(answers);
+    field('mqttHost').value = 'typed';
+    waiting.push(...late);
+    await answer(answers);
+    assert.equal(field('mqttHost').value, 'typed');
+    assert.ok(!locked());
+});
+
+const relayAnswers = sinks => ({
+    './api/triggers': { enabled: true, boards: [{ ...board, triggers: [{ ...board.triggers[0], customSinkNames: sinks }] }] },
+    './api/sinks': { sinks: [{ name: 'Zone' }, { name: 'Other' }] },
+    './api/triggers/devices/all': { devices: [], count: 0 }
+});
+
+test('the relays cannot be changed before the page knows how they are set now', async t => {
+    const ui = await loadUI(t);
+    const { waiting, answer } = heldRequests(ui);
+    t.after(() => ui.eval('PAGES.relays.close()'));
+    const container = ui.document.getElementById('triggersContainer');
+    const enabled = ui.document.getElementById('triggersEnabled');
+    ui.scrollTo = () => {};
+    ui.showPage('relays');
+    await answer(relayAnswers(['Zone']));
+    assert.ok(controls(container).length > 0);
+    ui.showPage('players');
+    await answer({});
+    ui.showPage('relays');
+    assert.equal(controls(container).length, 0, 'they are from the last visit');
+    assert.match(container.textContent, /Loading/);
+    assert.ok(enabled.disabled);
+    const before = waiting.length;
+    await ui.refreshTriggersState();
+    assert.equal(waiting.length, before, 'it already asks');
+    await answer({}, false);
+    assert.equal(controls(container).length, 0, 'loading failed');
+    assert.ok(enabled.disabled);
+    ui.eval('void refreshTriggersState()');
+    await answer(relayAnswers(['Other']));
+    assert.match(container.querySelector('.chip').textContent, /Other/, 'it recovers by itself');
+    assert.ok(!enabled.disabled);
+});
+
+test('a change to a relay sends only what was changed', async t => {
+    const ui = await loadUI(t);
+    const { sent, answer } = heldRequests(ui);
+    ui.showAlert = () => {};
+    ui.eval('void loadTriggers()');
+    await answer(relayAnswers(['Zone']));
+    const change = async (id, value) => {
+        const input = ui.document.getElementById(id);
+        input.value = value;
+        input.dispatchEvent(new ui.Event('change'));
+        await answer({});
+        return [sent.at(-1)[1], input.value];
+    };
+    const url = './api/triggers/boards/HID%3AX/1';
+    assert.deepEqual(await change('trigger-delay-HID_X-1', '30'), [{ channel: 1, offDelaySeconds: 30 }, '30']);
+    assert.deepEqual(await change('trigger-delay-HID_X-1', ''), [{ channel: 1, offDelaySeconds: 30 }, '30'], 'empty means as before');
+    assert.deepEqual(await change('trigger-on-delay-HID_X-1', '0.5'), [{ channel: 1, onDelaySeconds: 0.5 }, '0.5']);
+    await ui.addTriggerSink('HID:X', 1, 'Other');
+    assert.deepEqual(sent.at(-1), [url, { channel: 1, customSinkNames: ['Zone', 'Other'] }]);
+    await ui.removeTriggerSink('HID:X', 1, 'Zone');
+    assert.deepEqual(sent.at(-1), [url, { channel: 1, customSinkNames: ['Other'] }]);
+    assert.equal(ui.document.querySelectorAll('.chip').length, 1);
+
+    await Promise.all([ui.addTriggerSink('HID:X', 1, 'A'), ui.addTriggerSink('HID:X', 1, 'B')]);
+    assert.deepEqual(sent.at(-1)[1].customSinkNames, ['Other', 'A', 'B'], 'the second click knows about the first');
+
+    ui.eval(`Wizard.triggersEnabled = true; Wizard.triggerBoards = [${JSON.stringify(board)}]; Wizard.customSinks = [];`);
+    await ui.eval(`Wizard.wizardAddTriggerSink('HID:X', 1, 'Other')`);
+    assert.deepEqual(sent.at(-1), [url, { channel: 1, customSinkNames: ['Zone', 'Other'] }], 'the assistant leaves the delays alone');
+});
+
 // ---- Languages ----
 
 const files = ['i18n', 'utils', 'wizard', 'app', 'line-ins', 'setup-view'].map(name => `js/${name}.js`);

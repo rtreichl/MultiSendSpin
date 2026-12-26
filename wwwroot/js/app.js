@@ -4037,6 +4037,10 @@ const PAGES = {
     zones: { open: refreshSinks },
     relays: {
         open() {
+            // What the last visit left may have been changed elsewhere.
+            triggersData = null;
+            document.getElementById('triggersEnabled').disabled = true;
+            document.getElementById('triggersContainer').innerHTML = `<div class="text-center py-4 text-muted">${th('relays.loading')}</div>`;
             triggersRefreshInterval = setInterval(refreshTriggersState, 2000);
             return loadTriggers();
         },
@@ -4507,6 +4511,7 @@ async function refreshTriggersState() {
     if (triggersOperationCount > 0) {
         return;
     }
+    if (!triggersData) return loadTriggers();
     try {
         const response = await fetch('./api/triggers');
         if (response.ok) {
@@ -4528,6 +4533,7 @@ async function refreshTriggersState() {
 // Load triggers status and custom sinks from API
 async function loadTriggers() {
     const container = document.getElementById('triggersContainer');
+    triggersOperationCount++;
     try {
         const [triggersResponse, sinksResponse, devicesResponse] = await Promise.all([
             fetch('./api/triggers'),
@@ -4538,7 +4544,7 @@ async function loadTriggers() {
         if (!triggersResponse.ok) throw new Error(t('relays.load_failed'));
         if (!sinksResponse.ok) throw new Error(t('zones.load_failed'));
 
-        triggersData = await triggersResponse.json();
+        const loaded = await triggersResponse.json();
         const sinksData = await sinksResponse.json();
         customSinksList = sinksData.sinks || [];
 
@@ -4551,15 +4557,21 @@ async function loadTriggers() {
             ftdiDevicesData = { devices: [], count: 0, ftdiCount: 0, hidCount: 0 };
         }
 
+        triggersData = loaded;
         renderTriggers();
     } catch (error) {
         console.error('Error loading triggers:', error);
+        // The next refresh tries again.
+        triggersData = null;
+        document.getElementById('triggersEnabled').disabled = true;
         container.innerHTML = `
             <div class="alert alert-danger">
                 <i class="fas fa-exclamation-triangle me-2"></i>
                 ${th('relays.load_failed_because', { error: error.message })}
             </div>
         `;
+    } finally {
+        triggersOperationCount--;
     }
 }
 
@@ -4671,11 +4683,11 @@ function renderRelay(board, trigger, controlsDisabled) {
             </div>
             <label>${th('relays.on_delay')}
                 <input type="number" class="form-control" id="trigger-on-delay-${id}" value="${trigger.onDelaySeconds ?? 0}"
-                       min="0" max="3600" step="0.1" onchange="saveTriggerSinks('${boardId}', ${channel})" ${disabled}>
+                       min="0" max="3600" step="0.1" onchange="saveOnDelay('${boardId}', ${channel}, this)" ${disabled}>
             </label>
             <label>${th('relays.off_delay')}
                 <input type="number" class="form-control" id="trigger-delay-${id}" value="${trigger.offDelaySeconds}"
-                       min="0" max="3600" step="1" onchange="saveTriggerSinks('${boardId}', ${channel})" ${disabled}>
+                       min="0" max="3600" step="1" onchange="saveOffDelay('${boardId}', ${channel}, this)" ${disabled}>
             </label>
             <label class="relay-hold form-switch" title="${th('relays.override_hint')}">
                 <input class="form-check-input" type="checkbox" role="switch" id="trigger-override-${id}" aria-label="${th('relays.override_label', { number: channel })}"
@@ -5213,16 +5225,13 @@ async function addTriggerSink(boardId, channel, sinkName) {
     if (!sinkName) return;
     const trigger = getTrigger(boardId, channel);
     if (!trigger) return;
-    trigger.customSinkNames = trigger.customSinkNames || [];
-    if (!trigger.customSinkNames.includes(sinkName)) trigger.customSinkNames.push(sinkName);
-    await saveTriggerSinks(boardId, channel);
+    await saveTrigger(boardId, channel, { customSinkNames: [...new Set([...(trigger.customSinkNames || []), sinkName])] });
 }
 
 async function removeTriggerSink(boardId, channel, sinkName) {
     const trigger = getTrigger(boardId, channel);
     if (!trigger) return;
-    trigger.customSinkNames = (trigger.customSinkNames || []).filter(n => n !== sinkName);
-    await saveTriggerSinks(boardId, channel);
+    await saveTrigger(boardId, channel, { customSinkNames: (trigger.customSinkNames || []).filter(n => n !== sinkName) });
 }
 
 // Preserve references so the onboarding wizard can restore these after overriding.
@@ -5241,22 +5250,23 @@ function coerceOffDelay(rawValue, fallback) {
     return Number.isFinite(fallback) ? fallback : 60;
 }
 
-// Persist the channel's full sink list and both delays together.
-async function saveTriggerSinks(boardId, channel) {
-    const boardIdSafe = boardId.replace(/[^a-zA-Z0-9]/g, '_');
-    const trigger = getTrigger(boardId, channel);
-    const names = trigger ? (trigger.customSinkNames || []) : [];
-    const delayInput = document.getElementById(`trigger-delay-${boardIdSafe}-${channel}`);
-    const delay = coerceOffDelay(delayInput ? delayInput.value : null, trigger ? trigger.offDelaySeconds : 60);
-    const onInput = document.getElementById(`trigger-on-delay-${boardIdSafe}-${channel}`);
-    const onDelaySeconds = Number.isFinite(onInput?.valueAsNumber)
-        ? Math.min(3600, Math.max(0, onInput.valueAsNumber))
-        : (trigger?.onDelaySeconds ?? 0);
-    if (onInput) onInput.value = onDelaySeconds;
-    if (delayInput) delayInput.value = delay;
-    // Round-trip the zone name (set via API/MQTT, no UI field) so this save doesn't drop it.
-    const zoneName = trigger ? (trigger.zoneName ?? null) : null;
+async function saveOffDelay(boardId, channel, input) {
+    input.value = coerceOffDelay(input.value, getTrigger(boardId, channel)?.offDelaySeconds);
+    await saveTrigger(boardId, channel, { offDelaySeconds: Number(input.value) });
+}
 
+async function saveOnDelay(boardId, channel, input) {
+    input.value = Number.isFinite(input.valueAsNumber)
+        ? Math.min(3600, Math.max(0, input.valueAsNumber))
+        : (getTrigger(boardId, channel)?.onDelaySeconds ?? 0);
+    await saveTrigger(boardId, channel, { onDelaySeconds: Number(input.value) });
+}
+
+// Sends only what the user changed. The server keeps the rest, which may be newer than what this page shows.
+async function saveTrigger(boardId, channel, change) {
+    triggersOperationCount++;
+    // At once, for the next click. If saving fails, the next refresh brings back what the server has.
+    Object.assign(getTrigger(boardId, channel) ?? {}, change);
     try {
         const url = boardId.includes('/')
             ? `./api/triggers/boards/channel?boardId=${encodeURIComponent(boardId)}&channel=${channel}`
@@ -5264,24 +5274,22 @@ async function saveTriggerSinks(boardId, channel) {
         const response = await fetch(url, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ channel, customSinkNames: names, onDelaySeconds, offDelaySeconds: delay, zoneName })
+            body: JSON.stringify({ channel, ...change })
         });
         if (!response.ok) {
             const error = await response.json();
             throw new Error(serverText(error.message) || t('relays.update_failed'));
         }
-        if (trigger) {
-            trigger.onDelaySeconds = onDelaySeconds;
-            trigger.offDelaySeconds = delay;
-        }
-        const container = document.getElementById(`trigger-sink-${boardIdSafe}-${channel}`);
-        if (container) {
-            container.innerHTML = renderSinkChips(boardId, channel, names, triggerSinksList, false);
+        const container = document.getElementById(`trigger-sink-${boardId.replace(/[^a-zA-Z0-9]/g, '_')}-${channel}`);
+        if (container && change.customSinkNames) {
+            container.innerHTML = renderSinkChips(boardId, channel, change.customSinkNames, triggerSinksList, false);
         }
         showAlert(t('relays.updated'), 'success', 2000);
     } catch (error) {
         console.error('Error updating trigger:', error);
         showAlert(t('relays.update_failed_because', { error: error.message }), 'danger');
+    } finally {
+        triggersOperationCount--;
     }
 }
 
@@ -5394,6 +5402,7 @@ async function reconnectTriggerBoard() {
 
 let _bufferPlayerCount = 0;
 let _bufferSeconds = 0;
+let _systemLoads = 0;
 
 // Each language is named in itself, so that everyone finds their own.
 function fillLanguages() {
@@ -5409,11 +5418,18 @@ function reloadPage() {
 
 async function loadSystemSettings() {
     fillLanguages();
+    // Saving anything but what the server has now would undo changes, such as the connection to the broker.
+    const form = document.getElementById('systemForm');
+    const error = document.getElementById('systemLoadError');
+    const load = ++_systemLoads;
+    form.disabled = true;
+    error.classList.add('d-none');
     try {
         const [resp, mqttResp] = await Promise.all([fetch('./api/settings/buffer'), fetch('./api/mqtt')]);
-        if (!resp.ok || !mqttResp.ok) throw new Error(t('system.load_failed'));
+        if (!resp.ok || !mqttResp.ok) throw new Error(`${resp.status}, ${mqttResp.status}`);
         const data = await resp.json();
         const mqtt = await mqttResp.json();
+        if (load !== _systemLoads) return;
 
         _bufferPlayerCount = data.playerCount;
         _bufferSeconds = data.bufferSeconds;
@@ -5426,9 +5442,10 @@ async function loadSystemSettings() {
         document.getElementById('mqttPassword').value = '';
         document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? t('system.password_unchanged') : '';
         renderMqttStatus(mqtt);
+        form.disabled = false;
     } catch (err) {
         console.error('Failed to load the system settings:', err);
-        showAlert(err.message, 'danger');
+        if (load === _systemLoads) error.classList.remove('d-none');
     }
 }
 
@@ -5487,6 +5504,7 @@ async function showMqttStatus() {
 }
 
 async function saveSystemSettings() {
+    if (document.getElementById('systemForm').disabled) return;
     const message = document.getElementById('systemSaveMessage');
     const value = id => document.getElementById(id).value;
     const save = async (url, settings) => {

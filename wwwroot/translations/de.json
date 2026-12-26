@@ -315,7 +315,8 @@
     "ok": "OK",
     "save": "Speichern",
     "mute_name": "{name} stummschalten",
-    "unmute_name": "Ton von {name} einschalten"
+    "unmute_name": "Ton von {name} einschalten",
+    "retry": "Erneut versuchen"
   },
   "line_in": {
     "update_failed": "Die Line-ins ließen sich nicht ändern. Lade die Seite neu und versuche es noch einmal.",

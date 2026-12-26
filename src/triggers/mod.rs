@@ -779,13 +779,21 @@ impl Triggers {
         Ok(())
     }
 
-    pub async fn configure(self: &Arc<Self>, id: &str, trigger: TriggerConfig) -> Result<()> {
-        let channel = trigger.channel;
+    pub async fn configure(
+        self: &Arc<Self>,
+        id: &str,
+        channel: u8,
+        change: impl FnOnce(&mut TriggerConfig),
+    ) -> Result<()> {
         self.channel(id, channel)?;
-        let unassigned = trigger.custom_sink_names.is_empty();
+        let mut unassigned = false;
         self.saved.update(|config| {
             if let Some(board) = config.boards.iter_mut().find(|b| b.board_id == id) {
-                board.triggers.retain(|trigger| trigger.channel != channel);
+                let old = board.triggers.iter().position(|t| t.channel == channel);
+                let mut trigger = old.map(|at| board.triggers.remove(at)).unwrap_or_default();
+                change(&mut trigger);
+                trigger.channel = channel;
+                unassigned = trigger.custom_sink_names.is_empty();
                 board.triggers.push(trigger);
                 board.triggers.sort_by_key(|trigger| trigger.channel);
             }
@@ -1297,13 +1305,10 @@ mod tests {
     #[tokio::test]
     async fn override_and_shutdown() {
         let (dir, triggers) = with_board("override").await;
-        let trigger = TriggerConfig {
-            channel: 1,
-            custom_sink_names: vec!["dac".into()],
-            off_delay_seconds: 0,
-            ..TriggerConfig::default()
-        };
-        triggers.configure("MOCK001", trigger).await.unwrap();
+        let dac = |trigger: &mut TriggerConfig| trigger.custom_sink_names = vec!["dac".into()];
+        triggers.configure("MOCK001", 1, dac).await.unwrap();
+        let at_once = |trigger: &mut TriggerConfig| trigger.off_delay_seconds = 0;
+        triggers.configure("MOCK001", 1, at_once).await.unwrap();
         let play = |names: &[&str]| {
             names
                 .iter()

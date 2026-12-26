@@ -1709,8 +1709,6 @@ const Wizard = {
     async wizardSaveTriggerSinks(boardId, channel) {
         const trigger = this.wizardGetTrigger(boardId, channel);
         const names = trigger ? (trigger.customSinkNames || []) : [];
-        // Round-trip the zone name (set via API/MQTT, no UI field) so this save doesn't drop it.
-        const zoneName = trigger ? (trigger.zoneName ?? null) : null;
 
         try {
             // Ensure the feature is enabled before the first assignment.
@@ -1726,7 +1724,7 @@ const Wizard = {
                 : `./api/triggers/boards/${encodeURIComponent(boardId)}/${channel}`;
             const response = await fetch(url, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ channel, customSinkNames: names, offDelaySeconds: 60, zoneName })
+                body: JSON.stringify({ channel, customSinkNames: names })
             });
             if (!response.ok) {
                 const error = await response.json();

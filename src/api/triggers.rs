@@ -172,24 +172,48 @@ async fn reconnect(State(app): Shared, id: String) -> Result<Json<Value>> {
     board(&app, &id)
 }
 
+/// What is left out stays as it is, so that two pages do not undo each other's changes.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 struct Configure {
-    custom_sink_names: Vec<String>,
+    custom_sink_names: Option<Vec<String>>,
     custom_sink_name: Option<String>,
-    off_delay_seconds: i32,
-    on_delay_seconds: f64,
+    off_delay_seconds: Option<i32>,
+    on_delay_seconds: Option<f64>,
     zone_name: Option<String>,
 }
 
-impl Default for Configure {
-    fn default() -> Self {
-        Self {
-            custom_sink_names: Vec::new(),
-            custom_sink_name: None,
-            off_delay_seconds: 60,
-            on_delay_seconds: 0.0,
-            zone_name: None,
+impl Configure {
+    fn check(&self) -> Result<()> {
+        if let Some(delay) = self.off_delay_seconds {
+            super::in_range("Turn off after", delay, 0..=3600, " seconds")?;
+        }
+        if (self.on_delay_seconds).is_some_and(|delay| !(0.0..=3600.0).contains(&delay)) {
+            return Err(Error::bad_request(
+                "Turn on after must be between 0 and 3600 seconds.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn apply(self, trigger: &mut TriggerConfig) {
+        let one = self.custom_sink_name.map(|name| vec![name]);
+        let several = self.custom_sink_names;
+        if let Some(mut names) = several
+            .filter(|names| !names.is_empty() || one.is_none())
+            .or(one)
+        {
+            names.retain(|name| !name.trim().is_empty());
+            trigger.custom_sink_names = names;
+        }
+        if let Some(delay) = self.off_delay_seconds {
+            trigger.off_delay_seconds = delay as u32;
+        }
+        if let Some(delay) = self.on_delay_seconds {
+            trigger.on_delay_seconds = delay;
+        }
+        if let Some(name) = self.zone_name {
+            trigger.zone_name = Some(name).filter(|name| !name.is_empty());
         }
     }
 }
@@ -200,40 +224,15 @@ async fn configure(
     channel: u8,
     Body(body): Body<Configure>,
 ) -> Result<Json<Value>> {
-    let off_delay = super::in_range(
-        "Turn off after",
-        body.off_delay_seconds,
-        0..=3600,
-        " seconds",
-    )?;
-    if !(0.0..=3600.0).contains(&body.on_delay_seconds) {
-        return Err(Error::bad_request(
-            "Turn on after must be between 0 and 3600 seconds.",
-        ));
-    }
-    let mut sinks = body.custom_sink_names;
-    if sinks.is_empty() {
-        sinks.extend(body.custom_sink_name);
-    }
-    sinks.retain(|name| !name.trim().is_empty());
-    let config = TriggerConfig {
-        channel,
-        custom_sink_names: sinks,
-        off_delay_seconds: off_delay as u32,
-        on_delay_seconds: body.on_delay_seconds,
-        zone_name: body.zone_name.filter(|name| !name.is_empty()),
-        ..TriggerConfig::default()
-    };
-    app.triggers.configure(&id, config).await?;
+    body.check()?;
+    let change = |trigger: &mut TriggerConfig| body.apply(trigger);
+    app.triggers.configure(&id, channel, change).await?;
     trigger(&app, &id, channel)
 }
 
 async fn unassign(State(app): Shared, id: String, channel: u8) -> Result<Json<Value>> {
-    let config = TriggerConfig {
-        channel,
-        ..TriggerConfig::default()
-    };
-    app.triggers.configure(&id, config).await?;
+    let reset = |trigger: &mut TriggerConfig| *trigger = TriggerConfig::default();
+    app.triggers.configure(&id, channel, reset).await?;
     Ok(success(format!(
         "Trigger channel {id}/{channel} unassigned"
     )))
@@ -269,4 +268,56 @@ async fn hold(
         "channel": channel,
         "on": body.on,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_keeps_what_it_does_not_name() {
+        let change = |body: Value| {
+            let mut trigger = TriggerConfig {
+                channel: 2,
+                custom_sink_names: vec!["bad".into()],
+                off_delay_seconds: 90,
+                on_delay_seconds: 0.5,
+                zone_name: Some("Bad".into()),
+                ..TriggerConfig::default()
+            };
+            let body: Configure = serde_json::from_value(body).unwrap();
+            body.check().map(|()| {
+                body.apply(&mut trigger);
+                (
+                    trigger.custom_sink_names.join(","),
+                    trigger.off_delay_seconds,
+                    trigger.on_delay_seconds,
+                    trigger.zone_name.unwrap_or_default(),
+                )
+            })
+        };
+        let is = |names: &str, off, on, zone: &str| (names.into(), off, on, zone.into());
+        for (body, expected) in [
+            (json!({ "channel": 2 }), is("bad", 90, 0.5, "Bad")),
+            (json!({ "offDelaySeconds": 5 }), is("bad", 5, 0.5, "Bad")),
+            (json!({ "onDelaySeconds": 0 }), is("bad", 90, 0.0, "Bad")),
+            (json!({ "customSinkNames": [] }), is("", 90, 0.5, "Bad")),
+            (
+                json!({ "customSinkNames": ["wc", " "] }),
+                is("wc", 90, 0.5, "Bad"),
+            ),
+            (
+                json!({ "customSinkName": "wc", "zoneName": "" }),
+                is("wc", 90, 0.5, ""),
+            ),
+        ] {
+            assert_eq!(change(body.clone()).unwrap(), expected, "{body}");
+        }
+        for body in [
+            json!({ "offDelaySeconds": 3601 }),
+            json!({ "onDelaySeconds": -1 }),
+        ] {
+            assert!(change(body.clone()).is_err(), "{body}");
+        }
+    }
 }
