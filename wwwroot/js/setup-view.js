@@ -1,14 +1,14 @@
-// The setup page: which sound card and relay board feeds which output and amp. It only shows; the dialogs change things.
+// The setup page: which sound card and relay board feeds which output and amp. It only shows; the other pages change things.
 
 const SETUP_COLUMNS = ['setup.container', 'setup.cards_and_boards', 'setup.outputs_and_relays', 'setup.amps'];
 const SETUP_KINDS = {
-    container: { icon: 'fa-server', open: () => openSystemSettingsModal() },
-    card: { icon: 'fa-sd-card', open: () => openSoundCardsModal() },
-    board: { icon: 'fa-bolt', open: () => openTriggersModal() },
-    output: { icon: 'fa-layer-group', open: () => openCustomSinksModal() },
-    device: { icon: 'fa-volume-up', open: () => openSoundCardsModal() },
-    relay: { icon: 'fa-power-off', open: () => openTriggersModal() },
-    amp: { icon: 'fa-volume-up', open: () => openTriggersModal() }
+    container: { icon: 'fa-server', open: () => showPage('settings') },
+    card: { icon: 'fa-sd-card', open: () => showPage('settings') },
+    board: { icon: 'fa-bolt', open: () => showPage('relays') },
+    output: { icon: 'fa-layer-group', open: () => showPage('zones') },
+    device: { icon: 'fa-volume-up', open: () => showPage('settings') },
+    relay: { icon: 'fa-power-off', open: () => showPage('relays') },
+    amp: { icon: 'fa-volume-up', open: () => showPage('relays') }
 };
 
 // What is connected to what, without any drawing. A link's label says through what: channels, relay number or GPIO pin.
@@ -232,34 +232,15 @@ async function loadSetup() {
     }
 }
 
-const setupVisible = () => !document.getElementById('setupView').classList.contains('d-none');
-
-async function showSetupView() {
-    showPlayersView();
-    showView('setupView');
-    location.hash = 'setup';
+function openSetup() {
     setupShown = '';
-    clearInterval(setupTimer);
-    setupTimer = setInterval(() => {
-        if (!setupVisible()) clearInterval(setupTimer);
-        else if (!document.hidden) loadSetup();
-    }, 5000);
-    await loadSetup();
+    setupTimer = setInterval(() => { if (!document.hidden) loadSetup(); }, 5000);
+    return loadSetup();
 }
 
-// #setup can be bookmarked, and the browser's back button leaves the page.
-window.addEventListener('hashchange', () => {
-    if ((location.hash === '#setup') === setupVisible()) return;
-    if (setupVisible()) showPlayersView();
-    else showSetupView();
-});
 // The boxes move with the window, and once more when the font arrives.
 for (const [target, event] of [[window, 'resize'], [document.fonts, 'loadingdone']]) {
     target.addEventListener(event, () => {
-        if (setupVisible() && setupShown) drawSetupLines(JSON.parse(setupShown).links);
+        if (currentPage === 'setup' && setupShown) drawSetupLines(JSON.parse(setupShown).links);
     });
 }
-document.addEventListener('DOMContentLoaded', async () => {
-    await textsReady;
-    if (location.hash === '#setup') showSetupView();
-});

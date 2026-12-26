@@ -7,6 +7,10 @@ function getSetting(name) {
     try { return localStorage.getItem('multisendspin.' + name); } catch { return null; }
 }
 
+function setSetting(name, value) {
+    try { localStorage.setItem('multisendspin.' + name, value); } catch { /* storage is blocked, the choice ends with the page */ }
+}
+
 const language = [getSetting('language'), ...navigator.languages]
     .flatMap(wanted => [wanted, wanted?.split('-')[0]])
     .find(wanted => Object.hasOwn(LANGUAGES, wanted)) ?? 'en';

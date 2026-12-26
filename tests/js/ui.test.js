@@ -12,7 +12,8 @@ const english = Object.fromEntries(flat(texts('en')));
 const source = read('index.html');
 const untranslated = new JSDOM(source).window.document;
 const page = new JSDOM(source.replace(/\[\[([\w.]+)\]\]/g, (_, key) => english[key] ?? assert.fail(`${key} has no text`))).window.document;
-const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal', 'systemSettingsModal'].map(id => untranslated.getElementById(id).outerHTML).join('');
+untranslated.querySelectorAll('script[src]').forEach(script => script.remove());
+const markup = untranslated.body.innerHTML;
 const scripts = ['js/i18n.js', 'js/utils.js', 'js/wizard.js', 'js/app.js', 'js/setup-view.js'].map(read);
 
 const serveTexts = async path => ({ ok: true, json: async () => texts(/translations\/(\w+)\.json$/.exec(path)[1]) });
@@ -104,7 +105,7 @@ test('controls that appear once per player, zone or relay say which one they bel
     assert.deepEqual(names('#customSinksContainer [data-bs-toggle=dropdown]'), ['More actions for Zone']);
     assert.deepEqual(names('.device-header-mute'), ['Mute USB Card']);
     assert.deepEqual(names('#triggersContainer [role=switch]'), ['Relay 1 always on']);
-    assert.deepEqual(names('#triggersContainer td:last-child button'), ['Turn relay 1 on', 'Turn relay 1 off']);
+    assert.deepEqual(names('#triggersContainer .relay-switch button'), ['Turn relay 1 on', 'Turn relay 1 off']);
 });
 
 test('a board starts with its relays off or on, but never "as they are"', async t => {
@@ -127,12 +128,18 @@ test('the mute button names what it does next', async t => {
     assert.equal(nameOf(card), 'Unmute USB Card');
 });
 
-test('relay rows keep their column names and tell on from off when they are stacked', async t => {
-    const { document } = await showEverything(t);
-    const heads = [...document.querySelectorAll('.trigger-table th')].map(head => head.textContent.trim());
-    const cells = [...document.querySelectorAll('.trigger-table tbody td')];
-    assert.deepEqual(cells.slice(1, 5).map(cell => cell.dataset.label), heads.slice(1, 5));
-    assert.deepEqual([...cells[5].querySelectorAll('button')].map(button => button.textContent.trim()), ['On', 'Off']);
+test('every relay row says which relay it is and whether it is on', async t => {
+    const ui = await showEverything(t);
+    const row = () => ui.document.querySelector('.relay-row');
+    assert.equal(row().getAttribute('aria-label'), 'Relay 1');
+    assert.match(row().querySelector('.relay-state').textContent, /^Off$/);
+    assert.deepEqual([...row().querySelectorAll('.relay-switch button')].map(button => button.textContent.trim()), ['On', 'Off']);
+    assert.deepEqual([...row().querySelectorAll('input[type=number]')].map(input => input.labels[0].textContent.trim()), ['Turn on after (s)', 'Turn off after (s)']);
+    const button = row().querySelector('.relay-switch button');
+    button.focus();
+    ui.updateChannelState('HID:X', 1, true);
+    assert.match(row().querySelector('.relay-state').textContent, /^On$/);
+    assert.equal(ui.document.activeElement.id, button.id, 'the keyboard stays where it was');
 });
 
 test('line-in status survives player refresh, warns about microphones and is removed when collapsed', async t => {
@@ -612,21 +619,90 @@ test('the setup view leaves out hidden cards nobody uses and works without relay
     assert.deepEqual(g.titles(3), ['Speakers', 'Speakers']);
 });
 
-test('the setup view is a page of its own whose boxes open the dialogs', async t => {
+test('every entry of the navigation is a page with its own address', async t => {
+    const ui = await loadUI(t);
+    ui.scrollTo = () => {};
+    const asked = [];
+    ui.fetch = async url => { asked.push(url); return { ok: true, json: async () => ({ boards: [], sinks: [], cards: [], devices: [], players: [] }) }; };
+    const { document } = ui;
+    const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
+    const shown = () => [...document.querySelectorAll('[id$=View]')].filter(view => !view.classList.contains('d-none')).map(view => view.id);
+    const links = [...document.querySelectorAll('nav a')];
+    assert.deepEqual(links.map(link => link.hash), ['#players', '#setup', '#zones', '#relays', '#settings']);
+    for (const link of [...links, links[0]]) {
+        ui.location.hash = link.hash;
+        await new Promise(resolve => ui.addEventListener('hashchange', resolve, { once: true }));
+        await settle();
+        assert.deepEqual(shown(), [link.hash.slice(1) + 'View']);
+        assert.deepEqual(links.filter(other => other.getAttribute('aria-current') === 'page'), [link]);
+    }
+    assert.ok(['./api/sinks', './api/triggers', './api/cards', './api/mqtt'].every(url => asked.includes(url)), asked.join());
+    // The relays are only watched while their page is open.
+    assert.equal(ui.eval('triggersRefreshInterval'), null);
+    await ui.showPage('relays');
+    assert.notEqual(ui.eval('triggersRefreshInterval'), null);
+    await ui.showPage('logs');
+    assert.equal(ui.eval('triggersRefreshInterval'), null);
+    ui.location.hash = '#nonsense';
+    await new Promise(resolve => ui.addEventListener('hashchange', resolve, { once: true }));
+    assert.deepEqual(shown(), ['playersView']);
+});
+
+test('light and dark can be chosen and stay chosen', async t => {
+    const ui = await loadUI(t);
+    const root = ui.document.documentElement;
+    root.dataset.bsTheme = 'light';
+    ui.toggleTheme();
+    assert.equal(root.dataset.bsTheme, 'dark');
+    assert.equal(ui.localStorage.getItem('multisendspin.theme'), 'dark');
+    ui.toggleTheme();
+    assert.equal(ui.localStorage.getItem('multisendspin.theme'), 'light');
+    assert.match(source, /<head>[^]*localStorage[^]*multisendspin\.theme[^]*<\/head>/, 'the choice applies before anything is drawn');
+});
+
+test('a new name for a sound card is saved at once', async t => {
+    const ui = await showEverything(t);
+    const saved = [];
+    ui.fetch = async (url, options) => { saved.push([url, options?.body]); return { ok: true, json: async () => ({}) }; };
+    const field = ui.document.querySelector('.device-header-alias');
+    for (const name of ['Rack', '']) {
+        field.value = name;
+        await field.onchange();
+        assert.deepEqual(saved.find(([url]) => url.endsWith('/alias')), ['./api/devices/alsa_output.one.a/alias', JSON.stringify({ alias: name || null })]);
+        saved.length = 0;
+    }
+});
+
+test('a zone says which channels of which sound card it plays on', async t => {
+    const ui = await loadUI(t);
+    ui.eval(`devices = [{ id: 'usb', name: 'USB Card' }]; customSinks = { bath: { name: 'bath', description: 'Bad', type: 'Remap', state: 'Loaded', masterSink: 'usb', channelMappings: [{ masterChannel: 'lfe', outputChannel: 'mono' }] } }; renderSinks();`);
+    const zone = ui.document.getElementById('customSinksContainer');
+    assert.equal(zone.querySelector('h2').textContent, 'Bad');
+    assert.match(zone.textContent, /USB Card, channels: LFE/);
+});
+
+test('a player whose sound card is missing says what to do', async t => {
+    const ui = await loadUI(t);
+    ui.eval(`players = { Bad: ${JSON.stringify({ ...player, state: 'WaitingForDevice', errorMessage: 'sink x not found' })} }; renderPlayers();`);
+    const text = ui.document.getElementById('players-container').textContent;
+    assert.match(text, /Sound card missing/);
+    assert.match(text, /Plug in the sound card or switch it on/);
+    assert.doesNotMatch(text, /sink x/);
+});
+
+test('the setup view is a page of its own whose boxes open the other pages', async t => {
     const ui = await loadUI(t);
     const data = setup();
     const answers = { '': { version: '1.2.3' }, '/cards': { cards: data.cards }, '/devices': { devices: data.devices }, '/sinks': { sinks: data.sinks }, '/players': { players: data.players }, '/triggers': { enabled: true, boards: data.boards } };
     ui.fetch = async url => ({ ok: true, json: async () => answers[url.replace('./api', '')] });
-    ui.eval('var opened = []; openEditPlayerModal = name => opened.push(name); openTriggersModal = () => opened.push("triggers");');
-    await ui.eval('showSetupView()');
+    ui.eval('var opened = []; openEditPlayerModal = name => opened.push(name); ');
+    ui.scrollTo = () => {};
+    await ui.showPage('setup');
     const { document } = ui;
-    const hidden = () => ['playersView', 'logsView', 'setupView'].filter(id => document.getElementById(id).classList.contains('d-none'));
-    assert.deepEqual(hidden(), ['playersView', 'logsView']);
     assert.deepEqual(nameless(document.getElementById('setupView')), []);
     const button = text => [...document.querySelectorAll('#setupView button')].find(b => b.textContent.trim().startsWith(text));
     button('Bad: Ready').click();
-    button('Relay 2').click();
-    assert.equal(ui.eval('opened.join()'), 'Bad,triggers');
+    assert.equal(ui.eval('opened.join()'), 'Bad');
     const amp = [...document.querySelectorAll('.setup-node')].find(node => node.textContent.includes('Amp Bad'));
     assert.match(amp.textContent.replace(/\s+/g, ' '), /Audio from Bad.*Power from Relay 2/, 'the connections are there as text, too');
     // The boxes move when the font arrives after them.
@@ -635,8 +711,8 @@ test('the setup view is a page of its own whose boxes open the dialogs', async t
     lines.innerHTML = '';
     document.fonts.dispatchEvent(new ui.Event('loadingdone'));
     assert.equal(lines.innerHTML, drawn);
-    ui.eval('showPlayersView()');
-    assert.deepEqual(hidden(), ['logsView', 'setupView']);
+    button('Relay 2').click();
+    assert.equal(ui.location.hash, '#relays');
 });
 
 test('the setup view shows names as text', async t => {
@@ -658,14 +734,14 @@ test('the system settings show and save the connection to Home Assistant', async
         const answer = url === './api/mqtt' ? mqtt : { success: true, message: 'Restart players.', bufferSeconds: 30, playerCount: 1 };
         return { ok: true, json: async () => answer };
     };
-    await ui.eval('openSystemSettingsModal()');
+    await ui.eval('loadSystemSettings()');
     const field = id => ui.document.getElementById(id);
     assert.equal(field('mqttEnabled').checked, true);
     assert.equal(field('mqttHost').value, '10.0.0.2');
     assert.equal(field('mqttPassword').value, '', 'the password never reaches the browser');
     assert.match(field('mqttPassword').placeholder, /unchanged/i);
     assert.match(field('mqttStatus').textContent, /password is wrong/);
-    assert.deepEqual(nameless(field('systemSettingsModal')), []);
+    assert.deepEqual(nameless(field('settingsView')), []);
 
     await ui.eval('saveSystemSettings()');
     const saved = () => sent.filter(([url]) => url === './api/mqtt').at(-1)[1];
@@ -693,7 +769,7 @@ test('the system settings show why saving failed', async t => {
     ui.fetch = async (url, options) => options && url === './api/mqtt'
         ? { ok: false, json: async () => ({ success: false, message: 'Enter the address of the MQTT broker.' }) }
         : { ok: true, json: async () => ({ success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1, enabled: false, host: '', port: 1883, username: '' }) };
-    await ui.eval('openSystemSettingsModal()');
+    await ui.eval('loadSystemSettings()');
     await ui.eval('saveSystemSettings()');
     const message = ui.document.getElementById('systemSaveMessage');
     assert.equal(message.textContent, 'Enter the address of the MQTT broker.');
@@ -746,9 +822,9 @@ test('no visible text is written into the code', async t => {
     const data = setup();
     Object.assign(data.boards[0], { isConnected: false, errorMessage: 'broken' });
     ui.fetch = async url => ({ ok: true, json: async () => ({ '': { version: '1' }, '/cards': data, '/devices': data, '/sinks': data, '/players': data, '/triggers': data })[url.replace('./api', '')] });
-    await ui.eval('showSetupView()');
+    await ui.eval('showPage("setup")');
     assert.ok(document.querySelector('.setup-node'));
-    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID|FLAC|HDMI|USB|MB|kHz|ms|ID: (HID:X|V|G)|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin|MultiSendSpin|ICUSBAUDIO7D|output:analog-surround-71|Küche)(?![A-Za-z_])/g;
+    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID:X|HID|FLAC|HDMI|USB|MB|kHz|ms|V|G|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin|MultiSendSpin|ICUSBAUDIO7D|output:analog-surround-71|Küche)(?![A-Za-z_])/g;
     const left = new Set();
     const check = text => {
         const rest = text.replace(/⟦[^⟦⟧]*⟧/g, ' ').replace(known, '');

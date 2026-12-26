@@ -56,8 +56,7 @@
     "none_text": "Split a sound card with several channels into rooms, or combine outputs that play the same.",
     "reload": "Reload",
     "combined_outputs": "Combined outputs:",
-    "from": "From: {name}",
-    "channel_mapping": "Channels:",
+    "from": "{name}, channels: {channels}",
     "combine_edit": "Edit combined outputs",
     "create": "Create zone",
     "hidden": "hidden",
@@ -114,7 +113,8 @@
     "import": "Import",
     "combine_new": "Combine outputs",
     "remap_new": "Split sound card",
-    "loading": "Loading zones..."
+    "loading": "Loading zones...",
+    "test_tone": "Play a test tone on {name}"
   },
   "common": {
     "card_number": "{name} (card {number})",
@@ -279,7 +279,9 @@
     "reset": "Show again",
     "reset_failed": "Failed to bring back the wizard",
     "reset_done": "The wizard appears when you reload the page.",
-    "skip": "Skip"
+    "skip": "Skip",
+    "heading": "Setup wizard",
+    "intro": "Leads through sound cards, zones, players and relays step by step."
   },
   "cards": {
     "audio_profile": "Audio Profile",
@@ -330,7 +332,8 @@
     "heading": "Sound cards",
     "intro": "Choose what each sound card is used for. The profile decides which outputs it offers.",
     "warning": "Warning:",
-    "warning_text": "Another profile replaces the outputs of the sound card. Players and zones that use them stop until you choose a new output."
+    "warning_text": "Another profile replaces the outputs of the sound card. Players and zones that use them stop until you choose a new output.",
+    "alias_failed": "Failed to save the name"
   },
   "relays": {
     "channel": "Relay {number}",
@@ -344,40 +347,30 @@
     "no_data": "No relay data available",
     "no_hardware": "This system gives no access to USB relay boards.",
     "none": "No relay boards yet. Add one to turn on amps with the music.",
-    "connected": "Connected",
-    "disconnected": "Disconnected",
-    "port_based_hint": "Identified by USB port - may change if moved",
-    "port_based": "Port-based",
+    "port_based_hint": "Recognized by its USB port. Plugged in elsewhere, it counts as a new board.",
     "state": {
       "On": "On",
       "Off": "Off",
       "Unknown": "Unknown"
     },
-    "zone": "Zones",
-    "on_delay": "Turn on after",
-    "on_delay_label": "Turn on after how many seconds",
-    "off_delay": "Turn off after",
-    "off_delay_label": "Turn off after how many seconds",
+    "on_delay": "Turn on after (s)",
+    "off_delay": "Turn off after (s)",
     "override": "Always on",
     "override_hint": "Keeps the relay on, whether music plays or not",
     "override_label": "Relay {number} always on",
-    "turn_on_hint": "Turn relay ON",
     "turn_on": "Turn relay {number} on",
     "on": "On",
-    "turn_off_hint": "Turn relay OFF",
     "turn_off": "Turn relay {number} off",
     "off": "Off",
     "type_virtual": "Virtual",
     "type_gpio": "Local GPIO",
-    "channels": "{count} relays",
-    "serial": " (SN: {number})",
-    "port": "Port: {port}",
+    "port": "USB port: {port}",
     "reconnect": "Reconnect",
-    "startup": "When the program starts:",
-    "all_off": "all off",
-    "all_on": "all on",
-    "no_change": "leave as they are",
-    "shutdown": "When it stops:",
+    "startup": "When the program starts",
+    "all_off": "All off",
+    "all_on": "All on",
+    "no_change": "Leave as they are",
+    "shutdown": "When it stops",
     "behavior_hint": "Applies when MultiSendSpin starts and when it is stopped normally.",
     "virtual_note": "Virtual board — relay state is published via MQTT. MQTT must be enabled and connected for Home Assistant to mirror amp power.",
     "enable_failed": "Failed to save",
@@ -409,7 +402,7 @@
     "remove_zone": "Remove {name}",
     "remove_zone_hint": "Remove zone",
     "add_zone_to": "Add zone to relay {number}",
-    "add_zone": "+ Add zone…",
+    "add_zone": "Add zone…",
     "unassigned": "Not assigned",
     "switch_failed": "Failed to test relay",
     "switch_failed_because": "Failed to test relay: {error}",
@@ -419,9 +412,6 @@
     "all_reconnected": "All boards reconnected",
     "some_reconnected": "Reconnected {count}/{total} boards",
     "board_reconnected": "Relay board reconnected",
-    "total": "Boards: {boards}, relays: {channels}",
-    "found_count": "Boards found: {count}",
-    "connected_count": "Boards connected: {count}",
     "gpio_note_low": "GPIO lines of the relays: {lines} (on at 0 V). They always start off. After the program ends, the hardware decides whether they stay as they are.",
     "gpio_note_high": "GPIO lines of the relays: {lines} (on at 3.3 V). They always start off. After the program ends, the hardware decides whether they stay as they are.",
     "enabled": "Relay control enabled",
@@ -437,11 +427,9 @@
     "heading": "Relays",
     "intro": "Turns amps on as soon as music plays in their zone, and off again after it ends.",
     "enable": "Relay control",
-    "found_none": "Boards found: 0",
-    "connected_none": "Boards connected: 0",
     "add": "Add Relay Board",
-    "add_virtual": "Add Virtual Board",
-    "add_gpio": "Add Local GPIO",
+    "add_virtual": "Virtual board",
+    "add_gpio": "GPIO pins of the Raspberry Pi",
     "available": "Relay boards found",
     "port_warning": "This board is recognized by its USB port. If you plug it in elsewhere, you have to add it again.",
     "display_name_optional": "Name (optional)",
@@ -464,7 +452,12 @@
     "virtual_intro": "A virtual board has no physical hardware. Its relay state is published via MQTT so Home Assistant can mirror amp power automatically.",
     "virtual_name_example": "e.g., Living Room Amp",
     "edit": "Edit Board Settings",
-    "display_name": "Name"
+    "display_name": "Name",
+    "board_connected": "Connected, {type}, relays: {count}",
+    "board_disconnected": "Not connected, {type}, relays: {count}",
+    "id": "ID: {id}",
+    "choose_zone": "Choose zone…",
+    "add_usb": "USB board"
   },
   "build": {
     "full": "Full build: {build}",
@@ -486,10 +479,7 @@
   },
   "players": {
     "device_default": "Default output",
-    "zone_alias": "Zone {name} ({alias})",
     "zone": "Zone {name}",
-    "device_alias": "{name} ({alias})",
-    "device": "{name}",
     "refreshing": "Refreshing...",
     "load_failed": "Failed to fetch players",
     "refreshed_partly": "Players refreshed: {count}. The search for sound cards failed.",
@@ -533,12 +523,9 @@
     "technical": "Technical details",
     "restart": "Restart",
     "format_change": "Change",
-    "volume": "Volume",
     "volume_hint": "Same volume as in Music Assistant",
-    "clock_synced": "Clock synced",
     "searching": "Looking for Music Assistant",
     "reconnecting": "Connecting again (attempt {attempt})",
-    "audio_format": "Audio format: {format}",
     "state": {
       "Starting": "Starting",
       "Connected": "Ready",
@@ -563,7 +550,10 @@
     "resume_hint": "The player itself always comes back. This decides whether the music goes on, too.",
     "format": "Audio format",
     "format_select_device": "Select an output first...",
-    "format_hint": "Higher rates use more memory and network bandwidth. For a Raspberry Pi or Wi-Fi, try FLAC 48 kHz. Changing the format restarts the player."
+    "format_hint": "Higher rates use more memory and network bandwidth. For a Raspberry Pi or Wi-Fi, try FLAC 48 kHz. Changing the format restarts the player.",
+    "device_missing_hint": "Plug in the sound card or switch it on. The player then starts by itself.",
+    "zone_alias": "Zone {name} ({alias})",
+    "device_alias": "{name} ({alias})"
   },
   "details": {
     "zone": "Zone",
@@ -728,7 +718,6 @@
     "save_failed": "Failed to save.",
     "saved": "Saved.",
     "buffer_total": "Total (players: {count})",
-    "heading": "System Settings",
     "buffer": "Audio Buffer Size",
     "buffer_value": "Buffer:",
     "buffer_unit": "seconds",
@@ -753,8 +742,7 @@
   },
   "page": {
     "title": "MultiSendSpin",
-    "name": "MultiSendSpin",
-    "subtitle": "Music in every room with Music Assistant"
+    "name": "MultiSendSpin"
   },
   "nav": {
     "setup": "Overview",
@@ -762,12 +750,13 @@
     "logs": "Logs",
     "diagnostics": "Diagnostics",
     "settings": "Settings",
-    "cards": "Sound cards",
     "zones": "Zones",
     "relays": "Relays",
-    "system": "System",
     "wizard": "Run setup wizard",
-    "wizard_reset": "Show the wizard again on the next visit"
+    "wizard_reset": "Show the wizard again on the next visit",
+    "label": "Pages",
+    "players": "Players",
+    "theme": "Switch between light and dark"
   },
   "confirm": {
     "title": "Confirm",

@@ -194,6 +194,7 @@ async function checkStartupAndRecover() {
     showAlert(t('server_state.reconnected'), 'success', 3000);
     refreshStatus(true);
     refreshDevices();
+    showPage(currentPage);
     checkVersionAndReload();
 }
 
@@ -308,36 +309,13 @@ function getDeviceDisplayName(deviceId) {
     return deviceId;  // Fallback to ID if device not found
 }
 
-/**
- * Get detailed connection info for a device ID.
- * Returns formatted string with Sink/Device prefix and description/alias.
- * @param {string} deviceId - The device ID (sink name)
- * @returns {string} Formatted connection info (e.g., "Sink: zone1 (Left Channel)")
- */
+/** Where a player plays: the zone or sound card, by the name the user gave it. */
 function getConnectionInfo(deviceId) {
     if (!deviceId) return t('players.device_default');
-
     const device = devices.find(d => d.id === deviceId);
     if (!device) return deviceId;
-
-    // Determine if this is a custom sink or hardware device
-    if (device.sinkType) {
-        // Custom sink: show "Sink: name (description)" or just "Sink: name"
-        if (device.alias) {
-            return t('players.zone_alias', { name: device.name, alias: device.alias });
-        }
-        return t('players.zone', { name: device.name });
-    } else {
-        // Hardware device: use device.name directly (already correct from PulseAudio sink description)
-        // (Previous code tried to look up card by cardIndex, but cardIndex is ALSA card number
-        // while card.index is PulseAudio card index - different numbering systems!)
-        const cardName = device.name;
-        // Show "Device: cardName (alias)" or just "Device: cardName"
-        if (device.alias) {
-            return t('players.device_alias', { name: cardName, alias: device.alias });
-        }
-        return t('players.device', { name: cardName });
-    }
+    const name = device.alias || device.name;
+    return device.sinkType ? t('players.zone', { name }) : name;
 }
 
 // XSS protection
@@ -582,21 +560,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await refreshBuildInfo();
 
     // Only load player/device data if startup is already complete
-    if (startupComplete) {
-        setStartupOverlayVisible(false);
-
-        // Load devices/cards first so player cards can display connection info correctly
-        await refreshDevices();
-        await refreshStatus();
-
-        // Check if onboarding wizard should show
-        if (typeof Wizard !== 'undefined') {
-            const shouldShow = await Wizard.shouldShow();
-            if (shouldShow) {
-                await Wizard.show();
-            }
-        }
-    }
+    if (startupComplete) await showStartedProgram();
 
     // Set up volume slider preview
     const volumeSlider = document.getElementById('initialVolume');
@@ -670,19 +634,7 @@ function setupSignalR() {
         if (progress.complete && !startupComplete) {
             startupComplete = true;
             console.log('Startup complete — loading initial data');
-
-            // Hide overlay and show main content
-            setStartupOverlayVisible(false);
-
-            refreshStatus(true);
-            refreshDevices();
-
-            // Check onboarding wizard
-            if (typeof Wizard !== 'undefined') {
-                Wizard.shouldShow().then(shouldShow => {
-                    if (shouldShow) Wizard.show();
-                });
-            }
+            showStartedProgram();
         }
     });
 
@@ -714,9 +666,7 @@ function setupSignalR() {
         console.log('Relay board reconnected:', data);
         showAlert(serverText(data.message) || t('relays.board_reconnected'), 'success', 5000);
 
-        // If triggers modal is open, refresh it
-        const triggersModal = document.getElementById('triggersModal');
-        if (triggersModal && triggersModal.classList.contains('show')) {
+        if (currentPage === 'relays') {
             loadTriggers();
         }
     });
@@ -778,13 +728,7 @@ function setupSignalR() {
                         renderStartupProgress(progress);
                         if (progress.complete) {
                             startupComplete = true;
-                            refreshStatus(true);
-                            refreshDevices();
-                            if (typeof Wizard !== 'undefined') {
-                                Wizard.shouldShow().then(shouldShow => {
-                                    if (shouldShow) Wizard.show();
-                                });
-                            }
+                            showStartedProgram();
                         }
                     }
                 } catch { /* ignore - will retry via polling */ }
@@ -1057,7 +1001,7 @@ async function refreshDevices(currentDeviceId = null) {
                     // Hardware device: device.name is already correct from PulseAudio, but
                     // duplicate cards share it, so add the card number when it repeats.
                     const cardName = hardwareLabel(device);
-                    displayName = device.alias ? t('players.device_alias', { name: cardName, alias: device.alias }) : t('players.device', { name: cardName });
+                    displayName = device.alias ? t('players.device_alias', { name: cardName, alias: device.alias }) : cardName;
                 }
                 if (device.isDefault) displayName += t('players.suffix_default');
                 // Mark hidden/remap devices when shown for edit
@@ -1619,7 +1563,7 @@ async function showPlayerStats(name) {
             </div>
         </div>
         ${player.currentTrack?.title ? `
-        <div class="now-playing-section mt-3 p-3 bg-dark rounded">
+        <div class="now-playing-section mt-3 p-3 bg-body-tertiary rounded">
             <h6 class="text-muted text-uppercase small mb-2"><i class="fas fa-music me-1"></i>${th('details.now_playing')}</h6>
             <div class="d-flex align-items-center">
                 ${player.currentTrack.artworkUrl ? `<img src="${escapeHtml(player.currentTrack.artworkUrl)}" class="rounded me-3" style="width: 60px; height: 60px; object-fit: cover;" alt="${th('details.album_art')}">` : ''}
@@ -1686,12 +1630,10 @@ function renderPlayers() {
 
     if (playerNames.length === 0) {
         container.innerHTML = `
-            <div class="col-12">
-                <div class="empty-state">
-                    <i class="fas fa-volume-mute"></i>
-                    <h4>${th('players.none_title')}</h4>
-                    <p>${th('players.none_text')}</p>
-                </div>
+            <div class="empty-state">
+                <i class="fas fa-volume-mute"></i>
+                <h2>${th('players.none_title')}</h2>
+                <p>${th('players.none_text')}</p>
             </div>
         `;
         return;
@@ -1699,92 +1641,50 @@ function renderPlayers() {
 
     container.innerHTML = playerNames.map(name => {
         const player = players[name];
-        const stateClass = getStateClass(player.state);
-        const stateBadgeClass = getStateBadgeClass(player.state);
+        const id = escapeJsAttr(name);
+        const mute = getPlayerMuteDisplayState(player);
+        const place = getConnectionInfo(player.device);
+        const trouble = STATES_WITH_TROUBLE.includes(player.state) || player.errorMessage;
+        const note = player.state === 'WaitingForDevice' ? t('players.device_missing_hint') : serverText(player.errorMessage);
+        const action = (call, text) => `<li><button type="button" class="dropdown-item" onclick="${call}">${th(text)}</button></li>`;
 
         return `
-            <div class="col-md-6 col-lg-4 mb-3">
-                <div class="card player-card h-100" data-player="${escapeHtml(name)}">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <h5 class="card-title mb-0" title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</h5>
-                            <div class="d-flex">
-                                <button class="btn btn-sm btn-outline-info me-1" onclick="showPlayerStats('${escapeJsString(name)}')" title="${th('players.details')}">
-                                    <i class="fas fa-info-circle"></i>
-                                </button>
-                                <button class="btn btn-sm btn-outline-secondary me-1" onclick="openStatsForNerds('${escapeJsString(name)}')" title="${th('players.technical')}">
-                                    <i class="fas fa-terminal"></i>
-                                </button>
-                                <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="${th('common.more_actions', { name })}">
-                                        <i class="fas fa-ellipsis-v"></i>
-                                    </button>
-                                    <ul class="dropdown-menu">
-                                        <li><a class="dropdown-item" href="#" onclick="openEditPlayerModal('${escapeJsString(name)}'); return false;"><i class="fas fa-edit me-2"></i>${th('common.edit')}</a></li>
-                                        <li><a class="dropdown-item" href="#" onclick="restartPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-sync me-2"></i>${th('players.restart')}</a></li>
-                                        <li><a class="dropdown-item" href="#" onclick="stopPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-stop me-2"></i>${th('players.stop')}</a></li>
-                                        <li><hr class="dropdown-divider"></li>
-                                        <li><a class="dropdown-item text-danger" href="#" onclick="deletePlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-trash me-2"></i>${th('common.delete')}</a></li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="status-container mb-3">
-                            <span class="status-indicator ${stateClass}"></span>
-                            <span class="badge bg-${stateBadgeClass}">${escapeHtml(getStateDisplayName(player))}</span>
-                        </div>
-                        <div class="connection-info text-muted small mb-2"
-                             style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                             title="${escapeHtml(getConnectionInfo(player.device))}">
-                            ${escapeHtml(getConnectionInfo(player.device))}
-                        </div>
-                        <button type="button" class="btn btn-link btn-sm text-start p-0 mb-2"
-                                onclick="openEditPlayerModal('${escapeJsString(name)}', true)">
-                            ${th('players.audio_format', { format: player.receivingFormatLabel || player.preferredFormatLabel || t('players.format_change') })}
-                            <i class="fas fa-edit ms-1" aria-hidden="true"></i>
+            <article class="panel player-card ${player.state === 'Playing' ? 'is-playing' : trouble ? 'has-trouble' : ''}" data-player="${escapeAttr(name)}">
+                <div class="panel-head">
+                    <h2 title="${escapeAttr(player.name)}">${escapeHtml(player.name)}</h2>
+                    <div class="dropdown">
+                        <button type="button" class="icon-button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="${th('common.more_actions', { name })}">
+                            <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
                         </button>
-
-                        <div class="volume-control mb-3 pt-2 border-top">
-                            <div class="d-flex align-items-center mb-1">
-                                <i class="fas fa-volume-up me-1"></i>
-                                <span class="small fw-semibold">${th('players.volume')}</span>
-                                <i class="fas fa-info-circle ms-1 text-muted small volume-tooltip"
-                                   data-bs-toggle="tooltip"
-                                   data-bs-placement="top"
-                                   data-bs-title="${th('players.volume_hint')}"></i>
-                            </div>
-                            <div class="d-flex align-items-center">
-                                <input type="range" class="form-range form-range-sm flex-grow-1 volume-slider" min="0" max="100" value="${player.volume}"
-                                    aria-label="${th('common.volume_of', { name })}"
-                                    onchange="setVolume('${escapeJsString(name)}', this.value)"
-                                    oninput="this.nextElementSibling.textContent = this.value + '%'; setVolumeDebounced('${escapeJsString(name)}', this.value)">
-                                <span class="volume-display ms-2 small">${player.volume}%</span>
-                                <button class="btn card-mute-toggle ms-2"
-                                        title="${escapeAttr(getPlayerMuteDisplayState(player).label)}"
-                                        aria-label="${escapeAttr(getPlayerMuteDisplayState(player).label)} ${escapeAttr(name)}"
-                                        onclick="togglePlayerMute('${escapeJsString(name)}')">
-                                    <i class="fas ${getPlayerMuteDisplayState(player).icon} ${getPlayerMuteDisplayState(player).iconClass}"></i>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="player-status-area">
-                            ${player.isClockSynced ? `
-                                <small class="text-success"><i class="fas fa-clock me-1"></i>${th('players.clock_synced')}</small>
-                            ` : ''}
-                            ${player.errorMessage ? `
-                                <small class="text-danger d-block mt-1 player-error-message" title="${escapeHtml(serverText(player.errorMessage))}"><i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(serverText(player.errorMessage))}</small>
-                            ` : ''}
-                        </div>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            ${action(`openEditPlayerModal('${id}')`, 'common.edit')}
+                            ${action(`showPlayerStats('${id}')`, 'players.details')}
+                            ${action(`openStatsForNerds('${id}')`, 'players.technical')}
+                            ${action(`restartPlayer('${id}')`, 'players.restart')}
+                            ${action(`stopPlayer('${id}')`, 'players.stop')}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><button type="button" class="dropdown-item text-danger" onclick="deletePlayer('${id}')">${th('common.delete')}</button></li>
+                        </ul>
                     </div>
                 </div>
-            </div>
+                <div class="player-state"><i class="fas ${STATE_ICONS[player.state] ?? 'fa-circle'}" aria-hidden="true"></i>${escapeHtml(getStateDisplayName(player))}</div>
+                <div class="player-place">
+                    <span title="${escapeAttr(place)}">${escapeHtml(place)}</span>
+                    <button type="button" class="btn btn-link" onclick="openEditPlayerModal('${id}', true)" title="${th('players.format_change')}">${escapeHtml(player.receivingFormatLabel || player.preferredFormatLabel || t('players.format_change'))}</button>
+                </div>
+                ${note ? `<div class="panel-note" title="${escapeAttr(note)}">${escapeHtml(note)}</div>` : ''}
+                <div class="player-volume" title="${th('players.volume_hint')}">
+                    <button type="button" class="icon-button card-mute-toggle" title="${escapeAttr(mute.label)}" aria-label="${escapeAttr(`${mute.label} ${name}`)}" onclick="togglePlayerMute('${id}')">
+                        <i class="fas ${mute.icon} ${mute.iconClass}" aria-hidden="true"></i>
+                    </button>
+                    <input type="range" class="form-range volume-slider" min="0" max="100" value="${player.volume}" aria-label="${th('common.volume_of', { name })}"
+                        onchange="setVolume('${id}', this.value)"
+                        oninput="this.nextElementSibling.textContent = this.value + '%'; setVolumeDebounced('${id}', this.value)">
+                    <span class="volume-display">${player.volume}%</span>
+                </div>
+            </article>
         `;
     }).join('');
-
-    // Initialize Bootstrap tooltips for the rendered elements
-    initializeTooltips();
 
     // Attach interaction tracking to all volume sliders
     attachSliderInteractionHandlers();
@@ -1856,34 +1756,12 @@ function disposeTooltips() {
     });
 }
 
-/**
- * Initializes Bootstrap tooltips for elements with data-bs-toggle="tooltip"
- */
-function initializeTooltips() {
-    // First dispose any existing tooltips to prevent conflicts
-    disposeTooltips();
 
-    // Then create new tooltip instances
-    const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
-    tooltipTriggerList.forEach(tooltipTriggerEl => {
-        new bootstrap.Tooltip(tooltipTriggerEl);
-    });
-}
-
-function getStateClass(state) {
-    const stateMap = {
-        'Playing': 'status-playing',
-        'Connected': 'status-connected',
-        'Buffering': 'status-buffering',
-        'Starting': 'status-starting',
-        'Connecting': 'status-connecting',
-        'Stopped': 'status-stopped',
-        'Error': 'status-error',
-        'Reconnecting': 'status-connecting',
-        'WaitingForServer': 'status-connecting'
-    };
-    return stateMap[state] || 'status-stopped';
-}
+const STATE_ICONS = {
+    Playing: 'fa-play', Connected: 'fa-check', Starting: 'fa-hourglass-half', Stopped: 'fa-stop',
+    Reconnecting: 'fa-rotate', WaitingForServer: 'fa-magnifying-glass', WaitingForDevice: 'fa-plug'
+};
+const STATES_WITH_TROUBLE = ['Reconnecting', 'WaitingForDevice'];
 
 function getStateBadgeClass(state) {
     const stateMap = {
@@ -2544,16 +2422,7 @@ function updateHeroSection(stats) {
 
 // State
 let customSinks = {};
-let customSinksModal = null;
 
-// Open custom sinks modal
-function openCustomSinksModal() {
-    if (!customSinksModal) {
-        customSinksModal = new bootstrap.Modal(document.getElementById('customSinksModal'));
-    }
-    customSinksModal.show();
-    refreshSinks();
-}
 
 // Refresh custom sinks list
 async function refreshSinks() {
@@ -2587,60 +2456,41 @@ function renderSinks() {
 
     if (sinkNames.length === 0) {
         container.innerHTML = `
-            <div class="text-center py-4">
-                <i class="fas fa-layer-group fa-3x text-muted mb-3 d-block"></i>
-                <h5>${th('zones.none_title')}</h5>
-                <p class="text-muted mb-0">${th('zones.none_text')}</p>
+            <div class="empty-state">
+                <i class="fas fa-layer-group"></i>
+                <h2>${th('zones.none_title')}</h2>
+                <p>${th('zones.none_text')}</p>
             </div>
         `;
         return;
     }
 
-    container.innerHTML = '<div class="row">' + sinkNames.map(name => {
+    container.innerHTML = '<div class="panel-grid">' + sinkNames.map(name => {
         const sink = customSinks[name];
-        const typeIcon = sink.type === 'Combine' ? 'fa-layer-group' : 'fa-random';
-        const typeBadgeClass = sink.type === 'Combine' ? 'bg-info' : 'bg-secondary';
-        const stateBadgeClass = getSinkStateBadgeClass(sink.state);
+        const id = escapeJsAttr(name);
         const isLoaded = sink.state === 'Loaded';
 
         return `
-            <div class="col-md-6 mb-3">
-                <div class="card sink-card h-100">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <h6 class="card-title mb-0" title="${escapeHtml(sink.name)}">
-                                <i class="fas ${typeIcon} me-2 text-muted"></i>
-                                ${escapeHtml(sink.name)}
-                            </h6>
-                            <div class="d-flex">
-                                <button class="btn btn-sm btn-outline-primary me-1"
-                                        id="sink-test-btn-${escapeHtml(name)}"
-                                        onclick="playTestToneForSink('${escapeJsString(name)}')"
-                                        title="${th('common.test_tone')}"
-                                        ${!isLoaded ? 'disabled' : ''}>
-                                    <i class="fas fa-volume-up"></i>
-                                </button>
-                                <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="${th('common.more_actions', { name })}">
-                                        <i class="fas fa-ellipsis-v"></i>
-                                    </button>
-                                    <ul class="dropdown-menu dropdown-menu-end">
-                                        <li><a class="dropdown-item" href="#" onclick="editSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-edit me-2"></i>${th('common.edit')}</a></li>
-                                        <li><a class="dropdown-item" href="#" onclick="reloadSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-sync me-2"></i>${th('zones.reload')}</a></li>
-                                        <li><hr class="dropdown-divider"></li>
-                                        <li><a class="dropdown-item text-danger" href="#" onclick="deleteSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-trash me-2"></i>${th('common.delete')}</a></li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        <span class="badge ${typeBadgeClass} sink-type-badge me-1">${th('zones.type.' + sink.type)}</span>
-                        <span class="badge bg-${stateBadgeClass}">${th('zones.state.' + sink.state)}</span>
-
-                        ${sink.description ? `<p class="text-muted mt-2 mb-0 small">${escapeHtml(sink.description)}</p>` : ''}
+            <article class="panel">
+                <div class="panel-head">
+                    <h2 title="${escapeAttr(sink.name)}">${escapeHtml(sink.description || sink.name)}</h2>
+                    <button type="button" class="icon-button" id="sink-test-btn-${escapeAttr(name)}" onclick="playTestToneForSink('${id}')"
+                            title="${th('common.test_tone')}" aria-label="${th('zones.test_tone', { name })}" ${isLoaded ? '' : 'disabled'}>
+                        <i class="fas fa-volume-up" aria-hidden="true"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button type="button" class="icon-button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="${th('common.more_actions', { name })}">
+                            <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><button type="button" class="dropdown-item" onclick="editSink('${id}')">${th('common.edit')}</button></li>
+                            <li><button type="button" class="dropdown-item" onclick="reloadSink('${id}')">${th('zones.reload')}</button></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><button type="button" class="dropdown-item text-danger" onclick="deleteSink('${id}')">${th('common.delete')}</button></li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="${isLoaded ? 'text-muted' : 'text-danger'}">${th('zones.type.' + sink.type)}, ${th('zones.state.' + sink.state)}</div>
 
                         ${sink.slaves && sink.slaves.length > 0 ? `
                             <div class="mt-2">
@@ -2651,51 +2501,21 @@ function renderSinks() {
                             </div>
                         ` : ''}
 
-                        ${sink.masterSink ? `
-                            <div class="mt-2">
-                                <small class="text-muted"><i class="fas fa-arrow-right me-1"></i>${th('zones.from', { name: getDeviceDisplayName(sink.masterSink) })}</small>
-                            </div>
-                        ` : ''}
-
-                        ${sink.channelMap && sink.channelMap.length > 0 ? `
-                            <div class="channel-mapping mt-2">
-                                <small class="text-muted d-block mb-1"><i class="fas fa-random me-1"></i>${th('zones.channel_mapping')}</small>
-                                ${sink.channelMap.map(m => `
-                                    <div class="channel-mapping-row">
-                                        <span>${formatChannelName(m.outputChannel)}</span>
-                                        <span class="text-muted">←</span>
-                                        <span>${formatChannelName(m.sourceChannel)}</span>
-                                    </div>
-                                `).join('')}
-                            </div>
-                        ` : ''}
-
-                        ${isLoaded ? `
-                            <div class="mt-3 sink-volume-row">
-                                <div class="d-flex align-items-center gap-2">
-                                    <i class="fas fa-volume-down text-muted" style="width:14px;"></i>
-                                    <input type="range" class="form-range flex-grow-1" min="0" max="100" step="1"
-                                           id="sink-vol-${escapeHtml(name)}"
-                                           value="${sink.volume != null ? sink.volume : 100}"
-                                           oninput="onSinkVolumeInput(this, '${escapeJsString(name)}')"
-                                           onchange="setSinkVolume('${escapeJsString(name)}', this.value)"
-                                           aria-label="${th('common.volume_of', { name })}">
-                                    <i class="fas fa-volume-up text-muted" style="width:14px;"></i>
-                                    <span class="text-muted small sink-vol-label" id="sink-vol-label-${escapeHtml(name)}" style="min-width:38px;text-align:right;">${sink.volume != null ? sink.volume : 100}%</span>
-                                </div>
-                            </div>
-                        ` : ''}
-
-                        ${sink.errorMessage ? `
-                            <div class="mt-2">
-                                <small class="text-danger player-error-message" title="${escapeHtml(serverText(sink.errorMessage))}">
-                                    <i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(serverText(sink.errorMessage))}
-                                </small>
-                            </div>
-                        ` : ''}
+                ${sink.masterSink ? `<div class="text-muted small mb-2">${escapeHtml(t('zones.from', {
+                    name: getDeviceDisplayName(sink.masterSink),
+                    channels: (sink.channelMappings ?? []).map(mapping => formatChannelName(mapping.masterChannel)).join(', ')
+                }))}</div>` : ''}
+                ${sink.errorMessage ? `<div class="panel-note">${escapeHtml(serverText(sink.errorMessage))}</div>` : ''}
+                ${isLoaded ? `
+                    <div class="player-volume">
+                        <i class="fas fa-volume-up text-muted" aria-hidden="true"></i>
+                        <input type="range" class="form-range" min="0" max="100" step="1" id="sink-vol-${escapeAttr(name)}" value="${sink.volume ?? 100}"
+                               aria-label="${th('common.volume_of', { name })}"
+                               oninput="onSinkVolumeInput(this, '${id}')" onchange="setSinkVolume('${id}', this.value)">
+                        <span class="volume-display" id="sink-vol-label-${escapeAttr(name)}">${sink.volume ?? 100}%</span>
                     </div>
-                </div>
-            </div>
+                ` : ''}
+            </article>
         `;
     }).join('') + '</div>';
 }
@@ -2800,11 +2620,6 @@ let importSinksModalInstance = null;
 
 // Open Combine Sink Modal (editData is optional - if provided, we're editing)
 function openCombineSinkModal(editData = null) {
-    // Hide parent modal to avoid stacking issues
-    if (customSinksModal) {
-        customSinksModal.hide();
-    }
-
     // Track if editing
     editingCombineSink = editData;
 
@@ -2854,9 +2669,6 @@ function openCombineSinkModal(editData = null) {
         // Set up the hidden event handler once
         modalEl.addEventListener('hidden.bs.modal', () => {
             editingCombineSink = null; // Clear edit state
-            if (customSinksModal) {
-                customSinksModal.show();
-            }
         });
     }
     combineSinkModalInstance.show();
@@ -2864,11 +2676,6 @@ function openCombineSinkModal(editData = null) {
 
 // Open Remap Sink Modal (editData is optional - if provided, we're editing)
 function openRemapSinkModal(editData = null) {
-    // Hide parent modal to avoid stacking issues
-    if (customSinksModal) {
-        customSinksModal.hide();
-    }
-
     // Track if editing
     editingRemapSink = editData;
 
@@ -2958,9 +2765,6 @@ function openRemapSinkModal(editData = null) {
         // Set up the hidden event handler once
         modalEl.addEventListener('hidden.bs.modal', () => {
             editingRemapSink = null; // Clear edit state
-            if (customSinksModal) {
-                customSinksModal.show();
-            }
         });
     }
     remapSinkModalInstance.show();
@@ -3351,11 +3155,6 @@ async function playChannelTestTone(channel) {
 
 // Open import modal
 async function openImportModal() {
-    // Hide parent modal to avoid stacking issues
-    if (customSinksModal) {
-        customSinksModal.hide();
-    }
-
     const list = document.getElementById('importSinksList');
     const empty = document.getElementById('importEmpty');
     const unavailable = document.getElementById('importUnavailable');
@@ -3372,12 +3171,6 @@ async function openImportModal() {
     const modalEl = document.getElementById('importSinksModal');
     if (!importSinksModalInstance) {
         importSinksModalInstance = new bootstrap.Modal(modalEl);
-        // Re-show parent modal when this one closes
-        modalEl.addEventListener('hidden.bs.modal', () => {
-            if (customSinksModal) {
-                customSinksModal.show();
-            }
-        });
     }
     importSinksModalInstance.show();
 
@@ -3460,70 +3253,17 @@ async function importSelectedSinks() {
 // SOUND CARDS CONFIGURATION
 // ============================================
 
-let soundCardsModal = null;
 let soundCards = [];
 let soundCardDevices = []; // Devices associated with sound cards
-let pendingDeviceAliases = {}; // Track pending alias changes: { deviceId: newAlias }
 let expandedDeviceState = null; // Track which device accordion is expanded (single value - only one at a time)
 
-// Open the sound cards configuration modal
-async function openSoundCardsModal() {
-    if (!soundCardsModal) {
-        soundCardsModal = new bootstrap.Modal(document.getElementById('soundCardsModal'));
-        // Save aliases and reset accordion state when modal is closed
-        document.getElementById('soundCardsModal').addEventListener('hidden.bs.modal', () => {
-            saveDeviceAliases();
-            expandedDeviceState = null;
-        });
-    }
 
-    // Clear pending aliases when opening
-    pendingDeviceAliases = {};
-    soundCardsModal.show();
-    await loadSoundCards();
-}
 
-// Mark a device alias as changed (called from input onchange)
-function markDeviceAliasChanged(input) {
-    const deviceId = input.dataset.deviceId;
-    const originalAlias = input.dataset.originalAlias;
-    const newAlias = input.value.trim();
-
-    // Only track if the alias actually changed
-    if (newAlias !== originalAlias) {
-        pendingDeviceAliases[deviceId] = newAlias;
-    } else {
-        delete pendingDeviceAliases[deviceId];
-    }
-}
-
-// Handle keydown in alias input - stop propagation to prevent accordion toggle
-async function handleAliasKeydown(event, input) {
-    // Always stop propagation to prevent accordion from reacting to keys (especially spacebar)
+// The name field sits inside the button that folds the card, so its keys must not reach that button.
+function handleAliasKeydown(event, input) {
     event.stopPropagation();
-
     if (event.key === 'Enter') {
         event.preventDefault();
-
-        const deviceId = input.dataset.deviceId;
-        const newAlias = input.value.trim();
-
-        // Save immediately
-        try {
-            await fetch(`./api/devices/${encodeURIComponent(deviceId)}/alias`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ alias: newAlias || null })
-            });
-            // Update the original alias so it won't be re-saved on modal close
-            input.dataset.originalAlias = newAlias;
-            // Remove from pending since we just saved it
-            delete pendingDeviceAliases[deviceId];
-        } catch (error) {
-            console.error(`Failed to save alias for device ${deviceId}:`, error);
-        }
-
-        // Exit edit mode (like clicking outside)
         input.blur();
     }
 }
@@ -3568,36 +3308,25 @@ function handleDeviceAccordionKeydown(event) {
     }
 }
 
-// Save all pending device aliases using existing device alias API
-async function saveDeviceAliases() {
-    const entries = Object.entries(pendingDeviceAliases);
-    if (entries.length === 0) {
-        return;
+async function saveDeviceAlias(input) {
+    try {
+        const response = await fetch(`./api/devices/${encodeURIComponent(input.dataset.deviceId)}/alias`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ alias: input.value.trim() || null })
+        });
+        if (!response.ok) throw new Error(serverText((await response.json()).message) || t('cards.alias_failed'));
+        // The players and zones show the new name, too
+        await refreshDevices();
+    } catch (error) {
+        console.error('Failed to save the name of a sound card:', error);
+        showAlert(error.message, 'danger');
     }
-
-    for (const [deviceId, alias] of entries) {
-        try {
-            await fetch(`./api/devices/${encodeURIComponent(deviceId)}/alias`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ alias: alias || null })
-            });
-        } catch (error) {
-            console.error(`Failed to save alias for device ${deviceId}:`, error);
-        }
-    }
-
-    // Clear pending after save
-    pendingDeviceAliases = {};
-
-    // Refresh global devices so hardware dropdowns show updated aliases
-    await refreshDevices();
 }
 
 // Load sound cards and their associated devices from API
 async function loadSoundCards() {
     const container = document.getElementById('soundCardsContainer');
-    const modalBody = document.querySelector('#soundCardsModal .modal-body');
 
     // Save expanded device state BEFORE replacing with loading spinner
     // Only capture from DOM if we have an existing state (i.e., refreshing within open modal)
@@ -3614,18 +3343,6 @@ async function loadSoundCards() {
             expandedDeviceState = null;
         }
     }
-
-    // Save scroll position
-    const scrollTop = modalBody ? modalBody.scrollTop : 0;
-
-    container.innerHTML = `
-        <div class="text-center py-4">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">${th('common.loading')}</span>
-            </div>
-            <p class="mt-2 text-muted">${th('cards.loading')}</p>
-        </div>
-    `;
 
     try {
         // Fetch both cards and devices in parallel
@@ -3647,7 +3364,7 @@ async function loadSoundCards() {
         soundCards = cardsData.cards || [];
         soundCardDevices = devicesData.devices || [];
 
-        renderSoundCards(scrollTop);
+        renderSoundCards();
     } catch (error) {
         console.error('Error loading sound cards:', error);
         container.innerHTML = `
@@ -3660,9 +3377,8 @@ async function loadSoundCards() {
 }
 
 // Render sound cards list as accordion
-function renderSoundCards(savedScrollTop = 0) {
+function renderSoundCards() {
     const container = document.getElementById('soundCardsContainer');
-    const modalBody = document.querySelector('#soundCardsModal .modal-body');
 
     if (soundCards.length === 0) {
         container.innerHTML = `
@@ -3750,9 +3466,8 @@ function renderSoundCards(savedScrollTop = 0) {
                                        placeholder="${th('cards.alias')}" aria-label="${th('cards.alias_for', { name: deviceName })}"
                                        value="${escapeHtml(deviceAlias)}"
                                        data-device-id="${escapeHtml(deviceId)}"
-                                       data-original-alias="${escapeHtml(deviceAlias)}"
                                        ${deviceId ? '' : `disabled title="${th('cards.no_device')}"`}
-                                       onchange="markDeviceAliasChanged(this)"
+                                       onchange="return saveDeviceAlias(this)"
                                        onkeydown="handleAliasKeydown(event, this)">
                             </span>
                             <div class="device-header-profile">
@@ -3889,13 +3604,6 @@ function renderSoundCards(savedScrollTop = 0) {
     // Update expandedDeviceState to match current DOM state if we auto-expanded
     if (shouldAutoExpand) {
         expandedDeviceState = soundCards[0].index.toString();
-    }
-
-    // Restore scroll position
-    if (modalBody && savedScrollTop > 0) {
-        requestAnimationFrame(() => {
-            modalBody.scrollTop = savedScrollTop;
-        });
     }
 
     // Check HID button availability for each card
@@ -4318,33 +4026,69 @@ let logsAutoScroll = true;
 let logsLiveStream = true;
 let logSearchTimeout = null;
 
-function showView(id) {
-    for (const view of ['playersView', 'logsView', 'setupView']) {
-        document.getElementById(view).classList.toggle('d-none', view !== id);
+// Each page has an address (#relays) and a part of the document (relaysView).
+const PAGES = {
+    players: {},
+    setup: { open: () => openSetup(), close: () => clearInterval(setupTimer) },
+    zones: { open: refreshSinks },
+    relays: {
+        open() {
+            triggersRefreshInterval = setInterval(refreshTriggersState, 2000);
+            return loadTriggers();
+        },
+        close() {
+            clearInterval(triggersRefreshInterval);
+            triggersRefreshInterval = null;
+        }
+    },
+    settings: { open: () => Promise.all([loadSoundCards(), loadSystemSettings()]) },
+    logs: {
+        open() {
+            logsData = [];
+            logsSkip = 0;
+            setupLogsSignalR();
+            return refreshLogs();
+        },
+        close() {
+            logsConnection?.stop();
+            logsConnection = null;
+        }
     }
-    if (location.hash && id !== 'setupView') history.replaceState(null, '', location.pathname + location.search);
+};
+let currentPage = 'players';
+
+function showPage(name) {
+    PAGES[currentPage].close?.();
+    currentPage = name;
+    for (const page in PAGES) document.getElementById(`${page}View`).classList.toggle('d-none', page !== name);
+    for (const link of document.querySelectorAll('.nav-page')) {
+        if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+    if ((location.hash || '#players') !== `#${name}`) location.hash = name;
+    window.scrollTo(0, 0);
+    return PAGES[name].open?.();
 }
 
-// Switch to logs view
-function showLogsView() {
-    showView('logsView');
+const pageOfAddress = () => Object.hasOwn(PAGES, location.hash.slice(1)) ? location.hash.slice(1) : 'players';
+// The navigation consists of links, so the browser's back button works, too.
+window.addEventListener('hashchange', () => {
+    if (pageOfAddress() !== currentPage) showPage(pageOfAddress());
+});
 
-    // Initialize logs
-    logsData = [];
-    logsSkip = 0;
-    refreshLogs();
-    setupLogsSignalR();
+// The pages show nothing useful before the sound cards, zones and players are there.
+async function showStartedProgram() {
+    setStartupOverlayVisible(false);
+    // Outputs first, because the players and zones show their names
+    await refreshDevices();
+    await Promise.all([showPage(pageOfAddress()), refreshStatus(true)]);
+    if (typeof Wizard !== 'undefined' && await Wizard.shouldShow()) await Wizard.show();
 }
 
-// Switch back to players view
-function showPlayersView() {
-    showView('playersView');
-
-    // Cleanup SignalR connection
-    if (logsConnection) {
-        logsConnection.stop();
-        logsConnection = null;
-    }
+function toggleTheme() {
+    const root = document.documentElement;
+    root.dataset.bsTheme = root.dataset.bsTheme === 'dark' ? 'light' : 'dark';
+    setSetting('theme', root.dataset.bsTheme);
 }
 
 // Setup SignalR for log streaming
@@ -4744,7 +4488,6 @@ document.addEventListener('DOMContentLoaded', () => {
 // 12V TRIGGERS CONFIGURATION (Multi-Board Support)
 // ============================================
 
-let triggersModal = null;
 let addBoardModal = null;
 let triggersData = null;
 let customSinksList = [];
@@ -4753,26 +4496,6 @@ let ftdiDevicesData = null;
 let triggersRefreshInterval = null;
 let triggersOperationCount = 0; // Counter to prevent refresh interval from clobbering state during overlapping operations
 
-// Open the triggers configuration modal
-async function openTriggersModal() {
-    if (!triggersModal) {
-        triggersModal = new bootstrap.Modal(document.getElementById('triggersModal'));
-
-        // Set up auto-refresh when modal is shown/hidden
-        document.getElementById('triggersModal').addEventListener('shown.bs.modal', () => {
-            triggersRefreshInterval = setInterval(refreshTriggersState, 2000);
-        });
-        document.getElementById('triggersModal').addEventListener('hidden.bs.modal', () => {
-            if (triggersRefreshInterval) {
-                clearInterval(triggersRefreshInterval);
-                triggersRefreshInterval = null;
-            }
-        });
-    }
-
-    triggersModal.show();
-    await loadTriggers();
-}
 
 // Refresh only the trigger states (lightweight update without full reload)
 async function refreshTriggersState() {
@@ -4798,38 +4521,9 @@ async function refreshTriggersState() {
     }
 }
 
-// Track which accordion boards are expanded (persists across loadTriggers calls)
-let expandedBoardsState = new Set();
-// Track scroll position for triggers modal (persists across loadTriggers calls)
-let triggersScrollPosition = 0;
-
 // Load triggers status and custom sinks from API
 async function loadTriggers() {
     const container = document.getElementById('triggersContainer');
-    const modalBody = document.querySelector('#triggersModal .modal-body');
-
-    // Save scroll position BEFORE replacing with loading spinner
-    if (modalBody) {
-        triggersScrollPosition = modalBody.scrollTop;
-    }
-
-    // Save expanded boards state BEFORE replacing with loading spinner
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoardsState.add(match[1]);
-        }
-    });
-
-    container.innerHTML = `
-        <div class="text-center py-4">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">${th('common.loading')}</span>
-            </div>
-            <p class="mt-2 text-muted">${th('relays.loading')}</p>
-        </div>
-    `;
-
     try {
         const [triggersResponse, sinksResponse, devicesResponse] = await Promise.all([
             fetch('./api/triggers'),
@@ -4865,42 +4559,10 @@ async function loadTriggers() {
     }
 }
 
-// Render triggers list (multi-board accordion)
 function renderTriggers() {
     const container = document.getElementById('triggersContainer');
     const enabledCheckbox = document.getElementById('triggersEnabled');
-    const foundBadge = document.getElementById('triggerFoundBadge');
-    const connectedBadge = document.getElementById('triggerConnectedBadge');
     const errorDiv = document.getElementById('triggersError');
-    const errorText = document.getElementById('triggersErrorText');
-    const totalChannelsSpan = document.getElementById('triggersTotalChannels');
-
-    // Save scroll position of modal body before re-rendering
-    // Use saved position from loadTriggers if available (DOM was cleared by loading spinner)
-    const modalBody = document.querySelector('#triggersModal .modal-body');
-    const currentScrollTop = modalBody ? modalBody.scrollTop : 0;
-    const scrollTop = currentScrollTop > 0 ? currentScrollTop : triggersScrollPosition;
-    // Reset the saved position after using it
-    triggersScrollPosition = 0;
-
-    // Save which accordion items are currently expanded (by boardId)
-    // First check the current DOM, then fall back to the global state (for when DOM was cleared by loading spinner)
-    const expandedBoards = new Set();
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        // Extract boardId from the element id (format: board-{boardIdSafe})
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoards.add(match[1]);
-        }
-    });
-
-    // If no expanded boards found in DOM, use the global saved state
-    if (expandedBoards.size === 0 && expandedBoardsState.size > 0) {
-        expandedBoardsState.forEach(id => expandedBoards.add(id));
-    }
-
-    // Update global state to match current state (for next loadTriggers call)
-    expandedBoardsState = new Set(expandedBoards);
 
     if (!triggersData) {
         container.innerHTML = '<div class="text-center py-4 text-muted">' + th('relays.no_data') + '</div>';
@@ -4908,272 +4570,116 @@ function renderTriggers() {
     }
 
     const noHardware = ftdiDevicesData && !ftdiDevicesData.libraryAvailable && ftdiDevicesData.count === 0;
-    const noDevicesDetected = ftdiDevicesData && ftdiDevicesData.libraryAvailable && ftdiDevicesData.count === 0;
-
-    // Update enabled checkbox
     enabledCheckbox.checked = triggersData.enabled;
     enabledCheckbox.disabled = noHardware;
-
-    // Update total channels
-    if (totalChannelsSpan) {
-        totalChannelsSpan.textContent = triggersData.boards.length > 0
-            ? t('relays.total', { channels: triggersData.totalChannels, boards: triggersData.boards.length })
-            : '';
-    }
-
-    // Update status badges - show both "Found" and "Connected" counts
-    const detectedDeviceCount = ftdiDevicesData?.count || 0;
-
-    // "N Devices Found" badge
-    if (noHardware) {
-        foundBadge.classList.add('d-none');
-    } else {
-        foundBadge.classList.remove('d-none');
-        foundBadge.textContent = t('relays.found_count', { count: detectedDeviceCount });
-        foundBadge.className = `badge ${detectedDeviceCount > 0 ? 'bg-info' : 'bg-secondary'} me-2`;
-    }
-
-    // "N Devices Connected" badge
-    const configuredCount = triggersData.boards.length;
-    const connectedCount = triggersData.boards.filter(b => b.isConnected).length;
-
-    if (configuredCount === 0 || noHardware || !triggersData.enabled) {
-        connectedBadge.classList.add('d-none');
-    } else {
-        connectedBadge.classList.remove('d-none');
-        connectedBadge.textContent = t('relays.connected_count', { count: connectedCount });
-
-        let connectedClass = 'bg-success';
-        if (connectedCount === 0) {
-            connectedClass = 'bg-danger';
-        } else if (connectedCount < configuredCount) {
-            connectedClass = 'bg-warning';
-        }
-        connectedBadge.className = `badge ${connectedClass}`;
-    }
-
-    // Show/hide error - only show when truly no hardware support
-    if (noHardware) {
-        errorDiv.classList.remove('d-none');
-        errorText.textContent = t('relays.no_hardware');
-    } else {
-        errorDiv.classList.add('d-none');
-    }
+    errorDiv.classList.toggle('d-none', !noHardware);
+    document.getElementById('triggersErrorText').textContent = noHardware ? t('relays.no_hardware') : '';
 
     // Expose the current sink list to chip-picker handlers (and the wizard).
     triggerSinksList = customSinksList;
 
-    // Build accordion for each board
     if (triggersData.boards.length === 0) {
         container.innerHTML = `
-            <div class="text-center py-4 text-muted">
-                <i class="fas fa-plug fa-2x mb-2"></i>
+            <div class="empty-state">
+                <i class="fas fa-plug"></i>
                 <p>${th('relays.none')}</p>
             </div>
         `;
         return;
     }
 
-    // Only auto-expand first item if there's exactly 1 board AND no saved state
-    const shouldAutoExpand = triggersData.boards.length === 1 && expandedBoards.size === 0;
+    const controlsDisabled = noHardware || !triggersData.enabled;
+    const focused = document.activeElement?.id;
+    container.innerHTML = triggersData.boards.map(board => renderBoard(board, controlsDisabled)).join('');
+    if (focused) document.getElementById(focused)?.focus();
+}
 
-    const accordionHtml = triggersData.boards.map((board, index) => {
-        const boardId = escapeHtml(board.boardId);
-        const boardIdSafe = board.boardId.replace(/[^a-zA-Z0-9]/g, '_');
-        // Preserve expanded state: use saved state, or auto-expand single item
-        const isExpanded = expandedBoards.has(boardIdSafe) || (shouldAutoExpand && index === 0);
-        const controlsDisabled = noHardware || !triggersData.enabled;
-        const testButtonsDisabled = controlsDisabled || !board.isConnected;
+function renderBoard(board, controlsDisabled) {
+    const boardId = escapeJsAttr(board.boardId);
+    const boardIdSafe = board.boardId.replace(/[^a-zA-Z0-9]/g, '_');
+    const name = board.displayName || board.boardId;
+    const type = { Ftdi: 'FTDI', UsbHid: 'HID', Lcus: 'LCUS', Virtual: t('relays.type_virtual'), Gpio: t('relays.type_gpio') }[board.boardType] ?? board.boardType;
+    const behavior = (setting, values) => `
+        <label for="${setting}-${boardIdSafe}">${th(`relays.${setting}`)}</label>
+        <select id="${setting}-${boardIdSafe}" class="form-select" onchange="updateBoardBehavior('${boardId}', '${setting}Behavior', this.value)">
+            ${values.map(([value, text]) => `<option value="${value}" ${board[`${setting}Behavior`] === value ? 'selected' : ''}>${th(text)}</option>`).join('')}
+        </select>`;
+    const offOrOn = [['AllOff', 'relays.all_off'], ['AllOn', 'relays.all_on']];
 
-        // Connection status icon - green link for connected, red broken link for disconnected
-        const boardStatusIcon = board.isConnected
-            ? '<i class="fas fa-link text-success" title="' + th('relays.connected') + '"></i>'
-            : '<i class="fas fa-link-slash text-danger" title="' + th('relays.disconnected') + '"></i>';
-        const portWarning = board.isPortBased
-            ? '<span class="badge bg-warning text-dark ms-1" title="' + th('relays.port_based_hint') + '"><i class="fas fa-exclamation-triangle"></i> ' + th('relays.port_based') + '</span>'
-            : '';
-
-        const isVirtualBoard = board.boardType === 'Virtual';
-
-        const channelsHtml = board.triggers.map(trigger => {
-            const isOn = trigger.relayState === 'On';
-            const activeStatus = isOn
-                ? '<span class="badge bg-success ms-1">' + th('relays.state.On') + '</span>'
-                : '<span class="badge bg-secondary ms-1">' + th('relays.state.Off') + '</span>';
-            const onBtnClass = isOn ? 'btn btn-success btn-sm' : 'btn btn-outline-secondary btn-sm';
-            const offBtnClass = !isOn && trigger.relayState === 'Off' ? 'btn btn-secondary btn-sm' : 'btn btn-outline-secondary btn-sm';
-            const overrideChecked = trigger.isOverridden ? 'checked' : '';
-
-            return `
-                <tr>
-                    <td>
-                        <span class="badge bg-primary">${th('relays.channel', { number: trigger.channel })}</span>
-                        ${activeStatus}
-                    </td>
-                    <td data-label="${th('relays.zone')}">
-                        <div id="trigger-sink-${boardIdSafe}-${trigger.channel}"
-                             class="trigger-sink-picker">
-                            ${renderSinkChips(boardId, trigger.channel, trigger.customSinkNames, customSinksList, controlsDisabled)}
-                        </div>
-                    </td>
-                    <td data-label="${th('relays.on_delay')}">
-                        <div class="input-group input-group-sm" style="min-width: 9rem;">
-                            <input type="number" class="form-control" aria-label="${th('relays.on_delay_label')}"
-                                   id="trigger-on-delay-${boardIdSafe}-${trigger.channel}"
-                                   value="${trigger.onDelaySeconds ?? 0}"
-                                   min="0" max="3600" step="0.1"
-                                   onchange="saveTriggerSinks('${boardId}', ${trigger.channel})"
-                                   ${controlsDisabled ? 'disabled' : ''}>
-                            <span class="input-group-text">s</span>
-                        </div>
-                    </td>
-                    <td data-label="${th('relays.off_delay')}">
-                        <div class="input-group input-group-sm" style="min-width: 8rem;">
-                            <input type="number" class="form-control"
-                                   aria-label="${th('relays.off_delay_label')}"
-                                   id="trigger-delay-${boardIdSafe}-${trigger.channel}"
-                                   value="${trigger.offDelaySeconds}"
-                                   min="0" max="3600" step="1"
-                                   onchange="saveTriggerSinks('${boardId}', ${trigger.channel})"
-                                   ${controlsDisabled ? 'disabled' : ''}>
-                            <span class="input-group-text">s</span>
-                        </div>
-                    </td>
-                    <td data-label="${th('relays.override')}">
-                        <div class="form-check form-switch mb-0" title="${th('relays.override_hint')}">
-                            <input class="form-check-input" type="checkbox" role="switch" aria-label="${th('relays.override_label', { number: trigger.channel })}"
-                                   id="trigger-override-${boardIdSafe}-${trigger.channel}"
-                                   ${overrideChecked}
-                                   ${controlsDisabled ? 'disabled' : ''}
-                                   onchange="setChannelOverride('${boardId}', ${trigger.channel}, this.checked)">
-                            <label class="form-check-label small text-muted" for="trigger-override-${boardIdSafe}-${trigger.channel}">${th('relays.override')}</label>
-                        </div>
-                    </td>
-                    <td class="text-end" style="white-space: nowrap;">
-                        <button class="${onBtnClass}"
-                                onclick="testTrigger('${boardId}', ${trigger.channel}, true)"
-                                title="${th('relays.turn_on_hint')}" aria-label="${th('relays.turn_on', { number: trigger.channel })}"
-                                ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> ${th('relays.on')}</span>
-                        </button>
-                        <button class="${offBtnClass}"
-                                onclick="testTrigger('${boardId}', ${trigger.channel}, false)"
-                                title="${th('relays.turn_off_hint')}" aria-label="${th('relays.turn_off', { number: trigger.channel })}"
-                                ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> ${th('relays.off')}</span>
-                        </button>
-                    </td>
-                </tr>
-            `;
-        }).join('');
-
-        // Board type badge
-        const boardTypeLabel = board.boardType === 'Ftdi' ? 'FTDI'
-            : board.boardType === 'UsbHid' ? 'HID'
-            : board.boardType === 'Virtual' ? t('relays.type_virtual')
-            : board.boardType === 'Gpio' ? t('relays.type_gpio')
-            : board.boardType;
-        const boardTypeBadgeClass = board.boardType === 'Ftdi' ? 'bg-primary'
-            : board.boardType === 'Virtual' ? 'bg-purple text-white'
-            : 'bg-info';
-        const boardTypeBadge = board.boardType
-            ? `<span class="badge ${boardTypeBadgeClass} ms-2" style="${board.boardType === 'Virtual' ? 'background-color:#6f42c1' : ''}">${boardTypeLabel}</span>`
-            : '';
-
-        return `
-            <div class="accordion-item">
-                <h2 class="accordion-header">
-                    <button class="accordion-button ${isExpanded ? '' : 'collapsed'}" type="button"
-                            data-bs-toggle="collapse" data-bs-target="#board-${boardIdSafe}">
-                        <span class="me-2"><i class="fas fa-microchip"></i></span>
-                        <span class="fw-bold trigger-board-name" title="${escapeHtml(board.displayName || board.boardId)}">${escapeHtml(board.displayName || board.boardId)}</span>
-                        ${boardTypeBadge}
-                        <span class="ms-2">${boardStatusIcon}</span>
-                        ${portWarning}
-                        <span class="ms-auto me-3 small text-muted">${th('relays.channels', { count: board.channelCount })}</span>
+    return `
+        <section class="panel relay-board">
+            <div class="panel-head">
+                <h2 title="${escapeAttr(name)}">${escapeHtml(name)}</h2>
+                <div class="dropdown">
+                    <button type="button" class="icon-button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="${th('common.more_actions', { name })}">
+                        <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
                     </button>
-                </h2>
-                <div id="board-${boardIdSafe}" class="accordion-collapse collapse ${isExpanded ? 'show' : ''}"
-                     data-bs-parent="#triggersContainer">
-                    <div class="accordion-body">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <div class="small text-muted">
-                                <i class="fas fa-fingerprint me-1"></i> ID: ${boardId}
-                                ${board.boardType === 'Ftdi' && board.serialNumber ? th('relays.serial', { number: board.serialNumber }) : ''}
-                                ${board.usbPath ? `<span class="ms-2"><i class="fas fa-usb me-1"></i> ${th('relays.port', { port: board.usbPath })}</span>` : ''}
-                            </div>
-                            <div>
-                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="reconnectBoard('${boardId}')" title="${th('relays.reconnect')}">
-                                    <i class="fas fa-sync-alt"></i>
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="editBoard('${boardId}')" title="${th('common.edit')}">
-                                    <i class="fas fa-cog"></i>
-                                </button>
-                                <button class="btn btn-outline-danger btn-sm" onclick="removeBoard('${boardId}')" title="${th('common.remove')}">
-                                    <i class="fas fa-trash"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="d-flex align-items-center mb-2 small flex-wrap gap-2">
-                            <div class="d-flex align-items-center">
-                                <label class="text-muted me-2" for="startup-${boardIdSafe}">
-                                    <i class="fas fa-power-off me-1"></i>${th('relays.startup')}
-                                </label>
-                                <select id="startup-${boardIdSafe}" class="form-select form-select-sm" style="width: auto;"
-                                        onchange="updateBoardBehavior('${boardId}', 'startupBehavior', this.value)">
-                                    <option value="AllOff">${th('relays.all_off')}</option>
-                                    <option value="AllOn" ${board.startupBehavior === 'AllOn' ? 'selected' : ''}>${th('relays.all_on')}</option>
-                                </select>
-                            </div>
-                            <div class="d-flex align-items-center">
-                                <label class="text-muted me-2" for="shutdown-${boardIdSafe}">
-                                    <i class="fas fa-stop-circle me-1"></i>${th('relays.shutdown')}
-                                </label>
-                                <select id="shutdown-${boardIdSafe}" class="form-select form-select-sm" style="width: auto;"
-                                        onchange="updateBoardBehavior('${boardId}', 'shutdownBehavior', this.value)">
-                                    <option value="AllOff" ${board.shutdownBehavior === 'AllOff' ? 'selected' : ''}>${th('relays.all_off')}</option>
-                                    <option value="AllOn" ${board.shutdownBehavior === 'AllOn' ? 'selected' : ''}>${th('relays.all_on')}</option>
-                                    <option value="NoChange" ${board.shutdownBehavior === 'NoChange' ? 'selected' : ''}>${th('relays.no_change')}</option>
-                                </select>
-                            </div>
-                            <span class="text-muted" title="${th('relays.behavior_hint')}">
-                                <i class="fas fa-question-circle"></i>
-                            </span>
-                        </div>
-                        ${board.errorMessage ? `<div class="alert alert-warning small mb-2"><i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(serverText(board.errorMessage))}</div>` : ''}
-                        ${board.gpio?.lines ? `<div class="small mb-2">${th(board.gpio.activeLow ? 'relays.gpio_note_low' : 'relays.gpio_note_high', { lines: board.gpio.lines.join(', ') })}</div>` : ''}
-                        ${isVirtualBoard ? '<div class="alert alert-info small mb-2 py-1 px-2"><i class="fas fa-wifi me-1"></i>' + th('relays.virtual_note') + '</div>' : ''}
-                        <div class="table-responsive">
-                        <table class="table table-sm table-hover mb-0 trigger-table">
-                            <thead>
-                                <tr>
-                                    <th>${th('relays.channel_heading')}</th>
-                                    <th>${th('relays.zone')}</th>
-                                    <th>${th('relays.on_delay')}</th>
-                                    <th>${th('relays.off_delay')}</th>
-                                    <th>${th('relays.override')}</th>
-                                    <th class="text-end trigger-action-header"><span class="trigger-action-col">${th('relays.on')}</span><span class="trigger-action-col">${th('relays.off')}</span></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${channelsHtml}
-                            </tbody>
-                        </table>
-                        </div>
-                    </div>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><button type="button" class="dropdown-item" onclick="editBoard('${boardId}')">${th('common.edit')}</button></li>
+                        <li><button type="button" class="dropdown-item" onclick="reconnectBoard('${boardId}')">${th('relays.reconnect')}</button></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><button type="button" class="dropdown-item text-danger" onclick="removeBoard('${boardId}')">${th('common.remove')}</button></li>
+                    </ul>
                 </div>
             </div>
-        `;
-    }).join('');
+            <div class="${board.isConnected ? 'text-muted' : 'text-danger'}">
+                ${th(board.isConnected ? 'relays.board_connected' : 'relays.board_disconnected', { type, count: board.channelCount })}
+            </div>
+            <div class="text-muted small">
+                ${th('relays.id', { id: board.boardId })}${board.usbPath ? `, ${th('relays.port', { port: board.usbPath })}` : ''}
+                ${board.isPortBased ? `<br><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> ${th('relays.port_based_hint')}` : ''}
+            </div>
+            <div class="relay-behavior" title="${th('relays.behavior_hint')}">
+                ${behavior('startup', offOrOn)}
+                ${behavior('shutdown', [...offOrOn, ['NoChange', 'relays.no_change']])}
+            </div>
+            ${board.errorMessage ? `<div class="panel-note"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>${escapeHtml(serverText(board.errorMessage))}</div>` : ''}
+            ${board.gpio?.lines ? `<div class="small mb-2">${th(board.gpio.activeLow ? 'relays.gpio_note_low' : 'relays.gpio_note_high', { lines: board.gpio.lines.join(', ') })}</div>` : ''}
+            ${board.boardType === 'Virtual' ? `<div class="small mb-2">${th('relays.virtual_note')}</div>` : ''}
+            ${board.triggers.map(trigger => renderRelay(board, trigger, controlsDisabled)).join('')}
+        </section>
+    `;
+}
 
-    container.innerHTML = accordionHtml;
+function renderRelay(board, trigger, controlsDisabled) {
+    const boardId = escapeJsAttr(board.boardId);
+    const channel = trigger.channel;
+    const id = `${board.boardId.replace(/[^a-zA-Z0-9]/g, '_')}-${channel}`;
+    const name = t('relays.channel', { number: channel });
+    const isOn = trigger.relayState === 'On';
+    const disabled = controlsDisabled ? 'disabled' : '';
+    const switchTo = (on, text, label) => `
+        <button type="button" class="btn btn-outline-secondary" id="relay-${on ? 'on' : 'off'}-${id}" aria-label="${th(label, { number: channel })}"
+                onclick="testTrigger('${boardId}', ${channel}, ${on})" ${controlsDisabled || !board.isConnected ? 'disabled' : ''}>${th(text)}</button>`;
 
-    // Restore scroll position after DOM update
-    if (modalBody && scrollTop > 0) {
-        requestAnimationFrame(() => {
-            modalBody.scrollTop = scrollTop;
-        });
-    }
+    return `
+        <div class="relay-row" role="group" aria-label="${escapeAttr(name)}">
+            <div>
+                <strong>${escapeHtml(name)}</strong>
+                <div class="relay-state ${isOn ? 'is-on' : ''}">${th(`relays.state.${trigger.relayState}`)}</div>
+                <div class="relay-switch">
+                    ${switchTo(true, 'relays.on', 'relays.turn_on')}
+                    ${switchTo(false, 'relays.off', 'relays.turn_off')}
+                </div>
+            </div>
+            <div id="trigger-sink-${id}" class="trigger-sink-picker">
+                ${renderSinkChips(board.boardId, channel, trigger.customSinkNames, customSinksList, controlsDisabled)}
+            </div>
+            <label>${th('relays.on_delay')}
+                <input type="number" class="form-control" id="trigger-on-delay-${id}" value="${trigger.onDelaySeconds ?? 0}"
+                       min="0" max="3600" step="0.1" onchange="saveTriggerSinks('${boardId}', ${channel})" ${disabled}>
+            </label>
+            <label>${th('relays.off_delay')}
+                <input type="number" class="form-control" id="trigger-delay-${id}" value="${trigger.offDelaySeconds}"
+                       min="0" max="3600" step="1" onchange="saveTriggerSinks('${boardId}', ${channel})" ${disabled}>
+            </label>
+            <label class="relay-hold form-switch" title="${th('relays.override_hint')}">
+                <input class="form-check-input" type="checkbox" role="switch" id="trigger-override-${id}" aria-label="${th('relays.override_label', { number: channel })}"
+                       ${trigger.isOverridden ? 'checked' : ''} ${disabled} onchange="setChannelOverride('${boardId}', ${channel}, this.checked)">
+                ${th('relays.override')}
+            </label>
+        </div>
+    `;
 }
 
 // Toggle triggers enabled
@@ -5452,15 +4958,6 @@ async function removeBoard(boardId) {
     // Prevent refresh interval from clobbering expanded state during this operation
     triggersOperationCount++;
 
-    // Save expanded state before any async operations
-    const container = document.getElementById('triggersContainer');
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoardsState.add(match[1]);
-        }
-    });
-
     try {
         // Use query params for board IDs that contain slashes (e.g., LCUS:/dev/ttyUSB0)
         const url = boardId.includes('/')
@@ -5606,15 +5103,6 @@ async function updateBoardBehavior(boardId, behaviorType, value) {
     // Prevent refresh interval from clobbering expanded state during this operation
     triggersOperationCount++;
 
-    // Save expanded state before any async operations
-    const container = document.getElementById('triggersContainer');
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoardsState.add(match[1]);
-        }
-    });
-
     try {
         // Use query params for board IDs that contain slashes (e.g., LCUS:/dev/ttyUSB0)
         const url = boardId.includes('/')
@@ -5662,15 +5150,6 @@ async function reconnectBoard(boardId) {
     // Prevent refresh interval from clobbering expanded state during this operation
     triggersOperationCount++;
 
-    // Save expanded state before any async operations
-    const container = document.getElementById('triggersContainer');
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoardsState.add(match[1]);
-        }
-    });
-
     try {
         // Use query params for board IDs that contain slashes (e.g., LCUS:/dev/ttyUSB0)
         const url = boardId.includes('/')
@@ -5709,22 +5188,21 @@ function renderSinkChips(boardId, channel, names, allSinks, disabled) {
         const sink = (allSinks || []).find(s => s.name === name);
         const label = sink ? (sink.description || sink.name) : name;
         const remove = disabled ? '' :
-            `<button type="button" class="btn-close btn-close-white ms-1" style="font-size:.5rem"
-                     aria-label="${th('relays.remove_zone', { name: label })}" title="${th('relays.remove_zone_hint')}"
-                     onclick="removeTriggerSink('${escapeJsAttr(boardId)}', ${channel}, '${escapeJsAttr(name)}')"></button>`;
-        return `<span class="badge bg-primary d-inline-flex align-items-center me-1 mb-1">${escapeHtml(label)}${remove}</span>`;
+            `<button type="button" aria-label="${th('relays.remove_zone', { name: label })}" title="${th('relays.remove_zone_hint')}"
+                     onclick="removeTriggerSink('${escapeJsAttr(boardId)}', ${channel}, '${escapeJsAttr(name)}')"><i class="fas fa-xmark" aria-hidden="true"></i></button>`;
+        return `<span class="chip">${escapeHtml(label)}${remove}</span>`;
     }).join('');
 
     const remaining = (allSinks || []).filter(s => !safeNames.includes(s.name));
     const addControl = (disabled || remaining.length === 0) ? '' : `
-        <select class="form-select form-select-sm mt-1" aria-label="${th('relays.add_zone_to', { number: channel })}"
+        <select class="form-select" aria-label="${th('relays.add_zone_to', { number: channel })}"
                 onchange="addTriggerSink('${escapeJsAttr(boardId)}', ${channel}, this.value); this.value='';">
-            <option value="">${th('relays.add_zone')}</option>
+            <option value="">${th(safeNames.length ? 'relays.add_zone' : 'relays.choose_zone')}</option>
             ${remaining.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.description || s.name)}</option>`).join('')}
         </select>`;
 
-    const empty = safeNames.length === 0 ? '<span class="text-muted small">' + th('relays.unassigned') + '</span>' : '';
-    return `<div class="d-flex flex-wrap align-items-center">${chips}${empty}</div>${addControl}`;
+    const empty = safeNames.length || addControl ? '' : '<span class="text-muted">' + th('relays.unassigned') + '</span>';
+    return `<div class="chips">${chips}${empty}${addControl}</div>`;
 }
 
 async function addTriggerSink(boardId, channel, sinkName) {
@@ -5803,54 +5281,12 @@ async function saveTriggerSinks(boardId, channel) {
     }
 }
 
-// Update a specific channel's UI state without reloading everything
+// Shows a switched relay without asking the server again
 function updateChannelState(boardId, channel, isOn) {
-    const boardIdSafe = boardId.replace(/[^a-zA-Z0-9]/g, '_');
-
-    // Update local triggersData
-    const board = triggersData?.boards?.find(b => b.boardId === boardId);
-    if (board) {
-        const trigger = board.triggers?.find(trigger => trigger.channel === channel);
-        if (trigger) {
-            trigger.relayState = isOn ? 'On' : 'Off';
-        }
-    }
-
-    // Find the row for this channel by looking for the sink cell element
-    const sinkCell = document.getElementById(`trigger-sink-${boardIdSafe}-${channel}`);
-    if (!sinkCell) return;
-
-    const row = sinkCell.closest('tr');
-    if (!row) return;
-
-    // Update the badge in the first cell
-    const firstCell = row.cells[0];
-    const badge = firstCell.querySelector('.badge.bg-success, .badge.bg-secondary');
-    if (badge) {
-        if (isOn) {
-            badge.className = 'badge bg-success ms-1';
-            badge.textContent = t('relays.state.On');
-        } else {
-            badge.className = 'badge bg-secondary ms-1';
-            badge.textContent = t('relays.state.Off');
-        }
-    }
-
-    // Update the button classes in the last cell
-    const lastCell = row.cells[row.cells.length - 1];
-    const buttons = lastCell.querySelectorAll('button');
-    if (buttons.length === 2) {
-        const onBtn = buttons[0];
-        const offBtn = buttons[1];
-
-        if (isOn) {
-            onBtn.className = 'btn btn-success btn-sm';
-            offBtn.className = 'btn btn-outline-secondary btn-sm';
-        } else {
-            onBtn.className = 'btn btn-outline-secondary btn-sm';
-            offBtn.className = 'btn btn-secondary btn-sm';
-        }
-    }
+    const trigger = getTrigger(boardId, channel);
+    if (!trigger) return;
+    trigger.relayState = isOn ? 'On' : 'Off';
+    renderTriggers();
 }
 
 // Test a trigger relay (multi-board)
@@ -5889,15 +5325,6 @@ async function testTrigger(boardId, channel, on) {
 // Set manual override for a channel (forces relay ON regardless of playback state)
 async function setChannelOverride(boardId, channel, on) {
     triggersOperationCount++;
-
-    // Save expanded state before any async operations
-    const container = document.getElementById('triggersContainer');
-    container.querySelectorAll('.accordion-collapse.show').forEach(el => {
-        const match = el.id.match(/^board-(.+)$/);
-        if (match) {
-            expandedBoardsState.add(match[1]);
-        }
-    });
 
     try {
         const url = `./api/triggers/boards/${encodeURIComponent(boardId)}/${channel}/override`;
@@ -5964,7 +5391,7 @@ async function reconnectTriggerBoard() {
 let _bufferPlayerCount = 0;
 let _bufferSeconds = 0;
 
-async function openSystemSettingsModal() {
+async function loadSystemSettings() {
     try {
         const [resp, mqttResp] = await Promise.all([fetch('./api/settings/buffer'), fetch('./api/mqtt')]);
         if (!resp.ok || !mqttResp.ok) throw new Error(t('system.load_failed'));
@@ -5982,11 +5409,9 @@ async function openSystemSettingsModal() {
         document.getElementById('mqttPassword').value = '';
         document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? t('system.password_unchanged') : '';
         renderMqttStatus(mqtt);
-
-        const modal = new bootstrap.Modal(document.getElementById('systemSettingsModal'));
-        modal.show();
     } catch (err) {
-        console.error('Failed to open system settings:', err);
+        console.error('Failed to load the system settings:', err);
+        showAlert(err.message, 'danger');
     }
 }
 
@@ -6071,12 +5496,12 @@ async function saveSystemSettings() {
             username: value('mqttUsername'),
             ...(value('mqttPassword') && { password: value('mqttPassword') })
         });
-        message.className = 'small me-auto text-success';
+        message.className = 'small text-success';
         message.textContent = text;
         // The connection needs a moment.
         setTimeout(showMqttStatus, 2000);
     } catch (err) {
-        message.className = 'small me-auto text-danger';
+        message.className = 'small text-danger';
         message.textContent = err.message;
     }
 }
