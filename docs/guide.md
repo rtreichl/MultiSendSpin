@@ -108,6 +108,7 @@ Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/i
 
 ```bash
 sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
+sudo chmod 600 mss-backup.tar.gz
 ```
 
 To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup.
@@ -120,7 +121,8 @@ sudo tar xzf mss-backup.tar.gz
 docker compose up -d
 ```
 
-- Delete `mss-config.old` once everything works. On a new computer it does not exist, so leave out the line with `mv`.
+- Delete `mss-config.old` once everything works. On a new computer there is nothing to stop or to move yet, so
+  leave out the lines with `down` and `mv`.
 - **Keep the backup private.** `mqtt.yaml` contains the password of the broker as plain text, and the compose file that of
   the web interface.
 - On a new computer, use the same USB ports if you can. Sound cards and boards without a serial number are recognized by
