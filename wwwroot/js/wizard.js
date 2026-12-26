@@ -421,7 +421,7 @@ const Wizard = {
             return `
                 <div class="card mb-3" id="card-${card.index}">
                     <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-1 mb-2">
                             <div>
                                 <h6 class="mb-1">
                                     <i class="${busIcon} text-primary me-2" title="${busLabel}"></i>
@@ -429,7 +429,7 @@ const Wizard = {
                                 </h6>
                                 <small class="text-muted">${escapeHtml(card.driver)}</small>
                             </div>
-                            <span class="badge bg-secondary" id="card-status-${card.index}">
+                            <span class="badge bg-secondary text-truncate mw-100" id="card-status-${card.index}">
                                 ${escapeHtml(activeDesc)}
                             </span>
                         </div>
@@ -665,7 +665,7 @@ const Wizard = {
         if (!this.remapDescEdited) document.getElementById('wizardRemapDesc').value = defaults.description;
     },
 
-    // Step 3: Custom Sinks (Optional)
+    // Step 3: Zones (optional)
     renderSinks() {
         // A freshly rendered form starts with both fields eligible for autofill again
         this.remapNameEdited = false;
@@ -1262,7 +1262,7 @@ const Wizard = {
                                    ${isChecked ? 'checked' : ''}
                                    data-device-id="${escapeHtml(device.id)}"
                                    data-device-name="${escapeHtml(alias)}">
-                            <div class="flex-grow-1">
+                            <div class="flex-grow-1 overflow-hidden">
                                 <label class="form-check-label fw-bold" for="create-player-${escapeHtml(device.id)}">
                                     ${escapeHtml(alias)}
                                 </label>
@@ -1330,7 +1330,7 @@ const Wizard = {
                     <div class="card-body">
                         <h5 class="card-title">${th('wizard.summary')}</h5>
                         <ul class="list-unstyled text-start mb-0">
-                            <li class="mb-2"><i class="fas fa-speaker text-primary me-2"></i>${th('wizard.summary_devices', { count: deviceCount })}</li>
+                            <li class="mb-2"><i class="fas fa-volume-up text-primary me-2"></i>${th('wizard.summary_devices', { count: deviceCount })}</li>
                             <li class="mb-2"><i class="fas fa-tag text-primary me-2"></i>${th('wizard.summary_named', { count: aliasCount })}</li>
                             ${hiddenCount > 0 ? `<li class="mb-2"><i class="fas fa-eye-slash text-secondary me-2"></i>${th('wizard.summary_hidden', { count: hiddenCount })}</li>` : ''}
                             <li class="mb-2"><i class="fas fa-layer-group text-primary me-2"></i>${th('wizard.summary_zones', { count: sinkCount })}</li>

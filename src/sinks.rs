@@ -178,7 +178,7 @@ fn in_order(sinks: &Saved) -> Vec<(&SinkConfig, bool)> {
 /// Why a zone cannot be loaded now.
 fn obstacle(sink: &SinkConfig, circular: bool, found: &[Device]) -> Option<String> {
     if circular {
-        return Some("The sink uses itself, directly or through another one".into());
+        return Some("The zone uses itself, directly or through another one".into());
     }
     if found.iter().any(|device| device.id == sink.name) {
         return Some(format!("There is already an output named '{}'", sink.name));
@@ -390,7 +390,7 @@ pub fn get(app: &App, name: &str) -> Result<SinkConfig> {
     app.sinks
         .saved
         .read(|sinks| sinks.get(name).cloned())
-        .ok_or_else(|| Error::not_found(format!("Custom sink '{name}' not found")))
+        .ok_or_else(|| Error::not_found(format!("Zone '{name}' not found")))
 }
 
 pub fn one(app: &App, name: &str) -> Result<Value> {
@@ -407,7 +407,7 @@ pub fn require_loaded(app: &App, name: &str) -> Result<SinkConfig> {
     if is_loaded(app, name) {
         return Ok(sink);
     }
-    Err(Error::bad_request(format!("Sink '{name}' is not loaded.")))
+    Err(Error::bad_request(format!("Zone '{name}' is not loaded.")))
 }
 
 fn check(sink: &SinkConfig) -> Result<()> {
@@ -444,7 +444,7 @@ fn check(sink: &SinkConfig) -> Result<()> {
     }
     let maps = sink.channel_mappings.as_deref().unwrap_or_default();
     if inputs.is_empty() {
-        return fail("A master sink is required.");
+        return fail("A sound card is required.");
     }
     if !(1..=8).contains(&sink.channels) || maps.len() != usize::from(sink.channels) {
         return fail("One mapping for each of the 1 to 8 channels is required.");
@@ -467,7 +467,7 @@ pub async fn create(app: &App, sink: SinkConfig) -> Result<Value> {
     let inputs: Vec<_> = inputs.cloned().collect();
     app.sinks.saved.update(|sinks| {
         if sinks.contains_key(&name) {
-            return Err(Error::conflict(format!("Sink '{name}' already exists.")));
+            return Err(Error::conflict(format!("Zone '{name}' already exists.")));
         }
         sinks.insert(name.clone(), sink);
         Ok(())
@@ -479,7 +479,7 @@ pub async fn create(app: &App, sink: SinkConfig) -> Result<Value> {
             let states = app.sinks.states.lock();
             let reason = states.get(&name).and_then(|state| state.error.clone());
             Some(Error::bad_request(reason.unwrap_or_else(|| {
-                "PulseAudio did not load the sink.".into()
+                "PulseAudio did not load the zone.".into()
             })))
         }
     };

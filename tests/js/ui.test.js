@@ -839,6 +839,8 @@ test('no visible text is written into the code', async t => {
     for (const file of files) {
         const literals = read(file).match(/(showAlert\(|showConfirm\(|showPrompt\(|(textContent|title|placeholder|innerText) = |throw new Error\()\s*(['"`])[^'"`]*\p{L}{3}[^'"`]*/gu) ?? [];
         assert.deepEqual(literals.filter(literal => !/\$\{|Failed to fetch|No texts/.test(literal)), [], file);
+        const inHtml = read(file).replace(/\/\/.*|\$\{[^{}]*\}/g, '').match(/<\w+[^<>\n]*>\s*\p{L}[\p{L} ,.:]{3,}(?=[.<])/gu) ?? [];
+        assert.deepEqual(inHtml, [], file);
     }
 });
 
@@ -859,4 +861,66 @@ test('the page follows the browser language and the choice in the settings', asy
     assert.equal(await start(['xx', 'en-GB']), 'en');
     assert.equal(await start(['xx']), 'en');
     assert.equal(await start(['en'], 'gone'), 'en');
+    assert.equal(await start(['de-AT', 'en']), 'de');
+    assert.equal(await start(['en'], 'de'), 'de');
+    assert.equal(await start(['de'], 'en'), 'en');
+});
+
+test('the language can be chosen in the settings', async t => {
+    const ui = await loadUI(t);
+    ui.eval('var reloads = 0; reloadPage = () => reloads++; fillLanguages();');
+    const select = ui.document.getElementById('language');
+    assert.deepEqual([...select.options].map(option => option.value), ['', ...Object.keys(ui.eval('LANGUAGES'))]);
+    assert.ok([...select.options].some(option => option.textContent === 'Deutsch'), 'every language is named in itself');
+    assert.equal(select.value, '');
+    for (const [choice, stored] of [['de', 'de'], ['', null]]) {
+        select.value = choice;
+        select.onchange();
+        assert.equal(ui.localStorage.getItem('multisendspin.language'), stored);
+    }
+    assert.equal(ui.eval('reloads'), 2);
+});
+
+// These never reach the web UI: logs, the report, Home Assistant, PulseAudio's own answers and names of things.
+const notShown = new Set([
+    'Password required', 'Open this page in Home Assistant, or set a password in the options.', '(no answer)', 'no-cache, must-revalidate',
+    'Sendspin-only Multi-Room Audio Controller', 'Unknown API address', 'held on',
+    ' on sink #', ' on card #', 'Default Sink: ', 'Monitor of Sink', 'Active Profile', 'Owner Module', 'Sample Specification', 'Channel Map',
+    'FTDI relay board', 'USB HID relay board', '{kind:?} Relay Board ({channels}ch, {})', 'Mock 8-Channel FTDI Relay Board', 'USBRelay4 - 4 Channel USB HID Relay',
+    'Generic 8-Channel USB HID Relay', 'Sainsmart 16-Channel Modbus Relay',
+    'Multi-Room Audio', 'The sound card is missing.', 'Music Assistant was not found in the network.', 'Not connected to Music Assistant.',
+    'Relay board', 'The relay board is not connected.', '{board} relay {}', '{name} always on',
+    'Card will boot {state}.', 'Auto-resume {state}', 'Relay {id}/{channel} set to {state}', 'Override {state}.',
+    'Authorization: Bearer {token}', 'the loop above never ends', 'Amp {}', 'The handshake is not JSON.', 'Only the JSON protocol is supported.', 'Turn off after',
+    'Logs cleared', 'Onboarding completed', 'Onboarding skipped', 'Onboarding reset. Wizard will show on next page load.'
+]);
+
+function serverMessages() {
+    const src = join(__dirname, '../../src');
+    const messages = new Set();
+    for (const file of readdirSync(src, { recursive: true }).filter(file => file.endsWith('.rs') && file !== 'update.rs')) {
+        const [code] = readFileSync(join(src, file), 'utf8').split(/#\[cfg\(test\)\]\r?\nmod tests/);
+        // Comments, characters and raw strings are only here so that their quotes do not count.
+        for (const { 2: text, index } of code.matchAll(/\/\/[^\n]*|'(?:\\.|[^\\'])'|r(#*)"[^]*?"\1|"((?:\\[^]|[^"\\])*)"/g)) {
+            if (text === undefined || text.startsWith('Version: {}') || /(?:info|debug|warn|error|expect)!?\(\s*$/.test(code.slice(Math.max(0, index - 40), index))) continue;
+            const message = text.replace(/\\\r?\n\s*/g, '').replace(/\\(.)/g, '$1');
+            if (/[a-z]{2,}[,:]? [{'a-zA-Z]/.test(message)) messages.add(message);
+        }
+    }
+    return messages;
+}
+
+test('every message of the server that the web UI can show is translated', async t => {
+    const messages = serverMessages();
+    assert.ok(messages.size > 100, 'the messages are found');
+    assert.deepEqual([...notShown].filter(message => !messages.has(message)), [], 'the list above is up to date');
+    const ui = await loadUI(t);
+    ui.eval(`texts = ${JSON.stringify(texts('de'))}`);
+    const example = message => message.replace(/\{[^{}]*\}/g, '7');
+    const left = [...messages].filter(message => !notShown.has(message) && ui.serverText(example(message)) === example(message));
+    assert.deepEqual(left, []);
+    assert.equal(ui.serverText("Zone 'Bad' already exists."), 'Die Zone „Bad“ gibt es schon.');
+    assert.equal(ui.serverText('The relay board cannot be opened: The relay board is not plugged in.'), 'Das Relaisboard lässt sich nicht öffnen: Das Relaisboard ist nicht angesteckt.');
+    assert.equal(ui.serverText('Turn off after must be between 0 and 3600 seconds.'), 'Ausschalten nach: Erlaubt sind 0 bis 3600 Sekunden.');
+    assert.equal(ui.serverText('something new'), 'something new');
 });

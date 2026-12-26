@@ -273,10 +273,17 @@
             </div>
         </section>
         <section class="panel">
+            <h2><label for="language">[[system.language]]</label></h2>
+            <p class="text-muted">[[system.language_text]]</p>
+            <select id="language" class="form-select w-auto" onchange="setSetting('language', this.value); reloadPage()"></select>
+        </section>
+        <section class="panel">
             <h2>[[wizard.heading]]</h2>
             <p class="text-muted">[[wizard.intro]]</p>
-            <button type="button" class="btn btn-outline-secondary" onclick="runSetupWizard()">[[nav.wizard]]</button>
-            <button type="button" class="btn btn-outline-secondary" onclick="resetOnboarding()">[[nav.wizard_reset]]</button>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary" onclick="runSetupWizard()">[[nav.wizard]]</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="resetOnboarding()">[[nav.wizard_reset]]</button>
+            </div>
         </section>
     </div>
 

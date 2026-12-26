@@ -1378,6 +1378,7 @@ function getPlayerMuteDisplayState(player) {
     return {
         isMuted,
         label: isMuted ? t('common.unmute') : t('common.mute'),
+        labelFor: name => t(isMuted ? 'common.unmute_name' : 'common.mute_name', { name }),
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -1431,7 +1432,7 @@ async function setPlayerMute(playerName, muted) {
             if (icon) {
                 icon.className = `fas ${state.icon} ${state.iconClass}`;
             }
-            button.setAttribute('aria-label', `${state.label} ${playerName}`);
+            button.setAttribute('aria-label', state.labelFor(playerName));
             button.setAttribute('title', state.label);
         }
     } catch (error) {
@@ -1674,7 +1675,7 @@ function renderPlayers() {
                 </div>
                 ${note ? `<div class="panel-note" title="${escapeAttr(note)}">${escapeHtml(note)}</div>` : ''}
                 <div class="player-volume" title="${th('players.volume_hint')}">
-                    <button type="button" class="icon-button card-mute-toggle" title="${escapeAttr(mute.label)}" aria-label="${escapeAttr(`${mute.label} ${name}`)}" onclick="togglePlayerMute('${id}')">
+                    <button type="button" class="icon-button card-mute-toggle" title="${escapeAttr(mute.label)}" aria-label="${escapeAttr(mute.labelFor(name))}" onclick="togglePlayerMute('${id}')">
                         <i class="fas ${mute.icon} ${mute.iconClass}" aria-hidden="true"></i>
                     </button>
                     <input type="range" class="form-range volume-slider" min="0" max="100" value="${player.volume}" aria-label="${th('common.volume_of', { name })}"
@@ -3478,7 +3479,7 @@ function renderSoundCards() {
                     <span class="device-header-volume small text-muted">${th('cards.max_volume_short', { percent: maxVolumeDisplay })}</span>
                     <button type="button" class="device-header-mute"
                           title="${escapeHtml(muteState.label)}"
-                          aria-label="${muteState.label} ${escapeAttr(deviceName)}"
+                          aria-label="${escapeAttr(muteState.labelFor(deviceName))}"
                           data-label="${escapeAttr(deviceName)}"
                           data-card-name="${escapeJsString(card.name)}"
                           data-card-index="${card.index}"
@@ -3657,6 +3658,7 @@ function getCardMuteDisplayState(card) {
         return {
             isMuted: false,
             label: t('cards.mute_unknown'),
+            labelFor: name => t('common.mute_name', { name }),
             icon: 'fa-question-circle',
             iconClass: 'text-muted'
         };
@@ -3666,6 +3668,7 @@ function getCardMuteDisplayState(card) {
     return {
         isMuted,
         label: isMuted ? t('common.unmute') : t('common.mute'),
+        labelFor: name => t(isMuted ? 'common.unmute_name' : 'common.mute_name', { name }),
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -3702,7 +3705,7 @@ async function setSoundCardMute(cardName, muted, cardIndex) {
             if (icon) {
                 icon.className = `fas ${muteState.icon} ${muteState.iconClass}`;
             }
-            button.setAttribute('aria-label', `${muteState.label} ${button.dataset.label}`);
+            button.setAttribute('aria-label', muteState.labelFor(button.dataset.label));
             button.setAttribute('title', muteState.label);
         }
     } catch (error) {
@@ -4485,7 +4488,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ============================================
-// 12V TRIGGERS CONFIGURATION (Multi-Board Support)
+// RELAYS
 // ============================================
 
 let addBoardModal = null;
@@ -4740,7 +4743,7 @@ async function showAddBoardDialog() {
         if (availableDevices.length === 0) {
             select.innerHTML = '<option value="">' + th('relays.devices_none') + '</option>';
         } else {
-            select.innerHTML = '<option value="">Select a device...</option>' +
+            select.innerHTML = '<option value="">' + th('relays.choose_board') + '</option>' +
                 availableDevices.map(d => {
                     // Use boardId as the value (consistent with RelayDeviceInfo)
                     const id = d.boardId;
@@ -4760,7 +4763,7 @@ async function showAddBoardDialog() {
                 }).join('');
         }
     } catch (error) {
-        select.innerHTML = '<option value="">' + th('cards.devices_failed') + '</option>';
+        select.innerHTML = '<option value="">' + th('relays.load_failed') + '</option>';
     }
 
     const channelCountSelect = document.getElementById('addBoardChannelCount');
@@ -5391,7 +5394,20 @@ async function reconnectTriggerBoard() {
 let _bufferPlayerCount = 0;
 let _bufferSeconds = 0;
 
+// Each language is named in itself, so that everyone finds their own.
+function fillLanguages() {
+    const select = document.getElementById('language');
+    select.replaceChildren(new Option(t('system.language_browser'), ''),
+        ...Object.entries(LANGUAGES).map(([code, name]) => new Option(name, code)));
+    select.value = getSetting('language') || '';
+}
+
+function reloadPage() {
+    location.reload();
+}
+
 async function loadSystemSettings() {
+    fillLanguages();
     try {
         const [resp, mqttResp] = await Promise.all([fetch('./api/settings/buffer'), fetch('./api/mqtt')]);
         if (!resp.ok || !mqttResp.ok) throw new Error(t('system.load_failed'));

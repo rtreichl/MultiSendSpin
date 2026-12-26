@@ -1,6 +1,6 @@
 // The texts of the web UI live in translations/<language>.json. English is the reference: a text that
 // a language lacks appears in English. A new language is one file there and one line here.
-const LANGUAGES = { en: 'English' };
+const LANGUAGES = { en: 'English', de: 'Deutsch' };
 
 // Behind Home Assistant the page shares its storage with it, hence the prefix.
 function getSetting(name) {
@@ -8,7 +8,10 @@ function getSetting(name) {
 }
 
 function setSetting(name, value) {
-    try { localStorage.setItem('multisendspin.' + name, value); } catch { /* storage is blocked, the choice ends with the page */ }
+    try {
+        if (value) localStorage.setItem('multisendspin.' + name, value);
+        else localStorage.removeItem('multisendspin.' + name);
+    } catch { /* storage is blocked, the choice ends with the page */ }
 }
 
 const language = [getSetting('language'), ...navigator.languages]

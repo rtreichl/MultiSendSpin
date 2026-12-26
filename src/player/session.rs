@@ -494,5 +494,5 @@ fn find_sink(name: &str) -> Result<cpal::Device> {
     cpal::host_from_id(cpal::HostId::PulseAudio)?
         .output_devices()?
         .find(|device| device.id().is_ok_and(|id| id.id() == name))
-        .ok_or_else(|| format!("sink {name} not found").into())
+        .ok_or_else(|| format!("output {name} not found").into())
 }

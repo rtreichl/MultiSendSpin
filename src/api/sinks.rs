@@ -117,7 +117,7 @@ async fn remap(State(app): Shared, Body(request): Body<Request>) -> Created {
 
 async fn delete(State(app): Shared, Path(name): Path<String>) -> Result<Json<Value>> {
     sinks::delete(&app, &name).await?;
-    Ok(success(format!("Sink '{name}' deleted")))
+    Ok(success(format!("Zone '{name}' deleted")))
 }
 
 async fn status(State(app): Shared, Path(name): Path<String>) -> Result<Json<Value>> {

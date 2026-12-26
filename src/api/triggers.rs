@@ -200,10 +200,15 @@ async fn configure(
     channel: u8,
     Body(body): Body<Configure>,
 ) -> Result<Json<Value>> {
-    let off_delay = super::in_range("Off delay", body.off_delay_seconds, 0..=3600, " seconds")?;
+    let off_delay = super::in_range(
+        "Turn off after",
+        body.off_delay_seconds,
+        0..=3600,
+        " seconds",
+    )?;
     if !(0.0..=3600.0).contains(&body.on_delay_seconds) {
         return Err(Error::bad_request(
-            "On delay must be between 0 and 3600 seconds.",
+            "Turn on after must be between 0 and 3600 seconds.",
         ));
     }
     let mut sinks = body.custom_sink_names;
