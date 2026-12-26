@@ -2,7 +2,8 @@
 //!
 //! A container cannot replace itself: it would be gone in the middle. So it downloads the new image
 //! and starts a helper container from its own, proven image. The helper stops the old container,
-//! starts the new one and brings the old one back if the new one does not work.
+//! starts the new one and brings the old one back if the new one does not work. It removes itself
+//! at the very end. Until then Docker starts it again, for example after a power failure.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -20,6 +21,8 @@ const SOCKET: &str = "/var/run/docker.sock";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Keeps the image of the running version. Docker may delete it as soon as "latest" is a newer one.
 const PREVIOUS: &str = "multisendspin:previous";
+/// The next version waits for a helper with this name, too.
+const HELPER: &str = "multisendspin-update";
 /// Seconds that a new version has to get healthy.
 const PROOF: u64 = 180;
 
@@ -94,23 +97,26 @@ impl Updates {
 
     /// Looks at how the last update went.
     async fn finish(&self, env: &Env) {
+        if attempt(&env.config_dir).read(|last| last.version.is_empty()) {
+            return;
+        }
+        // While the helper is there, it is at work. Only a power failure keeps it from starting.
+        let helper = format!("/containers/{HELPER}/start");
+        while docker("POST", &helper, None).await.is_ok() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
         let file = attempt(&env.config_dir);
         let last = file.read(Clone::clone);
-        if last.version.is_empty() {
-            return;
-        }
         // Somebody may have installed an even newer one by hand since then.
         if last.error.is_none() && !newer(&last.version, &env.version) {
-            // The helper still uses the old image right after the start. Then the next look removes it.
-            let old = format!("/images/{PREVIOUS}");
-            if docker("DELETE", &old, None).await.is_ok() {
-                tracing::info!("Updated to {}", env.version);
-                let _ = file.update(|attempt| *attempt = Attempt::default());
+            tracing::info!("Updated to {}", env.version);
+            if let Err(error) = docker("DELETE", &format!("/images/{PREVIOUS}"), None).await {
+                tracing::info!("The image of the old version stays: {error}");
             }
-            return;
+        } else {
+            let error = last.error.unwrap_or("It did not finish.".into());
+            self.failed(&last.version, &error).await;
         }
-        let error = last.error.unwrap_or("It did not finish.".into());
-        self.failed(&last.version, &error).await;
         let _ = file.update(|attempt| *attempt = Attempt::default());
     }
 
@@ -149,13 +155,14 @@ impl Updates {
             return;
         };
         tracing::info!("Home Assistant asks for the update to {version}");
-        // It only returns if the update failed. Otherwise this container is stopped meanwhile.
-        let error = match start_helper(env, &version).await {
-            Ok(helper) => wait_for_helper(env, &helper).await,
-            Err(error) => error,
-        };
-        let _ = attempt(&env.config_dir).update(|attempt| *attempt = Attempt::default());
-        self.failed(&version, &error).await;
+        match start_helper(env, &version).await {
+            // It only returns if the update failed. Otherwise this container is stopped meanwhile.
+            Ok(()) => self.finish(env).await,
+            Err(error) => {
+                let _ = attempt(&env.config_dir).update(|attempt| *attempt = Attempt::default());
+                self.failed(&version, &error).await;
+            }
+        }
     }
 }
 
@@ -233,7 +240,7 @@ async fn tag(container: &Value, image: &str) -> Result<Value> {
 }
 
 /// Downloads the new image and starts the helper from the old one.
-async fn start_helper(env: &Env, version: &str) -> Result<String> {
+async fn start_helper(env: &Env, version: &str) -> Result<()> {
     let container = replaceable().await?;
     let id = container["Id"].as_str().unwrap_or_default();
     tag(&container, PREVIOUS).await.map_err(|error| {
@@ -264,105 +271,118 @@ async fn start_helper(env: &Env, version: &str) -> Result<String> {
         "Image": PREVIOUS,
         "Entrypoint": ["multisendspin", "replace", id, image, env.config_dir],
         "Healthcheck": { "Test": ["NONE"] },
-        "HostConfig": { "VolumesFrom": [id], "NetworkMode": "none", "AutoRemove": true },
+        "HostConfig": {
+            "VolumesFrom": [id],
+            "NetworkMode": "none",
+            "RestartPolicy": { "Name": "unless-stopped" },
+        },
     });
-    let helper = docker("POST", "/containers/create", Some(&helper)).await?;
-    let helper = helper["Id"].as_str().unwrap_or_default().to_string();
-    docker("POST", &format!("/containers/{helper}/start"), None).await?;
-    Ok(helper)
+    // One that could not start any more would be in the way for ever.
+    let _ = remove(HELPER).await;
+    let create = format!("/containers/create?name={HELPER}");
+    docker("POST", &create, Some(&helper)).await?;
+    docker("POST", &format!("/containers/{HELPER}/start"), None).await?;
+    Ok(())
 }
 
-/// The helper is gone and this container still runs: that is a failed update.
-async fn wait_for_helper(env: &Env, helper: &str) -> String {
-    while docker("GET", &format!("/containers/{helper}/json"), None)
-        .await
-        .is_ok_and(|helper| helper["State"]["Running"] == true)
-    {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-    let error = attempt(&env.config_dir).read(|attempt| attempt.error.clone());
-    error.unwrap_or("The helper container ended early.".into())
-}
-
-/// Runs in the helper container.
-// shortcut: power loss in the seconds between stop and start leaves both containers stopped.
-// `docker start multisendspin` helps. Resume after a reboot if that ever happens to somebody.
+/// Runs in the helper container, and again from the beginning if it was interrupted. So every step
+/// also has to work if it was already done.
 pub async fn replace(old: &str, image: &str, dir: &Path) {
-    let failed = |error: String| {
+    if let Err(error) = swap(old, image, dir).await {
         eprintln!("{error}");
-        let _ = attempt(dir).update(|attempt| attempt.error = Some(error));
+        // Docker starts it again after a moment.
+        std::process::exit(1);
+    }
+    let _ = remove(HELPER).await;
+}
+
+/// After an error, neither version is sure to run and it has to be called again.
+async fn swap(old: &str, image: &str, dir: &Path) -> Result<()> {
+    let Some(container) = find(old).await? else {
+        return Ok(()); // It is only removed after the new version has proved itself.
     };
-    let path = format!("/containers/{old}");
-    let renamed = |name: String| async move {
-        docker(
-            "POST",
-            &format!("/containers/{old}/rename?name={name}"),
-            None,
-        )
-        .await
-    };
-    let prepared = async {
-        let container = docker("GET", &format!("{path}/json"), None).await?;
-        let old_image = container["Image"].as_str().unwrap_or_default();
-        let old_image = docker("GET", &format!("/images/{old_image}/json"), None).await?;
-        let name = container["Name"].as_str().unwrap_or_default();
-        let name = name.trim_start_matches('/').to_string();
-        let next = successor(&container, &old_image, image);
-        // With a part of its id, because one from an interrupted update may still be there.
-        renamed(format!("{name}-old-{old:.12}")).await?;
-        // The old one still runs, so nothing is lost if Docker does not like the new one.
-        match docker(
-            "POST",
-            &format!("/containers/create?name={name}"),
-            Some(&next),
-        )
-        .await
-        {
-            Ok(new) => Ok((name, new["Id"].as_str().unwrap_or_default().to_string())),
-            Err(error) => {
-                let _ = renamed(name).await;
-                Err(error)
-            }
-        }
-    };
-    let (name, new) = match prepared.await {
-        Ok(prepared) => prepared,
-        Err(error) => return failed(error),
-    };
-    let swapped = async {
-        docker("POST", &format!("{path}/stop"), None).await?;
-        docker("POST", &format!("/containers/{new}/start"), None).await?;
-        for waited in (0..).step_by(2) {
-            let container = docker("GET", &format!("/containers/{new}/json"), None).await?;
-            if let Some(result) = health(&container, waited) {
-                return result;
-            }
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-        unreachable!("health() answers after a while");
-    };
-    let result: Result<()> = swapped.await;
-    let end = |id: &str| format!("/containers/{id}?force=true");
-    match result {
-        Ok(()) => {
-            if let Err(error) = docker("DELETE", &end(old), None).await {
-                eprintln!("{error}");
-            }
-        }
-        Err(error) => {
-            // Before the old version starts, because it reads this.
-            failed(error);
-            for (method, path) in [
-                ("DELETE", end(&new)),
-                ("POST", format!("{path}/rename?name={name}")),
-                ("POST", format!("{path}/start")),
-            ] {
-                if let Err(error) = docker(method, &path, None).await {
+    // With a part of its id, because one from an interrupted update may still be there.
+    let suffix = format!("-old-{old:.12}");
+    let current = container["Name"].as_str().unwrap_or_default();
+    let current = current.trim_start_matches('/');
+    let name = current.strip_suffix(&suffix).unwrap_or(current);
+    let aside = format!("{name}{suffix}");
+    // With an error, it was already on the way back.
+    if attempt(dir).read(|attempt| attempt.error.is_none()) {
+        let error = match prove(&container, name, &aside, image).await {
+            Ok(()) => {
+                if let Err(error) = remove(old).await {
                     eprintln!("{error}");
                 }
+                return Ok(());
             }
-        }
+            Err(error) => error,
+        };
+        // If Docker itself is gone, the computer is probably shutting down. That proves nothing.
+        docker("GET", "/_ping", None).await?;
+        eprintln!("{error}");
+        // Before the old version starts, because it reads this.
+        let _ = attempt(dir).update(|attempt| attempt.error = Some(error));
     }
+    if let Some(new) = find(name).await?.filter(|found| found["Id"] != *old) {
+        remove(new["Id"].as_str().unwrap_or_default()).await?;
+    }
+    if find(&aside).await?.is_some() {
+        rename(old, name).await?;
+    }
+    docker("POST", &format!("/containers/{old}/start"), None).await?;
+    Ok(())
+}
+
+/// Replaces the old container with a new one and waits until that works.
+async fn prove(container: &Value, name: &str, aside: &str, image: &str) -> Result<()> {
+    let old = container["Id"].as_str().unwrap_or_default();
+    let new = match find(name).await?.filter(|found| found["Id"] != *old) {
+        Some(new) => new,
+        None => {
+            let old_image = container["Image"].as_str().unwrap_or_default();
+            let old_image = docker("GET", &format!("/images/{old_image}/json"), None).await?;
+            let next = successor(container, &old_image, image);
+            if find(aside).await?.is_none() {
+                rename(old, aside).await?;
+            }
+            // The old one still runs, so nothing is lost if Docker does not like the new one.
+            let create = format!("/containers/create?name={name}");
+            docker("POST", &create, Some(&next)).await?
+        }
+    };
+    let new = new["Id"].as_str().unwrap_or_default();
+    docker("POST", &format!("/containers/{old}/stop"), None).await?;
+    docker("POST", &format!("/containers/{new}/start"), None).await?;
+    for waited in (0..).step_by(2) {
+        let container = docker("GET", &format!("/containers/{new}/json"), None).await?;
+        if let Some(result) = health(&container, waited) {
+            return result;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    unreachable!("health() answers after a while");
+}
+
+async fn find(container: &str) -> Result<Option<Value>> {
+    match docker("GET", &format!("/containers/{container}/json"), None).await {
+        Err(error) if error.contains("No such container") => Ok(None),
+        found => found.map(Some),
+    }
+}
+
+async fn rename(container: &str, name: &str) -> Result<Value> {
+    let path = format!("/containers/{container}/rename?name={name}");
+    docker("POST", &path, None).await
+}
+
+async fn remove(container: &str) -> Result<Value> {
+    docker(
+        "DELETE",
+        &format!("/containers/{container}?force=true"),
+        None,
+    )
+    .await
 }
 
 /// The settings for the new container: what the user chose, without what came from the old image.

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -48,12 +49,17 @@ async fn info(State(app): Shared) -> Json<Value> {
     }))
 }
 
-async fn health(State(app): Shared) -> Json<Value> {
-    Json(json!({
-        "status": "healthy",
+async fn health(State(app): Shared) -> (StatusCode, Json<Value>) {
+    let (code, status) = match app.healthy() {
+        true => (StatusCode::OK, "healthy"),
+        false => (StatusCode::SERVICE_UNAVAILABLE, "unhealthy"),
+    };
+    let answer = json!({
+        "status": status,
         "timestamp": jiff::Timestamp::now().to_string(),
         "version": app.env.version,
-    }))
+    });
+    (code, Json(answer))
 }
 
 fn buffer_info(app: &App) -> Value {

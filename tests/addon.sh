@@ -27,18 +27,28 @@ docker run -d --name $os --init --network $name --ip 172.30.32.3 --add-host supe
     pactl load-module module-null-sink sink_name=somebody_else
     pactl load-module module-native-protocol-unix auth-anonymous=1 socket=/run/audio/pulse.sock
     exec python3 -c "
-import http.server
+import http.server, socketserver, threading
 class Supervisor(http.server.BaseHTTPRequestHandler):
+    way = \"token\"
+    def log_message(self, *_):
+        pass
+    def allowed(self):
+        return self.headers[\"Authorization\"] == \"Bearer secret\"
     def do_GET(self):
-        known = self.path == \"/addons/self/info\" and self.headers[\"Authorization\"] == \"Bearer secret\"
+        known = self.path == \"/addons/self/info\" and self.allowed()
         self.send_response(200 if known else 403)
         self.end_headers()
         self.wfile.write(b\"{\\\"result\\\": \\\"ok\\\", \\\"data\\\": {\\\"ingress_port\\\": '$port'}}\")
     def do_POST(self):
-        known = self.path == \"/addons/self/restart\" and self.headers[\"Authorization\"] == \"Bearer secret\"
-        open(\"/tmp/restart\", \"w\").write(\"asked\") if known else None
+        known = self.path == \"/addons/self/restart\" and self.allowed()
+        open(\"/tmp/restart\", \"w\").write(self.way) if known else None
         self.send_response(200 if known else 403)
         self.end_headers()
+class Socket(Supervisor):
+    way = \"socket\"
+    def allowed(self):
+        return True
+threading.Thread(target=socketserver.UnixStreamServer(\"/run/audio/supervisor.sock\", Socket).serve_forever).start()
 http.server.HTTPServer((\"127.0.0.1\", 80), Supervisor).serve_forever()"' >/dev/null || exit 1
 check "Home Assistant OS is simulated" within 20 host 'test -S /run/audio/pulse.sock && curl -s -o /dev/null http://supervisor/'
 [ $failed = 0 ] || { docker logs $os 2>&1 | tail; exit 1; }
@@ -69,7 +79,7 @@ check "connects to Home Assistant over MQTT" within 10 inside "$api/mqtt | grep 
 id=multisendspin/multisendspin_$(inside "sed -n 's/^instance_id: \(.\{8\}\).*/\1/p' /data/mqtt.yaml")
 check "leaves updates to Home Assistant" sh -c "docker exec $name-broker mosquitto_sub -t '#' -v -W 1 | grep restart/config && ! docker exec $name-broker mosquitto_sub -t 'homeassistant/update/#' -W 1 | grep ."
 docker exec $name-broker mosquitto_pub -t $id/restart/set -m PRESS
-check "a restart is left to the Supervisor" within 10 host 'grep -q asked /tmp/restart'
+check "a restart is left to the Supervisor" within 10 host 'grep -q token /tmp/restart'
 check "and the program waits for it" inside "$api/health"
 check "keeps settings in /data" inside 'grep -q kitchen /data/custom-sinks.yaml'
 docker stop -t 15 $name >/dev/null
@@ -83,5 +93,10 @@ docker start $name >/dev/null
 check "it starts with a password" within 20 inside "$api/startup | grep -q '\"complete\":true'"
 check "others may open it with the password" test "$(from 172.30.32.9 / -u x:secret)" = 200
 check "but not without" test "$(from 172.30.32.9 /)$(from 172.30.32.2 /)" = 401200
+docker rm -f $name >/dev/null
+docker run -d --name $name --network container:$os -v $os:/run/audio -v $name:/data -e SUPERVISOR_SOCKET=/run/audio/supervisor.sock "$image" >/dev/null
+check "it starts with the socket of the Supervisor instead of a token" within 20 inside "$api/mqtt | grep -q '\"connected\":true'"
+docker exec $name-broker mosquitto_pub -t $id/restart/set -m PRESS
+check "and restarts through it" within 10 host 'grep -q socket /tmp/restart'
 [ $failed = 0 ] || docker logs $name 2>&1 | tail -40
 exit $failed

@@ -20,6 +20,9 @@ inside 'curl -fs -X POST localhost:8096/api/players -H "Content-Type: applicatio
 check "keeps settings in /app/config" inside 'grep -q "Room" /app/config/players.yaml'
 check "runs relays without USB devices" inside 'curl -fs localhost:8096/api/triggers/devices/all'
 check "all libraries are there" inside '! ldd /usr/local/bin/multisendspin /usr/bin/pactl /usr/bin/pulseaudio $(find /usr/lib -path "*pulse*" -name "*.so") 2>&1 | grep "not found"'
+inside 'curl -fs -X POST localhost:8096/api/sinks/remap -H "Content-Type: application/json" -d "{\"name\":\"zone\",\"masterSink\":\"room\",\"channels\":2,\"channelMappings\":[{\"outputChannel\":\"front-left\",\"masterChannel\":\"front-left\"},{\"outputChannel\":\"front-right\",\"masterChannel\":\"front-right\"}],\"remix\":false}"' >/dev/null
+docker restart -t 15 $name >/dev/null
+check "healthy although the sound card of a zone is gone" within 20 inside 'curl -fs localhost:8096/api/sinks | grep zone | grep -qv "\"state\":\"Loaded\"" && curl -fs localhost:8096/api/startup | grep -q "\"complete\":true" && curl -fs localhost:8096/api/health'
 docker run -d --name $name-login -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret "$image" >/dev/null
 login() { docker exec $name-login sh -c "$1"; }
 code="curl -s -o /dev/null -w %{http_code}" url=localhost:8096

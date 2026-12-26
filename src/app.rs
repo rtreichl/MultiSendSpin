@@ -147,16 +147,34 @@ impl App {
         json!({ "complete": complete, "phases": phases })
     }
 
+    /// The start is over and PulseAudio answers, with or without sound cards. An update is taken
+    /// back if this does not come true. Home Assistant looks after its PulseAudio itself.
+    pub fn healthy(&self) -> bool {
+        self.env.haos
+            || self.startup.lock().iter().all(|phase| match phase.status {
+                "Completed" => true,
+                "Failed" => phase.id != "devices",
+                _ => false,
+            })
+    }
+
     /// Docker starts a container again that ended by itself, Home Assistant wants to be asked.
     pub async fn restart(&self) {
         if !self.env.haos {
             self.restart.notify_one();
             return;
         }
+        // Like in the entrypoint: the socket comes first and needs no token.
+        let socket = std::env::var("SUPERVISOR_SOCKET").unwrap_or_default();
         let token = std::env::var("SUPERVISOR_TOKEN").unwrap_or_default();
         let header = format!("Authorization: Bearer {token}");
-        let url = "http://supervisor/addons/self/restart";
-        let arguments = ["-f", "-m", "60", "-X", "POST", "-H", &header, url];
+        let way = match &*socket {
+            "" => ["-H", &header],
+            socket => ["--unix-socket", socket],
+        };
+        let mut arguments = vec!["-f", "-m", "60", "-X", "POST"];
+        arguments.extend(way);
+        arguments.push("http://supervisor/addons/self/restart");
         if let Err(error) = update::curl(&arguments, None).await {
             tracing::error!("Home Assistant did not restart the add-on: {error}");
         }
@@ -171,5 +189,21 @@ impl App {
                 &[json!({ "players": self.players.views(self) })],
             ),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn only_healthy_after_a_start_with_sound() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        assert!(!app.healthy(), "not started yet");
+        app.start().await;
+        assert!(app.healthy());
+        app.set_phase("sinkreset", "Failed", None);
+        assert!(app.healthy(), "that is only a workaround for some cards");
+        app.set_phase("devices", "Failed", None);
+        assert!(!app.healthy(), "PulseAudio does not answer");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

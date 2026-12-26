@@ -58,7 +58,8 @@ A problem is reported at once, also when Music Assistant only restarts. Let auto
 **Updates.** The program asks GitHub every six hours for a new version, but only while MQTT is switched on. To install one from
 Home Assistant, the container needs access to Docker: remove the `#` before `/var/run/docker.sock` in the compose file.
 **This gives the container full control over the computer.** Set `WEB_PASSWORD` as well. An update takes about a minute
-without music. If the new version does not work, the old one comes back and **Update** says why in `message`.
+without music. If the new version does not work, the old one comes back and **Update** says why in `message`. The container
+`multisendspin-update` does this and removes itself afterwards. If the power fails meanwhile, it goes on after the restart.
 
 Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
 not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text. Use a user of its own for it. If the
@@ -74,9 +75,6 @@ address or port of the broker changes, the password has to be entered again, so 
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
   loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
-- **Power loss during an update.** For a few seconds, neither the old nor the new container runs. If the power fails
-  just then, start it again with `docker start multisendspin`. The old container stays behind, called
-  `multisendspin-old-` and a number. Remove it with `docker rm`.
 - Not supported: volume buttons on USB devices, players as MQTT entities (use Music Assistant for them), MQTT with TLS.
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
   Only simulated: HID, Modbus, LCUS and GPIO relays, line-in and the add-on.
