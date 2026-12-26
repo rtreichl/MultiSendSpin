@@ -112,7 +112,8 @@ elif [ $PART = silent ]; then
     kept() { inside "docker inspect $old"; }
     install
     check "new version without sound: its page answers" says "" '"version":"1.1.0"'
-    sleep 5 # The updater looks every two seconds.
+    # Meanwhile it cannot reach Docker for a moment. The updater looks every two seconds.
+    inside 'docker exec multisendspin sh -c "mv /usr/bin/curl /tmp && sleep 5; mv /tmp/curl /usr/bin"'
     check "new version without sound: the old one is kept" kept
     docker restart -t 30 $dind >/dev/null
     check "new version without sound: the computer restarts meanwhile" inside 'docker info'

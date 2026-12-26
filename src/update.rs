@@ -23,6 +23,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const PREVIOUS: &str = "multisendspin:previous";
 /// The next version waits for a helper with this name, too.
 const HELPER: &str = "multisendspin-update";
+/// What Docker says about a container that does not exist.
+const NOT_THERE: &str = "No such container";
 /// Seconds that a new version has to get healthy.
 const PROOF: u64 = 180;
 
@@ -101,8 +103,18 @@ impl Updates {
             return;
         }
         // While the helper is there, it is at work. Only a power failure keeps it from starting.
+        // Any other error may pass, and without Docker nobody can tell.
         let helper = format!("/containers/{HELPER}/start");
-        while docker("POST", &helper, None).await.is_ok() {
+        let mut known = String::new();
+        while Path::new(SOCKET).exists() {
+            match docker("POST", &helper, None).await {
+                Err(error) if error.contains(NOT_THERE) => break,
+                Err(error) if error != known => {
+                    tracing::info!("Waiting for the end of the update: {error}");
+                    known = error;
+                }
+                _ => {}
+            }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
         let file = attempt(&env.config_dir);
@@ -366,7 +378,7 @@ async fn prove(container: &Value, name: &str, aside: &str, image: &str) -> Resul
 
 async fn find(container: &str) -> Result<Option<Value>> {
     match docker("GET", &format!("/containers/{container}/json"), None).await {
-        Err(error) if error.contains("No such container") => Ok(None),
+        Err(error) if error.contains(NOT_THERE) => Ok(None),
         found => found.map(Some),
     }
 }
