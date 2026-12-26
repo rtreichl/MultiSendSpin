@@ -12,10 +12,10 @@ RUN rustup target add aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu
 ARG TARGETARCH
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY vendor vendor
 COPY src src
 # Both processors are built at the same time, and cargo's lock is not in this folder. So one for each.
 RUN --mount=type=cache,id=cargo-$TARGETARCH,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=cargo-git-$TARGETARCH,target=/usr/local/cargo/git \
     --mount=type=cache,id=multisendspin-$TARGETARCH,target=/src/target \
     case $TARGETARCH in amd64) cpu=x86_64 ;; arm64) cpu=aarch64 ;; *) echo "Unsupported: $TARGETARCH"; exit 1 ;; esac \
     && export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH=/usr/lib/$cpu-linux-gnu/pkgconfig \

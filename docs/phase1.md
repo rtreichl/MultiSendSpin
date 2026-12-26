@@ -27,7 +27,7 @@ Beim Titelwechsel ist Rust weiterhin rund 0,45 s still, die Baseline rund 0,2 s.
 
 1. Verschwand ein Ausgang während der Wiedergabe, blieb das ganze Programm stehen, also alle Räume und die UI.
    `cpal` wartete beim Abbau auf ein Ende, das PulseAudio für einen schon beendeten Stream nie meldet
-   (`vendor/cpal/UPSTREAM.md`). Der Abbau läuft jetzt außerdem in einem eigenen Thread. Phase 0 prüfte nur, dass
+   ([Fork von `cpal`](https://github.com/rtreichl/cpal/compare/e1612d5...multisendspin)). Der Abbau läuft jetzt außerdem in einem eigenen Thread. Phase 0 prüfte nur, dass
    kein Ton woanders landet. Das Programm aus dem Hörtest enthielt denselben `cpal`-Code.
 2. „Auto-resume“ ging verloren, wenn PulseAudio den Verlust vor der Geräteliste meldete.
 3. In Docker kam eine wieder eingesteckte USB-Karte nicht zurück, weil das Startskript Karten nur einmal lädt.

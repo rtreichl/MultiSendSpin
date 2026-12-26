@@ -110,8 +110,23 @@ docker run --rm -e MOCK_HARDWARE=true -p 8096:8096 multisendspin # web interface
 
 To publish a version, set it in `Cargo.toml`, `Cargo.lock` and `addon/config.yaml` and push a tag such as `v0.2.0`.
 
-The design and the results of each phase are in [docs/](docs/design.md) (German). `vendor/` has patched copies of
-`sendspin-rs` and `cpal`, the changes are listed in the `UPSTREAM.md` files there.
+The design and the results of each phase are in [docs/](docs/design.md) (German).
+
+### Libraries with changes
+
+Two libraries come from forks, in the branch `multisendspin` with one commit per change. `Cargo.toml` names the exact commit.
+
+| Fork | Starts at | Our changes |
+|---|---|---|
+| [sendspin-rs](https://github.com/rtreichl/sendspin-rs/compare/524d5d2...multisendspin) | pull request [125](https://github.com/Sendspin/sendspin-rs/pull/125), not merged yet | line-in, figures about playback and clock |
+| [cpal](https://github.com/rtreichl/cpal/compare/e1612d5...multisendspin) | 0.18.2 | four fixes for PulseAudio |
+
+To update one, in a clone of the fork with the original project as the remote `upstream`:
+
+1. Tag the old state and push the tag, for example `multisendspin-0.18.2`. Older versions of this program are built from it.
+2. Rebase the branch onto the new version, for example `git rebase --onto v0.19.0 v0.18.2 multisendspin`, and drop what
+   upstream has by now. Push it with `--force-with-lease`.
+3. Enter the new commit in `Cargo.toml` and run all tests above, also those with sound.
 
 ## License
 

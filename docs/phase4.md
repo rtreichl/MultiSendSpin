@@ -38,7 +38,7 @@ Werte sind geschätzt, nicht an echten Plattenspielern gemessen. Der Ton selbst 
   Der Stream darf nicht wandern: Verschwindet der Eingang, endet die Aufnahme.
 - Ein Eingang gehört zu seiner Soundkarte an ihrem USB-Port, nicht zum Namen in PulseAudio. In Docker enthält der
   Name die Kartennummer, und die kann nach einem Neustart eine andere Karte haben.
-- `vendor/sendspin`: die Rolle selbst, siehe `UPSTREAM.md` dort.
+- [Fork von `sendspin-rs`](https://github.com/rtreichl/sendspin-rs/compare/524d5d2...multisendspin): die Rolle selbst.
 - `line-ins.yaml` der C#-Version wird gelesen. Dort steht nur der Name, die Karte wird beim ersten Fund ergänzt.
   Pairings werden nicht übernommen.
 

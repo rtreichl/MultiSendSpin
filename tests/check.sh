@@ -18,8 +18,9 @@ rust() { # NAME FOLDER COMMAND
 }
 rust lint . 'cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings' & lint=$!
 rust test . 'cargo test --locked' & unit=$!
-# The library has no lock file of its own; it must not appear in the repository.
-rust library . 'cp -r vendor/sendspin /tmp/library && cd /tmp/library && cargo test' & library=$!
+# The tests of our Sendspin fork, at the commit that Cargo.toml names.
+rust library . 'set -e; set -- $(sed -n '\''s/^sendspin = .*git = "\(.*\)", rev = "\(.*\)".*/\1 \2/p'\'' Cargo.toml)
+    git clone -q "$1" /tmp/library; cd /tmp/library; git checkout -q "$2"; cargo test' & library=$!
 docker run --rm -v "$root:/w" -w /w/tests/js node:24-slim sh -c '[ -d node_modules ] || npm ci; npm test' >"$logs/ui" 2>&1 & ui=$!
 failed=0
 for part in lint:$lint test:$unit library:$library ui:$ui; do

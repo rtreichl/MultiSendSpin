@@ -19,7 +19,7 @@ Die Baseline ([chrisuthe/Multi-SendSpin-Player-Container](https://github.com/chr
 
 1. **Referenz ist der `dev`-Branch**, fest auf `7c9f0f3`. Nur dort gibt es Line-in, GPIO und das verschlüsselte Protokoll.
 
-2. **Protokoll: offizielle Bibliothek `sendspin-rs`**, als Kopie in `vendor/sendspin/` mit Upstream-SHA und Lizenzen.
+2. **Protokoll: offizielle Bibliothek `sendspin-rs`**, aus einem [Fork mit unseren Änderungen](https://github.com/rtreichl/sendspin-rs/compare/524d5d2...multisendspin) (bis 0.2.1 als Kopie in `vendor/`).
    - Liefert Verschlüsselung, FLAC/Opus/PCM-Decoder, Uhren-Sync und Driftkorrektur.
    - Stand: PR [Sendspin/sendspin-rs#125](https://github.com/Sendspin/sendspin-rs/pull/125) (`524d5d2`), weil er das aktuelle Audio-Format spricht. Er ist offen und noch nicht freigegeben. Rückfallebene ist `main` (`18dc94f`), das MA 2.11.2 nur mit aktiver Legacy-Option akzeptiert.
    - Die Version 0.4.0 auf crates.io ist noch unverschlüsselt und scheidet aus.
@@ -29,7 +29,7 @@ Die Baseline ([chrisuthe/Multi-SendSpin-Player-Container](https://github.com/chr
    - Puffergröße explizit setzen (Start: 2 × 50 ms), sonst gilt der große PulseAudio-Standardpuffer.
    - `cpal` setzt kein „Don't move“. Deshalb schließt der Player den Stream sofort, wenn sein Sink verschwindet.
    - Rückfallebene: eigene `PlayerOutput`-Implementierung direkt auf der Crate `pulseaudio`.
-   - **Stand nach Phase 0:** gepatchte Kopie von `cpal` in `vendor/cpal/` mit „Don't move“, Puffer 2 × 100 ms. Gründe in [phase0.md](phase0.md).
+   - **Stand nach Phase 0:** [Fork von `cpal`](https://github.com/rtreichl/cpal/compare/e1612d5...multisendspin) mit „Don't move“, Puffer 2 × 100 ms. Gründe in [phase0.md](phase0.md).
 
 4. **PulseAudio-Verwaltung über `pactl`**, wie in der Baseline (Geräte, Profile, Remap/Combine, `subscribe`).
 
@@ -54,7 +54,7 @@ src/
   discovery.rs    mDNS-Suche nach MA
   devices.rs  cards.rs  sinks.rs  line_in.rs  mock.rs
   triggers/       mod.rs, hid.rs, ftdi.rs, modbus.rs, lcus.rs, gpio.rs
-vendor/sendspin/  wwwroot/  docker/  addon/  tests/
+wwwroot/  docker/  addon/  tests/
 ```
 
 - **Ein Task je Player** mit Befehlskanal und Statuskanal. Ablauf: Server finden, verbinden, spielen, bei Fehler mit wachsender Pause neu verbinden. Der 169 KB große `PlayerManagerService.cs` wird nicht 1:1 übertragen.
@@ -96,7 +96,7 @@ Scheitert ein Punkt an `cpal`, kommt zuerst die Rückfallebene aus Entscheidung 
 - Board-IDs wie in der Baseline ableiten, damit Zuordnungen lesbar bleiben
 
 ### Phase 4: Line-in
-- `source@v1` in `vendor/sendspin/` ergänzen: Rolle im Builder, `client-stream/start` und `/end`, `source` in `client/state` und `server/command`, Binärtyp 12. Dazu prüfen, dass Uhren-Sync und erster Status auch ohne Player-Rolle laufen
+- `source@v1` in `sendspin-rs` ergänzen: Rolle im Builder, `client-stream/start` und `/end`, `source` in `client/state` und `server/command`, Binärtyp 12. Dazu prüfen, dass Uhren-Sync und erster Status auch ohne Player-Rolle laufen
 - Aufnahme direkt über die Crate `pulseaudio` mit „Don't move“, damit nie ein anderes Mikrofon einspringt; PCM 48 kHz/16 Bit/Stereo in 20-ms-Blöcken
 - `wwwroot/js/line-ins.js`: PIN-Anzeige durch „In Music Assistant freigeben“ und Warnhinweis ersetzen
 

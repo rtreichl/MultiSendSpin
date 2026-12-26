@@ -54,7 +54,7 @@ Voraus. Ob echte Karten nach einer Pause betroffen sind, muss der Test mit DACs 
 
 ## Gefundene Fehler in cpal 0.18.2
 
-Alle drei sind in `vendor/cpal` behoben, siehe `vendor/cpal/UPSTREAM.md`:
+Alle drei sind in unserem [Fork von `cpal`](https://github.com/rtreichl/cpal/compare/e1612d5...multisendspin) behoben:
 
 1. PulseAudio verschob den Stream beim Entfernen des Sinks auf einen anderen, der Ton lief dort weiter.
 2. PulseAudio brauchte 36 bis 49 % CPU, weil die Sink-Latenz auf null fiel.
