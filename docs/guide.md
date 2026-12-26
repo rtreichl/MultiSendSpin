@@ -110,7 +110,8 @@ Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/i
 sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
 ```
 
-To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup:
+To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup.
+If there is still a folder `mss-config.old` from an earlier time, delete it before:
 
 ```bash
 docker compose down

@@ -63,7 +63,7 @@ not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its M
 
 | Entity | Meaning |
 |---|---|
-| Link on the device page | Opens this web interface. Not for the add-on, which is in the sidebar |
+| Link on the device page | Opens this web interface. Needs `network_mode: host`, as in the compose file, otherwise it has the address of the container. Not for the add-on, which is in the sidebar |
 | Running, Version | Whether the program runs, and which version |
 | Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
 | Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
