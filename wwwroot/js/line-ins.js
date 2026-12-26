@@ -29,7 +29,7 @@
             device.replaceChildren(new Option(devices.length ? t('line_in.choose') : t('line_in.none'), ''));
             for (const d of devices) device.add(new Option(d.description, d.id));
         } catch (e) {
-            error.textContent = e.message;
+            error.textContent = serverText(e.message);
         }
     }
 
@@ -43,7 +43,7 @@
                 await action();
                 await refresh();
             } catch (e) {
-                error.textContent = e.message;
+                error.textContent = serverText(e.message);
             }
         };
         return el;
@@ -78,7 +78,7 @@
             error.textContent = '';
             await request(`/${source.id}`, 'PUT', body);
         } catch (e) {
-            error.textContent = e.message;
+            error.textContent = serverText(e.message);
         }
         // Shows the saved values again if that failed.
         previous = undefined;
@@ -125,7 +125,7 @@
             form.reset();
             await refresh();
         } catch (e) {
-            error.textContent = e.message;
+            error.textContent = serverText(e.message);
         }
     };
     document.getElementById('line-in-refresh').onclick = inputs;

@@ -334,6 +334,7 @@ const Wizard = {
                     await this.renderStep();
                     return;
                 }
+                this.renderProgress(); // Only now it is known that there are boards.
                 content.innerHTML = this.renderTriggers();
                 break;
             case 'complete':
@@ -512,7 +513,7 @@ const Wizard = {
         } catch (error) {
             console.error('Failed to set card profile:', error);
             if (messageDiv) {
-                messageDiv.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(error.message)}`;
+                messageDiv.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(serverText(error.message))}`;
                 messageDiv.className = 'small text-danger';
             }
             // Revert select to previous value
@@ -1063,7 +1064,7 @@ const Wizard = {
             this.updateSinksList();
 
         } catch (error) {
-            errorDiv.textContent = error.message;
+            errorDiv.textContent = serverText(error.message);
             errorDiv.classList.remove('d-none');
         }
     },
@@ -1170,7 +1171,7 @@ const Wizard = {
             this.updateSinksList();
 
         } catch (error) {
-            errorDiv.textContent = error.message;
+            errorDiv.textContent = serverText(error.message);
             errorDiv.classList.remove('d-none');
         }
     },

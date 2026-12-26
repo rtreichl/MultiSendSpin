@@ -14,6 +14,7 @@ check "starts and reports healthy" within 20 inside 'curl -fs localhost:8096/api
 check "health check of the image" inside "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' $name)"
 check "web UI" inside 'curl -fs localhost:8096/ | grep -q "js/app.js" && curl -fs localhost:8096/js/app.js -o /dev/null'
 check "web UI brings its own layout, icons, font and live updates" inside 'for file in bootstrap/bootstrap.min.css bootstrap/bootstrap.bundle.min.js fontawesome/css/all.min.css fontawesome/webfonts/fa-solid-900.woff2 plex/plex.css plex/ibm-plex-sans-latin-400-normal.woff2 signalr/signalr.min.js; do curl -fs localhost:8096/lib/$file -o /dev/null || exit 1; done'
+check "web UI brings its texts" inside 'for file in js/i18n.js translations/en.json translations/de.json; do curl -fs localhost:8096/$file -o /dev/null || exit 1; done'
 inside 'pactl load-module module-null-sink sink_name=room' >/dev/null
 check "finds audio outputs" within 10 inside 'curl -fs localhost:8096/api/devices | grep -q "\"room\""'
 inside 'curl -fs -X POST localhost:8096/api/players -H "Content-Type: application/json" -d "{\"name\":\"Room\",\"device\":\"room\",\"serverUrl\":\"ws://127.0.0.1:1/sendspin\"}"' >/dev/null

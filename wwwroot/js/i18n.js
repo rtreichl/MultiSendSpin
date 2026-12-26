@@ -22,8 +22,9 @@ let englishTexts = {};
 let texts = {};
 let serverPatterns = [];
 
-/** The text for a key such as 'players.add', as plain text. Values fill its {placeholders}. */
+/** The text for a key such as 'players.add', as plain text. Values fill its {placeholders}, an {error} is translated. */
 function t(key, values = {}) {
+    if (values.error) values = { ...values, error: serverText(values.error) };
     const find = all => key.split('.').reduce((part, name) => part?.[name], all);
     return String(find(texts) ?? find(englishTexts) ?? key)
         .replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
@@ -34,14 +35,11 @@ function th(key, values) {
     return t(key, values).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 }
 
-/** Translates a message of the server, which always speaks English. Unknown ones stay as they are. */
+/** Translates a message of the server or the browser, which speak English. Others stay as they are. */
 function serverText(message) {
     for (const { key, pattern } of message ? serverPatterns : []) {
         const match = pattern.exec(message);
-        if (!match) continue;
-        const values = { ...match.groups };
-        if (values.error) values.error = serverText(values.error);
-        return t(key, values);
+        if (match) return t(key, match.groups);
     }
     return message;
 }

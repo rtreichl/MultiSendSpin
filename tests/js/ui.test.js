@@ -807,9 +807,13 @@ test('no visible text is written into the code', async t => {
         [name, typeof value === 'object' ? marked(value) : `⟦${value.replace(/\{\w+\}/g, '⟧$&⟦')}⟧`]));
     const ui = await showEverything(t, marked(texts('en')));
     const { document } = ui;
+    const problem = 'The relay board is not plugged in.';
     ui.eval(`
+        serverPatterns = buildServerPatterns(${JSON.stringify(texts('en').server)});
+        players.Bad.errorMessage = '${problem}';
+        triggersData.boards[0].errorMessage = '${problem}';
         soundCards[0].profiles[0].sinks = 1; soundCards[0].profiles[1].sources = 2;
-        customSinks.All = { name: 'All', type: 'Combine', state: 'Error', slaves: ['one'], errorMessage: 'broken' };
+        customSinks.All = { name: 'All', type: 'Combine', state: 'Error', slaves: ['one'], errorMessage: '${problem}' };
         players.Hall = { ...players.Bad, name: 'Hall', state: 'WaitingForDevice', isClockSynced: true };
         triggersData.boards.push({ ...triggersData.boards[0], boardId: 'V', boardType: 'Virtual' }, { ...triggersData.boards[0], boardId: 'G', boardType: 'Gpio', gpio: { lines: [5], activeLow: true } });
         renderPlayers(); renderSinks(); renderSoundCards(); renderTriggers();
@@ -820,11 +824,11 @@ test('no visible text is written into the code', async t => {
     `);
     // Names from the example data, units and code.
     const data = setup();
-    Object.assign(data.boards[0], { isConnected: false, errorMessage: 'broken' });
+    Object.assign(data.boards[0], { isConnected: false, errorMessage: problem });
     ui.fetch = async url => ({ ok: true, json: async () => ({ '': { version: '1' }, '/cards': data, '/devices': data, '/sinks': data, '/players': data, '/triggers': data })[url.replace('./api', '')] });
     await ui.eval('showPage("setup")');
     assert.ok(document.querySelector('.setup-node'));
-    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID:X|HID|FLAC|HDMI|USB|MB|kHz|ms|V|G|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin|MultiSendSpin|ICUSBAUDIO7D|output:analog-surround-71|Küche)(?![A-Za-z_])/g;
+    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|one|HID:X|HID|FLAC|HDMI|USB|MB|kHz|ms|V|G|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin|MultiSendSpin|ICUSBAUDIO7D|output:analog-surround-71|Küche)(?![A-Za-z_])/g;
     const left = new Set();
     const check = text => {
         const rest = text.replace(/⟦[^⟦⟧]*⟧/g, ' ').replace(known, '');
@@ -879,6 +883,35 @@ test('the language can be chosen in the settings', async t => {
         assert.equal(ui.localStorage.getItem('multisendspin.language'), stored);
     }
     assert.equal(ui.eval('reloads'), 2);
+});
+
+test('a failure says why, in the chosen language', async t => {
+    const ui = await loadUI(t);
+    ui.eval(`texts = ${JSON.stringify(texts('de'))}`);
+    ui.bootstrap.Toast = class { show() {} };
+    const refuse = message => async () => ({ ok: false, status: 409, json: async () => ({ success: false, message }), text: async () => JSON.stringify({ message }) });
+    const alert = async call => {
+        ui.document.getElementById('toast-container').replaceChildren();
+        await ui.eval(call);
+        return ui.document.querySelector('.toast-body')?.textContent.trim();
+    };
+    ui.showConfirm = async () => true;
+    ui.console.error = () => {};
+    for (const call of ['restartPlayer("Bad")', 'deletePlayer("Bad")', 'stopPlayer("Bad")', 'setVolume("Bad", 5)', 'setDelay("Bad", 5)', 'togglePlayerMute("Bad")', 'deleteSink("Bad")']) {
+        ui.eval(`players = { Bad: ${JSON.stringify(player)} }`);
+        ui.fetch = refuse('A sound card is required.');
+        assert.match(await alert(call), new RegExp(ui.serverText('A sound card is required.')), call);
+        ui.fetch = async () => { throw new TypeError('Failed to fetch'); };
+        assert.match(await alert(call), /MultiSendSpin antwortet nicht/, call);
+    }
+    assert.match(ui.t('relays.load_failed_because', { error: 'Failed to fetch' }), /MultiSendSpin antwortet nicht/);
+});
+
+test('the assistant marks the relay step once it knows the boards', async t => {
+    const ui = await loadUI(t);
+    ui.fetch = async () => ({ ok: true, json: async () => ({ boards: [board] }) });
+    await ui.eval('Wizard.currentStep = Wizard.STEPS.findIndex(step => step.id === "triggers"); Wizard.renderProgress(); Wizard.renderStep()');
+    assert.match(ui.document.querySelector('.wizard-step.active').textContent, /Relays/);
 });
 
 // These never reach the web UI: logs, the report, Home Assistant, PulseAudio's own answers and names of things.

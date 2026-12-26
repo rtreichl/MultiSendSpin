@@ -162,7 +162,10 @@
     "serial_open": "{port} lässt sich nicht öffnen: {error}",
     "board_gone": "Das Relaisboard ist weg: {error}",
     "board_unconfirmed": "Das Relaisboard bestätigt die Befehle nicht.",
-    "serial_silent": "An {port} antwortet kein {type}-Relaisboard."
+    "serial_silent": "An {port} antwortet kein {type}-Relaisboard.",
+    "offline": "MultiSendSpin antwortet nicht.",
+    "offline_firefox": "MultiSendSpin antwortet nicht.",
+    "offline_safari": "MultiSendSpin antwortet nicht."
   },
   "channels": {
     "front_left": "Vorne links",

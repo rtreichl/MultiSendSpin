@@ -1168,7 +1168,7 @@ async function savePlayer() {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || t('players.update_failed'));
+                throw new Error(serverText(error.message) || t('players.update_failed'));
             }
 
             const result = await response.json();
@@ -1244,7 +1244,7 @@ async function savePlayer() {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || t('players.create_failed'));
+                throw new Error(serverText(error.message) || t('players.create_failed'));
             }
 
             // Update auto-resume setting for the new player
@@ -1289,7 +1289,7 @@ async function deletePlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || t('players.delete_failed'));
+            throw new Error(serverText(error.message) || t('players.delete_failed'));
         }
 
         await refreshStatus();
@@ -1312,7 +1312,7 @@ async function stopPlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || t('players.stop_failed'));
+            throw new Error(serverText(error.message) || t('players.stop_failed'));
         }
 
         await refreshStatus();
@@ -1331,7 +1331,7 @@ async function restartPlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || t('players.restart_failed'));
+            throw new Error(serverText(error.message) || t('players.restart_failed'));
         }
 
         await refreshStatus();
@@ -1352,7 +1352,7 @@ async function setVolume(name, volume) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || t('players.volume_failed'));
+            throw new Error(serverText(error.message) || t('players.volume_failed'));
         }
 
         // Update local state
@@ -1461,7 +1461,7 @@ async function setDelay(name, delayMs) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || t('players.delay_failed'));
+            throw new Error(serverText(error.message) || t('players.delay_failed'));
         }
 
         // Update local state
@@ -1796,6 +1796,7 @@ function getStateDisplayName(player) {
  * @param {number} duration - Auto-hide delay in milliseconds (0 = no auto-hide)
  */
 function showAlert(message, type = 'info', duration = 5000) {
+    message = serverText(message);
     const container = document.getElementById('toast-container');
 
     // Create toast element
@@ -4004,7 +4005,7 @@ async function setSoundCardProfile(cardName, profileName, cardIndex) {
     } catch (error) {
         console.error('Failed to set card profile:', error);
         if (messageDiv) {
-            messageDiv.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(error.message)}`;
+            messageDiv.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(serverText(error.message))}`;
             messageDiv.className = 'small text-danger';
         }
         // Revert select to previous value
@@ -4903,7 +4904,7 @@ async function addGpioBoard() {
         if (board.errorMessage) showAlert(serverText(board.errorMessage), 'warning');
         else showAlert(t('relays.gpio_added'), 'success');
     } catch (e) {
-        error.textContent = e.message;
+        error.textContent = serverText(e.message);
     }
 }
 
@@ -5518,6 +5519,6 @@ async function saveSystemSettings() {
         setTimeout(showMqttStatus, 2000);
     } catch (err) {
         message.className = 'small text-danger';
-        message.textContent = err.message;
+        message.textContent = serverText(err.message);
     }
 }

@@ -935,6 +935,9 @@
     "serial_open": "{port} cannot be opened: {error}",
     "board_gone": "The relay board is gone: {error}",
     "board_unconfirmed": "The relay board does not confirm the commands.",
-    "serial_silent": "No {type} relay board answers at {port}."
+    "serial_silent": "No {type} relay board answers at {port}.",
+    "offline": "Failed to fetch",
+    "offline_firefox": "NetworkError when attempting to fetch resource.",
+    "offline_safari": "Load failed"
   }
 }
