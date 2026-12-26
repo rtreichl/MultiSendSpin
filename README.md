@@ -50,7 +50,7 @@ MQTT integration uses the same broker:
 | Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
 | Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
 | Amp ROOM | Whether the relay of this amplifier is on |
-| Amp ROOM override | Holds the relay on, whatever plays |
+| Amp ROOM always on | Holds the relay on, whatever plays |
 | PLAYER problem, BOARD problem | On if the sound card, Music Assistant or the relay board is missing. The attribute `message` says what |
 
 A problem is reported at once, also when Music Assistant only restarts. Let automations wait with `for: "00:01:00"`.

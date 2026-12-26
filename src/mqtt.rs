@@ -501,7 +501,7 @@ fn messages(
                 "switch",
                 &object,
                 "_override",
-                &format!("{name} override"),
+                &format!("{name} always on"),
                 json!({
                     "icon": "mdi:hand-back-right",
                     "state_topic": format!("{topic}/override"),
@@ -758,7 +758,7 @@ mod tests {
         );
         assert_eq!(
             config(&messages, "switch", &relay(1))["name"],
-            "Amp Küche override"
+            "Amp Küche always on"
         );
         assert_eq!(
             config(&messages, "binary_sensor", &relay(2))["name"],

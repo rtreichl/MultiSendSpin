@@ -3853,7 +3853,7 @@ function renderSoundCards(savedScrollTop = 0) {
                                     : '?'}
                                 &nbsp;|&nbsp;
                                 ${device.capabilities.maxChannels
-                                    ? th('relays.channels', { count: device.capabilities.maxChannels })
+                                    ? th('setup.channel_count', { count: device.capabilities.maxChannels })
                                     : '?'}
                                 ${device.capabilitySource === 'PulseAudioMax' ? ' <span class="badge bg-secondary" style="font-size: 0.65em;">' + th('cards.inferred') + '</span>' : ''}
                             </div>
@@ -5121,9 +5121,8 @@ function renderTriggers() {
                                 </label>
                                 <select id="startup-${boardIdSafe}" class="form-select form-select-sm" style="width: auto;"
                                         onchange="updateBoardBehavior('${boardId}', 'startupBehavior', this.value)">
-                                    <option value="AllOff" ${board.startupBehavior === 'AllOff' ? 'selected' : ''}>${th('relays.all_off')}</option>
+                                    <option value="AllOff">${th('relays.all_off')}</option>
                                     <option value="AllOn" ${board.startupBehavior === 'AllOn' ? 'selected' : ''}>${th('relays.all_on')}</option>
-                                    <option value="NoChange" ${board.startupBehavior === 'NoChange' ? 'selected' : ''}>${th('relays.no_change')}</option>
                                 </select>
                             </div>
                             <div class="d-flex align-items-center">

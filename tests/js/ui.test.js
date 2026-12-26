@@ -103,8 +103,17 @@ test('controls that appear once per player, zone or relay say which one they bel
     assert.deepEqual(names('#customSinksContainer input[type=range]'), ['Volume of Zone']);
     assert.deepEqual(names('#customSinksContainer [data-bs-toggle=dropdown]'), ['More actions for Zone']);
     assert.deepEqual(names('.device-header-mute'), ['Mute USB Card']);
-    assert.deepEqual(names('#triggersContainer [role=switch]'), ['Override relay 1']);
+    assert.deepEqual(names('#triggersContainer [role=switch]'), ['Relay 1 always on']);
     assert.deepEqual(names('#triggersContainer td:last-child button'), ['Turn relay 1 on', 'Turn relay 1 off']);
+});
+
+test('a board starts with its relays off or on, but never "as they are"', async t => {
+    const ui = await showEverything(t);
+    ui.eval(`triggersData.boards[0].startupBehavior = triggersData.boards[0].shutdownBehavior = 'NoChange'; renderTriggers();`);
+    const chosen = id => [...ui.document.getElementById(id).options].map(option => option.value + (option.selected ? '*' : ''));
+    // The program switches all relays off with NoChange, too.
+    assert.deepEqual(chosen('startup-HID_X'), ['AllOff*', 'AllOn']);
+    assert.deepEqual(chosen('shutdown-HID_X'), ['AllOff', 'AllOn', 'NoChange*']);
 });
 
 test('the mute button names what it does next', async t => {
@@ -527,10 +536,10 @@ test('the setup view follows the sound from the card to the amp', async t => {
         'ICUSBAUDIO7D -Front L-> Küche (on)',
         'ICUSBAUDIO7D -LFE-> Bad',
         'MultiSendSpin -USB 1-1.2-> Relais (on)',
-        'Relais -CH 1-> Relay 1 (on)',
+        'Relais -No. 1-> Relay 1 (on)',
         'Küche -Audio-> Amp Küche (on)',
         'Relay 1 -Power-> Amp Küche (on)',
-        'Relais -CH 2-> Relay 2',
+        'Relais -No. 2-> Relay 2',
         'Bad -Audio-> Amp Bad',
         'Relay 2 -Power-> Amp Bad'
     ]);
@@ -555,7 +564,7 @@ test('the setup view keeps an unplugged card and board in the picture', async t 
     assert.equal(g.node('Relais').state, 'missing');
     assert.ok(g.node('Relais').details.includes('Board is unplugged'));
     assert.ok(g.links.includes(`${CARD} -LFE-> Bad (missing)`), g.links.join('\n'));
-    assert.ok(g.links.includes('Relais -CH 2-> Relay 2 (missing)'));
+    assert.ok(g.links.includes('Relais -No. 2-> Relay 2 (missing)'));
 });
 
 test('the setup view resolves combined outputs and survives a loop', async t => {
@@ -590,7 +599,7 @@ test('the setup view shows outputs without an amp relay, whole cards and shared 
     assert.ok(g.links.includes('ICUSBAUDIO7D -All channels-> ICUSBAUDIO7D 7.1'), g.links.join('\n'));
     assert.deepEqual(g.node('ICUSBAUDIO7D 7.1').players.map(player => player.name), ['Garage'], 'without a device a player uses the default output');
     assert.equal(g.node('gone').state, 'missing');
-    assert.ok(g.node('Relay 1').details.includes('Override'));
+    assert.ok(g.node('Relay 1').details.includes('Always on'));
 });
 
 test('the setup view leaves out hidden cards nobody uses and works without relays', async t => {
@@ -615,7 +624,7 @@ test('the setup view is a page of its own whose boxes open the dialogs', async t
     assert.deepEqual(hidden(), ['playersView', 'logsView']);
     assert.deepEqual(nameless(document.getElementById('setupView')), []);
     const button = text => [...document.querySelectorAll('#setupView button')].find(b => b.textContent.trim().startsWith(text));
-    button('Bad: Connected').click();
+    button('Bad: Ready').click();
     button('Relay 2').click();
     assert.equal(ui.eval('opened.join()'), 'Bad,triggers');
     const amp = [...document.querySelectorAll('.setup-node')].find(node => node.textContent.includes('Amp Bad'));
@@ -734,7 +743,12 @@ test('no visible text is written into the code', async t => {
             .map(step => Wizard['render' + step]()).join('');
     `);
     // Names from the example data, units and code.
-    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID|FLAC|HDMI|USB|MB|kHz|ms|ID: (HID:X|V|G)|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin)(?![A-Za-z_])/g;
+    const data = setup();
+    Object.assign(data.boards[0], { isConnected: false, errorMessage: 'broken' });
+    ui.fetch = async url => ({ ok: true, json: async () => ({ '': { version: '1' }, '/cards': data, '/devices': data, '/sinks': data, '/players': data, '/triggers': data })[url.replace('./api', '')] });
+    await ui.eval('showSetupView()');
+    assert.ok(document.querySelector('.setup-node'));
+    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID|FLAC|HDMI|USB|MB|kHz|ms|ID: (HID:X|V|G)|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin|MultiSendSpin|ICUSBAUDIO7D|output:analog-surround-71|Küche)(?![A-Za-z_])/g;
     const left = new Set();
     const check = text => {
         const rest = text.replace(/⟦[^⟦⟧]*⟧/g, ' ').replace(known, '');
