@@ -60,7 +60,7 @@ function formatBuildVersion(apiInfo) {
         return `sha-${trimmedBuild.slice(0, 7)}`;
     }
 
-    return 'unknown';
+    return t('build.unknown');
 }
 
 async function refreshBuildInfo() {
@@ -74,7 +74,7 @@ async function refreshBuildInfo() {
         const data = await response.json();
         const formattedVersion = formatBuildVersion(data);
         buildVersion.textContent = formattedVersion;
-        buildVersion.title = data?.build ? `Full build: ${data.build}` : '';
+        buildVersion.title = data?.build ? t('build.full', { build: data.build }) : '';
 
         // Store the full build string for version comparison
         if (currentBuildVersion === null) {
@@ -84,7 +84,7 @@ async function refreshBuildInfo() {
         }
     } catch (error) {
         console.error('Error fetching build info:', error);
-        buildVersion.textContent = 'unknown';
+        buildVersion.textContent = t('build.unknown');
         buildVersion.title = '';
     }
 }
@@ -104,7 +104,7 @@ async function checkVersionAndReload() {
         // If we have a stored version and it differs from server, reload
         if (currentBuildVersion !== null && currentBuildVersion !== serverVersion) {
             console.log(`Version changed: ${currentBuildVersion} → ${serverVersion}. Reloading page...`);
-            showAlert('Backend updated - reloading page...', 'info', 2000);
+            showAlert(t('server_state.updated'), 'info', 2000);
 
             // Wait 2 seconds to show the alert, then reload
             setTimeout(() => {
@@ -140,8 +140,8 @@ function setServerAvailable(available) {
         banner.classList.add('visible');
         if (bannerText) {
             bannerText.textContent = gracefulShutdown
-                ? 'Server shutting down — waiting for restart...'
-                : 'Server unavailable — reconnecting...';
+                ? t('server_state.stopping')
+                : t('server_state.unavailable');
         }
         updateReconnectElapsed(); // Start elapsed timer
     } else {
@@ -156,7 +156,7 @@ function setServerAvailable(available) {
         // Update connection badge immediately (don't wait for SignalR handshake)
         const statusBadge = document.getElementById('connection-status');
         if (statusBadge) {
-            statusBadge.textContent = 'Connected';
+            statusBadge.textContent = t('server_state.connected');
             statusBadge.className = 'badge bg-success me-2';
         }
 
@@ -191,7 +191,7 @@ async function checkStartupAndRecover() {
     startupComplete = true;
     setStartupOverlayVisible(false);
 
-    showAlert('Reconnected to server', 'success', 3000);
+    showAlert(t('server_state.reconnected'), 'success', 3000);
     refreshStatus(true);
     refreshDevices();
     checkVersionAndReload();
@@ -276,7 +276,7 @@ function renderStartupProgress(progress) {
         }
 
         const label = document.createElement('span');
-        label.textContent = phase.name;
+        label.textContent = t('startup.' + phase.id);
 
         row.appendChild(icon);
         row.appendChild(label);
@@ -284,7 +284,7 @@ function renderStartupProgress(progress) {
         if (phase.detail) {
             const detail = document.createElement('span');
             detail.className = 'phase-detail';
-            detail.textContent = `— ${phase.detail}`;
+            detail.textContent = `— ${serverText(phase.detail)}`;
             row.appendChild(detail);
         }
 
@@ -299,7 +299,7 @@ function renderStartupProgress(progress) {
  * @returns {string} Human-readable device name
  */
 function getDeviceDisplayName(deviceId) {
-    if (!deviceId) return 'Default';
+    if (!deviceId) return t('common.default');
 
     const device = devices.find(d => d.id === deviceId);
     if (device) {
@@ -315,7 +315,7 @@ function getDeviceDisplayName(deviceId) {
  * @returns {string} Formatted connection info (e.g., "Sink: zone1 (Left Channel)")
  */
 function getConnectionInfo(deviceId) {
-    if (!deviceId) return 'Device: Default';
+    if (!deviceId) return t('players.device_default');
 
     const device = devices.find(d => d.id === deviceId);
     if (!device) return deviceId;
@@ -324,9 +324,9 @@ function getConnectionInfo(deviceId) {
     if (device.sinkType) {
         // Custom sink: show "Sink: name (description)" or just "Sink: name"
         if (device.alias) {
-            return `Sink: ${device.name} (${device.alias})`;
+            return t('players.zone_alias', { name: device.name, alias: device.alias });
         }
-        return `Sink: ${device.name}`;
+        return t('players.zone', { name: device.name });
     } else {
         // Hardware device: use device.name directly (already correct from PulseAudio sink description)
         // (Previous code tried to look up card by cardIndex, but cardIndex is ALSA card number
@@ -334,9 +334,9 @@ function getConnectionInfo(deviceId) {
         const cardName = device.name;
         // Show "Device: cardName (alias)" or just "Device: cardName"
         if (device.alias) {
-            return `Device: ${cardName} (${device.alias})`;
+            return t('players.device_alias', { name: cardName, alias: device.alias });
         }
-        return `Device: ${cardName}`;
+        return t('players.device', { name: cardName });
     }
 }
 
@@ -382,13 +382,13 @@ function extractUsbPort(usbPath) {
             const minor = parseInt(hex.charAt(5), 16);
             return minor > 0 ? `${major}.${minor}` : `${major}`;
         });
-        return `Port ${ports.join('-')}`;
+        return t('common.port', { number: ports.join('-') });
     }
 
     // Linux path pattern: look for usb port numbers like "1-2.3"
     const linuxMatch = usbPath.match(/(\d+-[\d.]+)/);
     if (linuxMatch) {
-        return `Port ${linuxMatch[1]}`;
+        return t('common.port', { number: linuxMatch[1] });
     }
 
     return null;
@@ -405,13 +405,7 @@ function formatSampleRate(rate) {
 // Format date/time for compact display (e.g., "2/1/26 11:05")
 function formatShortDateTime(dateStr) {
     if (!dateStr) return '—';
-    const d = new Date(dateStr);
-    const month = d.getMonth() + 1;
-    const day = d.getDate();
-    const year = String(d.getFullYear()).slice(-2);
-    const hours = d.getHours();
-    const mins = String(d.getMinutes()).padStart(2, '0');
-    return `${month}/${day}/${year} ${hours}:${mins}`;
+    return new Date(dateStr).toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' });
 }
 
 /**
@@ -421,13 +415,13 @@ function formatShortDateTime(dateStr) {
  */
 function formatChannelName(channel) {
     const map = {
-        'front-left': 'Front L', 'front-right': 'Front R',
-        'rear-left': 'Rear L', 'rear-right': 'Rear R',
-        'front-center': 'Center', 'lfe': 'LFE',
-        'side-left': 'Side L', 'side-right': 'Side R',
-        'mono': 'Mono'
+        'front-left': t('channels.short.front_left'), 'front-right': t('channels.short.front_right'),
+        'rear-left': t('channels.short.rear_left'), 'rear-right': t('channels.short.rear_right'),
+        'front-center': t('channels.short.front_center'), 'lfe': t('channels.lfe'),
+        'side-left': t('channels.short.side_left'), 'side-right': t('channels.short.side_right'),
+        'mono': t('channels.short.mono')
     };
-    return map[channel?.toLowerCase()] || channel || 'Unknown';
+    return map[channel?.toLowerCase()] || channel || t('common.unknown');
 }
 
 /**
@@ -516,13 +510,14 @@ function getBusTypeLabel(busType) {
         case 'bluetooth': return 'Bluetooth';
         case 'usb': return 'USB';
         case 'hdmi': return 'HDMI';
-        case 'pci': return 'PCI/Internal';
-        default: return 'Audio';
+        case 'pci': return t('cards.bus_internal');
+        default: return t('cards.bus_other');
     }
 }
 
 // Initialize app
 document.addEventListener('DOMContentLoaded', async () => {
+    await textsReady;
     // Set up SignalR connection immediately (available before startup completes)
     setupSignalR();
 
@@ -646,7 +641,7 @@ function setupSignalR() {
     // SignalR is optional - use polling as fallback
     if (typeof signalR === 'undefined') {
         console.log('SignalR not available, using polling');
-        statusBadge.textContent = 'Polling';
+        statusBadge.textContent = t('server_state.polling');
         statusBadge.className = 'badge bg-info me-2';
         return;
     }
@@ -717,7 +712,7 @@ function setupSignalR() {
 
     connection.on('TriggerBoardReconnected', (data) => {
         console.log('Relay board reconnected:', data);
-        showAlert(data.message || 'Relay board reconnected', 'success', 5000);
+        showAlert(serverText(data.message) || t('relays.board_reconnected'), 'success', 5000);
 
         // If triggers modal is open, refresh it
         const triggersModal = document.getElementById('triggersModal');
@@ -727,7 +722,7 @@ function setupSignalR() {
     });
 
     connection.onreconnecting(() => {
-        statusBadge.textContent = 'Reconnecting...';
+        statusBadge.textContent = t('server_state.reconnecting');
         statusBadge.className = 'badge bg-warning me-2';
         setServerAvailable(false);
 
@@ -737,20 +732,20 @@ function setupSignalR() {
             setTimeout(() => {
                 if (gracefulShutdown && !serverAvailable) {
                     const bannerText = document.getElementById('reconnect-banner-text');
-                    if (bannerText) bannerText.textContent = 'Server shut down — waiting for restart...';
+                    if (bannerText) bannerText.textContent = t('server_state.stopped');
                 }
             }, 3000);
         }
     });
 
     connection.onreconnected(() => {
-        statusBadge.textContent = 'Connected';
+        statusBadge.textContent = t('server_state.connected');
         statusBadge.className = 'badge bg-success me-2';
         setServerAvailable(true);
     });
 
     connection.onclose(() => {
-        statusBadge.textContent = 'Disconnected';
+        statusBadge.textContent = t('server_state.disconnected');
         statusBadge.className = 'badge bg-danger me-2';
 
         // Don't reset server availability if we're intentionally restarting SignalR
@@ -762,7 +757,7 @@ function setupSignalR() {
             setTimeout(() => {
                 if (gracefulShutdown && !serverAvailable) {
                     const bannerText = document.getElementById('reconnect-banner-text');
-                    if (bannerText) bannerText.textContent = 'Server shut down — waiting for restart...';
+                    if (bannerText) bannerText.textContent = t('server_state.stopped');
                 }
             }, 3000);
         }
@@ -770,7 +765,7 @@ function setupSignalR() {
 
     connection.start()
         .then(async () => {
-            statusBadge.textContent = 'Connected';
+            statusBadge.textContent = t('server_state.connected');
             statusBadge.className = 'badge bg-success me-2';
 
             // Re-fetch startup status in case we missed SignalR broadcasts during connection
@@ -797,7 +792,7 @@ function setupSignalR() {
         })
         .catch(err => {
             console.log('SignalR connection failed, using polling:', err);
-            statusBadge.textContent = 'Polling';
+            statusBadge.textContent = t('server_state.polling');
             statusBadge.className = 'badge bg-info me-2';
         });
 }
@@ -814,7 +809,7 @@ async function refreshStatus(force = false, manual = false) {
     let originalContent = null;
     if (manual && refreshBtn) {
         originalContent = refreshBtn.innerHTML;
-        refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Refreshing...';
+        refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>' + th('players.refreshing') + '';
         refreshBtn.disabled = true;
     }
 
@@ -827,7 +822,7 @@ async function refreshStatus(force = false, manual = false) {
                 fetch('./api/players')
             ]);
 
-            if (!playersRes.ok) throw new Error('Failed to fetch players');
+            if (!playersRes.ok) throw new Error(t('players.load_failed'));
 
             const devicesData = devicesRes.ok ? await devicesRes.json() : null;
             const cardsData = cardsRes.ok ? await cardsRes.json() : null;
@@ -849,16 +844,16 @@ async function refreshStatus(force = false, manual = false) {
             // Show toast - warn if device refresh failed
             const playerCount = Object.keys(players).length;
             if (!devicesRes.ok) {
-                showAlert(`Refreshed ${playerCount} players, but device scan failed`, 'warning', 4000);
+                showAlert(t('players.refreshed_partly', { count: playerCount }), 'warning', 4000);
             } else {
                 const deviceCount = devicesData?.count ?? '?';
                 const cardCount = cardsData?.cards?.length ?? '?';
-                showAlert(`Refreshed: ${playerCount} players, ${deviceCount} devices, ${cardCount} cards`, 'success', 3000);
+                showAlert(t('players.refreshed', { players: playerCount, devices: deviceCount, cards: cardCount }), 'success', 3000);
             }
         } else {
             // Auto-refresh or force-refresh: just fetch players (existing behavior)
             const response = await fetch('./api/players');
-            if (!response.ok) throw new Error('Failed to fetch players');
+            if (!response.ok) throw new Error(t('players.load_failed'));
 
             const data = await response.json();
             players = {};
@@ -890,7 +885,7 @@ async function refreshStatus(force = false, manual = false) {
                     .then(() => connection.start())
                     .then(() => {
                         intentionalSignalRRestart = false;
-                        statusBadge.textContent = 'Connected';
+                        statusBadge.textContent = t('server_state.connected');
                         statusBadge.className = 'badge bg-success me-2';
                     })
                     .catch(err => {
@@ -907,7 +902,7 @@ async function refreshStatus(force = false, manual = false) {
         console.error('Error refreshing status:', error);
 
         if (manual) {
-            showAlert('Refresh failed: ' + error.message, 'danger', 5000);
+            showAlert(t('players.refresh_failed', { error: error.message }), 'danger', 5000);
         }
 
         // During startup, errors are expected — don't trigger server-unavailable state
@@ -961,7 +956,7 @@ async function refreshFormats(deviceId = null, desiredValue = null) {
         formats.forEach(format => {
             const option = document.createElement('option');
             option.value = format.id;
-            option.textContent = format.id === defaultFormatId ? `${format.label} (device default)` : format.label;
+            option.textContent = format.id === defaultFormatId ? t('players.format_default', { name: format.label }) : format.label;
             option.title = format.description;
             formatSelect.appendChild(option);
         });
@@ -972,7 +967,7 @@ async function refreshFormats(deviceId = null, desiredValue = null) {
         if (resolved && !formats.some(f => f.id === resolved)) {
             const option = document.createElement('option');
             option.value = resolved;
-            option.textContent = `${resolved} (not supported by this device)`;
+            option.textContent = t('players.format_unsupported', { name: resolved });
             formatSelect.insertBefore(option, formatSelect.firstChild);
         }
 
@@ -1049,7 +1044,7 @@ async function refreshDevices(currentDeviceId = null) {
         const selects = document.querySelectorAll('#audioDevice, #editAudioDevice');
         selects.forEach(select => {
             const currentValue = select.value;
-            select.innerHTML = '<option value="" disabled selected>Select a device...</option>';
+            select.innerHTML = '<option value="" disabled selected>' + th('common.select_device') + '</option>';
             visibleDevices.forEach(device => {
                 const option = document.createElement('option');
                 option.value = device.id;
@@ -1057,18 +1052,18 @@ async function refreshDevices(currentDeviceId = null) {
                 let displayName;
                 if (device.sinkType) {
                     // Custom sink: show "Sink: name (description)" if description exists
-                    displayName = device.alias ? `Sink: ${device.name} (${device.alias})` : `Sink: ${device.name}`;
+                    displayName = device.alias ? t('players.zone_alias', { name: device.name, alias: device.alias }) : t('players.zone', { name: device.name });
                 } else {
                     // Hardware device: device.name is already correct from PulseAudio, but
                     // duplicate cards share it, so add the card number when it repeats.
                     const cardName = hardwareLabel(device);
-                    displayName = device.alias ? `Device: ${cardName} (${device.alias})` : `Device: ${cardName}`;
+                    displayName = device.alias ? t('players.device_alias', { name: cardName, alias: device.alias }) : t('players.device', { name: cardName });
                 }
-                if (device.isDefault) displayName += ' (default)';
+                if (device.isDefault) displayName += t('players.suffix_default');
                 // Mark hidden/remap devices when shown for edit
                 if (currentDeviceId && device.id === currentDeviceId) {
-                    if (device.hidden) displayName += ' (hidden)';
-                    else if (remapMasterSinks.has(device.id)) displayName += ' (remap master)';
+                    if (device.hidden) displayName += t('players.suffix_hidden');
+                    else if (remapMasterSinks.has(device.id)) displayName += t('players.suffix_master');
                 }
                 option.textContent = displayName;
                 select.appendChild(option);
@@ -1092,9 +1087,9 @@ async function openAddPlayerModal() {
 
     // Set modal to Add mode
     document.getElementById('playerModalIcon').className = 'fas fa-plus-circle me-2';
-    document.getElementById('playerModalTitleText').textContent = 'Add New Player';
+    document.getElementById('playerModalTitleText').textContent = t('players.add_title');
     document.getElementById('playerModalSubmitIcon').className = 'fas fa-plus me-1';
-    document.getElementById('playerModalSubmitText').textContent = 'Add Player';
+    document.getElementById('playerModalSubmitText').textContent = t('players.add');
 
     // Refresh devices and formats
     await refreshDevices();
@@ -1117,7 +1112,7 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
         // Fetch current player data
         const response = await fetch(`./api/players/${encodeURIComponent(playerName)}`);
         if (!response.ok) {
-            throw new Error('Failed to fetch player data');
+            throw new Error(t('players.load_one_failed'));
         }
         const player = await response.json();
 
@@ -1141,7 +1136,7 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
             audioDeviceSelect.value = player.device;
             // Check if the device was actually found in the list
             if (audioDeviceSelect.value !== player.device) {
-                showAlert(`Warning: Previously configured device "${player.device}" is no longer available. Please select a new device.`, 'warning');
+                showAlert(t('players.device_gone', { name: player.device }), 'warning');
             }
         }
 
@@ -1155,9 +1150,9 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
 
         // Set modal to Edit mode
         document.getElementById('playerModalIcon').className = 'fas fa-edit me-2';
-        document.getElementById('playerModalTitleText').textContent = 'Edit Player';
+        document.getElementById('playerModalTitleText').textContent = t('players.edit_title');
         document.getElementById('playerModalSubmitIcon').className = 'fas fa-save me-1';
-        document.getElementById('playerModalSubmitText').textContent = 'Save Changes';
+        document.getElementById('playerModalSubmitText').textContent = t('common.save_changes');
 
         if (focusFormat) {
             document.getElementById('playerModal').addEventListener('shown.bs.modal', () => {
@@ -1189,12 +1184,12 @@ async function savePlayer() {
     const volume = parseInt(document.getElementById('initialVolume').value);
 
     if (!name) {
-        showAlert('Please enter a player name', 'warning');
+        showAlert(t('players.enter_name'), 'warning');
         return;
     }
 
     if (!device) {
-        showAlert('Please select an audio device', 'warning');
+        showAlert(t('players.select_device'), 'warning');
         return;
     }
 
@@ -1229,7 +1224,7 @@ async function savePlayer() {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || 'Failed to update player');
+                throw new Error(error.error || t('players.update_failed'));
             }
 
             const result = await response.json();
@@ -1274,13 +1269,13 @@ async function savePlayer() {
                 // Refresh status AFTER restart completes
                 await refreshStatus(true);
                 if (wasRenamed) {
-                    showAlert(`Player renamed to "${finalName}" — new name now in Music Assistant`, 'success');
+                    showAlert(t('players.renamed', { name: finalName }), 'success');
                 } else {
-                    showAlert(`Player "${finalName}" updated and restarted`, 'success');
+                    showAlert(t('players.updated_restarted', { name: finalName }), 'success');
                 }
             } else {
                 await refreshStatus(true);
-                showAlert(`Player "${finalName}" updated successfully`, 'success');
+                showAlert(t('players.updated', { name: finalName }), 'success');
             }
         } else {
             // Add mode: Create new player
@@ -1305,7 +1300,7 @@ async function savePlayer() {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || 'Failed to create player');
+                throw new Error(error.error || t('players.create_failed'));
             }
 
             // Update auto-resume setting for the new player
@@ -1328,7 +1323,7 @@ async function savePlayer() {
             document.getElementById('initialVolumeValue').textContent = '75%';
             await refreshStatus(true);
 
-            showAlert(`Player "${name}" created successfully`, 'success');
+            showAlert(t('players.created', { name }), 'success');
         }
     } catch (error) {
         console.error('Error saving player:', error);
@@ -1339,7 +1334,7 @@ async function savePlayer() {
 }
 
 async function deletePlayer(name) {
-    if (!await showConfirm('Delete Player', `Delete player "${name}"? This will also remove its configuration.`, 'Delete', 'btn-danger')) {
+    if (!await showConfirm(t('players.delete_title'), t('players.delete_confirm', { name }), t('common.delete'), 'btn-danger')) {
         return;
     }
 
@@ -1350,11 +1345,11 @@ async function deletePlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to delete player');
+            throw new Error(error.error || t('players.delete_failed'));
         }
 
         await refreshStatus();
-        showAlert(`Player "${name}" deleted`, 'success');
+        showAlert(t('players.deleted', { name }), 'success');
     } catch (error) {
         console.error('Error deleting player:', error);
         showAlert(error.message, 'danger');
@@ -1362,7 +1357,7 @@ async function deletePlayer(name) {
 }
 
 async function stopPlayer(name) {
-    if (!await showConfirm('Stop Player', `Stop player "${name}"? This will disconnect it from the server.`, 'Stop', 'btn-warning')) {
+    if (!await showConfirm(t('players.stop_title'), t('players.stop_confirm', { name }), t('players.stop'), 'btn-warning')) {
         return;
     }
 
@@ -1373,11 +1368,11 @@ async function stopPlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to stop player');
+            throw new Error(error.error || t('players.stop_failed'));
         }
 
         await refreshStatus();
-        showAlert(`Player "${name}" stopped`, 'info');
+        showAlert(t('players.stopped', { name }), 'info');
     } catch (error) {
         console.error('Error stopping player:', error);
         showAlert(error.message, 'danger');
@@ -1392,11 +1387,11 @@ async function restartPlayer(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to restart player');
+            throw new Error(error.error || t('players.restart_failed'));
         }
 
         await refreshStatus();
-        showAlert(`Player "${name}" restarted`, 'success');
+        showAlert(t('players.restarted', { name }), 'success');
     } catch (error) {
         console.error('Error restarting player:', error);
         showAlert(error.message, 'danger');
@@ -1413,7 +1408,7 @@ async function setVolume(name, volume) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to set volume');
+            throw new Error(error.error || t('players.volume_failed'));
         }
 
         // Update local state
@@ -1438,7 +1433,7 @@ function getPlayerMuteDisplayState(player) {
     const isMuted = player?.isMuted || false;
     return {
         isMuted,
-        label: isMuted ? 'Unmute' : 'Mute',
+        label: isMuted ? t('common.unmute') : t('common.mute'),
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -1473,7 +1468,7 @@ async function setPlayerMute(playerName, muted) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to set mute state');
+            throw new Error(serverText(error.message) || t('players.mute_failed'));
         }
 
         // Update local state
@@ -1521,7 +1516,7 @@ async function setDelay(name, delayMs) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to set delay');
+            throw new Error(error.error || t('players.delay_failed'));
         }
 
         // Update local state
@@ -1564,12 +1559,12 @@ async function showPlayerStats(name) {
     // Determine Device vs Sink label based on sinkType
     const device = devices.find(d => d.id === player.device);
     const isCustomSink = device?.sinkType != null;
-    const deviceLabel = isCustomSink ? 'Sink' : 'Device';
+    const deviceLabel = isCustomSink ? t('details.zone') : t('details.device');
 
     // Format device/sink display value - show ID with alias/description if available
     let deviceDisplayValue;
     if (!player.device) {
-        deviceDisplayValue = 'Default';
+        deviceDisplayValue = t('common.default');
     } else if (device) {
         if (isCustomSink) {
             // Custom sink: show "sinkName (description)" or just "sinkName"
@@ -1585,12 +1580,12 @@ async function showPlayerStats(name) {
     // Server display - three fields
     const serverName = player.serverName || '—';
     const serverAddress = player.connectedAddress || '—';
-    const discoveryMethod = player.serverUrl ? 'Manual' : 'Auto-discovered';
+    const discoveryMethod = player.serverUrl ? t('details.server_manual') : t('details.server_auto');
 
     // Output format - use device already looked up above
     const outputFormat = device
         ? `${formatSampleRate(device.defaultSampleRate)} ${device.bitDepth || 32}-bit float`
-        : 'Unknown';
+        : t('common.unknown');
 
     // Check if player is playing to show receiving format
     const isPlaying = player.state === 'Playing' || player.state === 'Buffering';
@@ -1598,36 +1593,36 @@ async function showPlayerStats(name) {
     body.innerHTML = `
         <div class="row">
             <div class="col-md-6">
-                <h6 class="text-muted text-uppercase small">Configuration</h6>
+                <h6 class="text-muted text-uppercase small">${th('details.configuration')}</h6>
                 <table class="table table-sm">
-                    <tr><td><strong>Name</strong></td><td>${escapeHtml(player.name)}</td></tr>
-                    <tr><td><strong>${deviceLabel}</strong></td><td>${escapeHtml(deviceDisplayValue)}</td></tr>
-                    <tr><td><strong>Server</strong></td><td>${escapeHtml(serverName)}</td></tr>
-                    <tr><td><strong>Address</strong></td><td>${escapeHtml(serverAddress)}</td></tr>
-                    <tr><td><strong>Discovery</strong></td><td>${discoveryMethod}</td></tr>
-                    <tr><td><strong>Preferred audio format</strong></td><td>${escapeHtml(player.preferredFormatLabel || 'Unavailable')}</td></tr>
-                    ${isPlaying ? `<tr><td><strong>Receiving</strong></td><td id="receivingFormat"><span class="text-muted">Loading...</span></td></tr>` : ''}
-                    <tr><td><strong>Output</strong></td><td>${escapeHtml(outputFormat)}</td></tr>
+                    <tr><td><strong>${th('details.name')}</strong></td><td>${escapeHtml(player.name)}</td></tr>
+                    <tr><td><strong>${escapeHtml(deviceLabel)}</strong></td><td>${escapeHtml(deviceDisplayValue)}</td></tr>
+                    <tr><td><strong>${th('details.server')}</strong></td><td>${escapeHtml(serverName)}</td></tr>
+                    <tr><td><strong>${th('details.address')}</strong></td><td>${escapeHtml(serverAddress)}</td></tr>
+                    <tr><td><strong>${th('details.discovery')}</strong></td><td>${escapeHtml(discoveryMethod)}</td></tr>
+                    <tr><td><strong>${th('details.preferred_format')}</strong></td><td>${escapeHtml(player.preferredFormatLabel || t('details.unavailable'))}</td></tr>
+                    ${isPlaying ? `<tr><td><strong>${th('details.receiving')}</strong></td><td id="receivingFormat"><span class="text-muted">${th('common.loading')}</span></td></tr>` : ''}
+                    <tr><td><strong>${th('details.output')}</strong></td><td>${escapeHtml(outputFormat)}</td></tr>
                 </table>
             </div>
             <div class="col-md-6">
-                <h6 class="text-muted text-uppercase small">Status</h6>
+                <h6 class="text-muted text-uppercase small">${th('details.status')}</h6>
                 <table class="table table-sm">
-                    <tr><td><strong>State</strong></td><td><span class="badge bg-${getStateBadgeClass(player.state)}">${getStateDisplayName(player)}</span></td></tr>
-                    <tr><td><strong>Clock Synced</strong></td><td>${player.isClockSynced ? '<i class="fas fa-check text-success"></i> Yes' : '— No'}</td></tr>
-                    <tr><td><strong>Muted</strong></td><td>${player.isMuted ? 'Yes' : 'No'}</td></tr>
-                    <tr><td><strong>Latency</strong></td><td>${player.outputLatencyMs}ms</td></tr>
-                    <tr><td><strong>Created</strong></td><td>${formatShortDateTime(player.createdAt)}</td></tr>
-                    ${player.connectedAt ? `<tr><td><strong>Connected</strong></td><td>${formatShortDateTime(player.connectedAt)}</td></tr>` : ''}
-                    ${player.errorMessage ? `<tr><td><strong>Error</strong></td><td class="text-danger">${escapeHtml(player.errorMessage)}</td></tr>` : ''}
+                    <tr><td><strong>${th('details.state')}</strong></td><td><span class="badge bg-${getStateBadgeClass(player.state)}">${escapeHtml(getStateDisplayName(player))}</span></td></tr>
+                    <tr><td><strong>${th('details.clock_synced')}</strong></td><td>${player.isClockSynced ? '<i class="fas fa-check text-success"></i> ' + th('common.yes') : th('details.clock_not_synced')}</td></tr>
+                    <tr><td><strong>${th('details.muted')}</strong></td><td>${player.isMuted ? th('common.yes') : th('common.no')}</td></tr>
+                    <tr><td><strong>${th('details.latency')}</strong></td><td>${player.outputLatencyMs}ms</td></tr>
+                    <tr><td><strong>${th('details.created')}</strong></td><td>${formatShortDateTime(player.createdAt)}</td></tr>
+                    ${player.connectedAt ? `<tr><td><strong>${th('details.connected')}</strong></td><td>${formatShortDateTime(player.connectedAt)}</td></tr>` : ''}
+                    ${player.errorMessage ? `<tr><td><strong>${th('details.error')}</strong></td><td class="text-danger">${escapeHtml(serverText(player.errorMessage))}</td></tr>` : ''}
                 </table>
             </div>
         </div>
         ${player.currentTrack?.title ? `
         <div class="now-playing-section mt-3 p-3 bg-dark rounded">
-            <h6 class="text-muted text-uppercase small mb-2"><i class="fas fa-music me-1"></i>Now Playing</h6>
+            <h6 class="text-muted text-uppercase small mb-2"><i class="fas fa-music me-1"></i>${th('details.now_playing')}</h6>
             <div class="d-flex align-items-center">
-                ${player.currentTrack.artworkUrl ? `<img src="${escapeHtml(player.currentTrack.artworkUrl)}" class="rounded me-3" style="width: 60px; height: 60px; object-fit: cover;" alt="Album art">` : ''}
+                ${player.currentTrack.artworkUrl ? `<img src="${escapeHtml(player.currentTrack.artworkUrl)}" class="rounded me-3" style="width: 60px; height: 60px; object-fit: cover;" alt="${th('details.album_art')}">` : ''}
                 <div>
                     <div class="fw-semibold track-title" title="${escapeHtml(player.currentTrack.title)}">${escapeHtml(player.currentTrack.title)}</div>
                     ${player.currentTrack.artist ? `<div class="text-muted small track-artist" title="${escapeHtml(player.currentTrack.artist)}">${escapeHtml(player.currentTrack.artist)}</div>` : ''}
@@ -1636,28 +1631,27 @@ async function showPlayerStats(name) {
             </div>
         </div>
         ` : ''}
-        <h6 class="text-muted text-uppercase small mt-3">Output Delay</h6>
+        <h6 class="text-muted text-uppercase small mt-3">${th('details.output_delay')}</h6>
         <p class="text-muted small mb-2">
             <i class="fas fa-info-circle me-1"></i>
-            How much delay your amp or powered speakers add after this zone's output.
-            Playback is scheduled that much earlier so it lands in sync. Changes apply immediately.
+            ${th('details.output_delay_text')}
         </p>
         <div class="delay-control d-flex align-items-center gap-2 flex-wrap">
-            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', -10)" title="Decrease by 10ms">
+            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', -10)" title="${th('details.delay_less')}">
                 <i class="fas fa-minus"></i>
             </button>
             <div class="input-group input-group-sm delay-input-group">
-                <input type="number" class="form-control text-center" id="delayInput" aria-label="Output delay in milliseconds"
+                <input type="number" class="form-control text-center" id="delayInput" aria-label="${th('details.output_delay_label')}"
                     value="${player.delayMs}" min="0" max="5000" step="10"
                     onchange="setDelay('${escapeJsString(name)}', this.value)"
                     onkeydown="if(event.key==='Enter'){setDelay('${escapeJsString(name)}', this.value); event.preventDefault();}">
                 <span class="input-group-text">ms</span>
             </div>
-            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', 10)" title="Increase by 10ms">
+            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', 10)" title="${th('details.delay_more')}">
                 <i class="fas fa-plus"></i>
             </button>
-            <small class="text-muted">Range: 0-5000ms</small>
-            <span id="delaySavedIndicator" class="text-success small" style="opacity: 0; transition: opacity 0.3s;"><i class="fas fa-check"></i> Saved</span>
+            <small class="text-muted">${th('details.output_delay_range')}</small>
+            <span id="delaySavedIndicator" class="text-success small" style="opacity: 0; transition: opacity 0.3s;"><i class="fas fa-check"></i> ${th('details.saved')}</span>
         </div>
     `;
 
@@ -1695,8 +1689,8 @@ function renderPlayers() {
             <div class="col-12">
                 <div class="empty-state">
                     <i class="fas fa-volume-mute"></i>
-                    <h4>No Players Configured</h4>
-                    <p>Click "Add Player" to create your first audio player.</p>
+                    <h4>${th('players.none_title')}</h4>
+                    <p>${th('players.none_text')}</p>
                 </div>
             </div>
         `;
@@ -1715,22 +1709,22 @@ function renderPlayers() {
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <h5 class="card-title mb-0" title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</h5>
                             <div class="d-flex">
-                                <button class="btn btn-sm btn-outline-info me-1" onclick="showPlayerStats('${escapeJsString(name)}')" title="Player Details">
+                                <button class="btn btn-sm btn-outline-info me-1" onclick="showPlayerStats('${escapeJsString(name)}')" title="${th('players.details')}">
                                     <i class="fas fa-info-circle"></i>
                                 </button>
-                                <button class="btn btn-sm btn-outline-secondary me-1" onclick="openStatsForNerds('${escapeJsString(name)}')" title="Stats for Nerds">
+                                <button class="btn btn-sm btn-outline-secondary me-1" onclick="openStatsForNerds('${escapeJsString(name)}')" title="${th('players.technical')}">
                                     <i class="fas fa-terminal"></i>
                                 </button>
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="More actions for ${escapeAttr(name)}">
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="${th('common.more_actions', { name })}">
                                         <i class="fas fa-ellipsis-v"></i>
                                     </button>
                                     <ul class="dropdown-menu">
-                                        <li><a class="dropdown-item" href="#" onclick="openEditPlayerModal('${escapeJsString(name)}'); return false;"><i class="fas fa-edit me-2"></i>Edit</a></li>
-                                        <li><a class="dropdown-item" href="#" onclick="restartPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-sync me-2"></i>Restart</a></li>
-                                        <li><a class="dropdown-item" href="#" onclick="stopPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-stop me-2"></i>Stop</a></li>
+                                        <li><a class="dropdown-item" href="#" onclick="openEditPlayerModal('${escapeJsString(name)}'); return false;"><i class="fas fa-edit me-2"></i>${th('common.edit')}</a></li>
+                                        <li><a class="dropdown-item" href="#" onclick="restartPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-sync me-2"></i>${th('players.restart')}</a></li>
+                                        <li><a class="dropdown-item" href="#" onclick="stopPlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-stop me-2"></i>${th('players.stop')}</a></li>
                                         <li><hr class="dropdown-divider"></li>
-                                        <li><a class="dropdown-item text-danger" href="#" onclick="deletePlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-trash me-2"></i>Delete</a></li>
+                                        <li><a class="dropdown-item text-danger" href="#" onclick="deletePlayer('${escapeJsString(name)}'); return false;"><i class="fas fa-trash me-2"></i>${th('common.delete')}</a></li>
                                     </ul>
                                 </div>
                             </div>
@@ -1738,7 +1732,7 @@ function renderPlayers() {
 
                         <div class="status-container mb-3">
                             <span class="status-indicator ${stateClass}"></span>
-                            <span class="badge bg-${stateBadgeClass}">${getStateDisplayName(player)}</span>
+                            <span class="badge bg-${stateBadgeClass}">${escapeHtml(getStateDisplayName(player))}</span>
                         </div>
                         <div class="connection-info text-muted small mb-2"
                              style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
@@ -1747,28 +1741,28 @@ function renderPlayers() {
                         </div>
                         <button type="button" class="btn btn-link btn-sm text-start p-0 mb-2"
                                 onclick="openEditPlayerModal('${escapeJsString(name)}', true)">
-                            Audio format: ${escapeHtml(player.receivingFormatLabel || player.preferredFormatLabel || 'Change')}
+                            ${th('players.audio_format', { format: player.receivingFormatLabel || player.preferredFormatLabel || t('players.format_change') })}
                             <i class="fas fa-edit ms-1" aria-hidden="true"></i>
                         </button>
 
                         <div class="volume-control mb-3 pt-2 border-top">
                             <div class="d-flex align-items-center mb-1">
                                 <i class="fas fa-volume-up me-1"></i>
-                                <span class="small fw-semibold">Current Volume</span>
+                                <span class="small fw-semibold">${th('players.volume')}</span>
                                 <i class="fas fa-info-circle ms-1 text-muted small volume-tooltip"
                                    data-bs-toggle="tooltip"
                                    data-bs-placement="top"
-                                   data-bs-title="Current playback volume (syncs with Music Assistant)"></i>
+                                   data-bs-title="${th('players.volume_hint')}"></i>
                             </div>
                             <div class="d-flex align-items-center">
                                 <input type="range" class="form-range form-range-sm flex-grow-1 volume-slider" min="0" max="100" value="${player.volume}"
-                                    aria-label="Volume of ${escapeAttr(name)}"
+                                    aria-label="${th('common.volume_of', { name })}"
                                     onchange="setVolume('${escapeJsString(name)}', this.value)"
                                     oninput="this.nextElementSibling.textContent = this.value + '%'; setVolumeDebounced('${escapeJsString(name)}', this.value)">
                                 <span class="volume-display ms-2 small">${player.volume}%</span>
                                 <button class="btn card-mute-toggle ms-2"
-                                        title="${getPlayerMuteDisplayState(player).label}"
-                                        aria-label="${getPlayerMuteDisplayState(player).label} ${escapeAttr(name)}"
+                                        title="${escapeAttr(getPlayerMuteDisplayState(player).label)}"
+                                        aria-label="${escapeAttr(getPlayerMuteDisplayState(player).label)} ${escapeAttr(name)}"
                                         onclick="togglePlayerMute('${escapeJsString(name)}')">
                                     <i class="fas ${getPlayerMuteDisplayState(player).icon} ${getPlayerMuteDisplayState(player).iconClass}"></i>
                                 </button>
@@ -1777,10 +1771,10 @@ function renderPlayers() {
 
                         <div class="player-status-area">
                             ${player.isClockSynced ? `
-                                <small class="text-success"><i class="fas fa-clock me-1"></i>Clock synced</small>
+                                <small class="text-success"><i class="fas fa-clock me-1"></i>${th('players.clock_synced')}</small>
                             ` : ''}
                             ${player.errorMessage ? `
-                                <small class="text-danger d-block mt-1 player-error-message" title="${escapeHtml(player.errorMessage)}"><i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(player.errorMessage)}</small>
+                                <small class="text-danger d-block mt-1 player-error-message" title="${escapeHtml(serverText(player.errorMessage))}"><i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(serverText(player.errorMessage))}</small>
                             ` : ''}
                         </div>
                     </div>
@@ -1908,11 +1902,11 @@ function getStateBadgeClass(state) {
 }
 
 function getStateDisplayName(player) {
-    if (player.state === 'WaitingForServer') return 'Waiting for mDNS discovery';
+    if (player.state === 'WaitingForServer') return t('players.searching');
     if (player.state === 'Reconnecting' && player.reconnectionAttempts) {
-        return `Reconnecting (attempt ${player.reconnectionAttempts})`;
+        return t('players.reconnecting', { attempt: player.reconnectionAttempts });
     }
-    return player.state;
+    return t('players.state.' + player.state);
 }
 
 // Alert helpers
@@ -1934,10 +1928,10 @@ function showAlert(message, type = 'info', duration = 5000) {
 
     // Icon mapping
     const typeConfig = {
-        success: { icon: 'fa-check-circle', color: 'text-success', title: 'Success' },
-        danger: { icon: 'fa-exclamation-circle', color: 'text-danger', title: 'Error' },
-        warning: { icon: 'fa-exclamation-triangle', color: 'text-warning', title: 'Warning' },
-        info: { icon: 'fa-info-circle', color: 'text-info', title: 'Info' }
+        success: { icon: 'fa-check-circle', color: 'text-success', title: t('alert.success') },
+        danger: { icon: 'fa-exclamation-circle', color: 'text-danger', title: t('alert.error') },
+        warning: { icon: 'fa-exclamation-triangle', color: 'text-warning', title: t('alert.warning') },
+        info: { icon: 'fa-info-circle', color: 'text-info', title: t('alert.info') }
     };
 
     const config = typeConfig[type] || typeConfig.info;
@@ -1945,8 +1939,8 @@ function showAlert(message, type = 'info', duration = 5000) {
     toastEl.innerHTML = `
         <div class="toast-header">
             <i class="fas ${config.icon} ${config.color} me-2"></i>
-            <strong class="me-auto">${config.title}</strong>
-            <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+            <strong class="me-auto">${escapeHtml(config.title)}</strong>
+            <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="${th('common.close')}"></button>
         </div>
         <div class="toast-body">
             ${escapeHtml(message)}
@@ -2051,7 +2045,7 @@ async function fetchAndRenderStats() {
         body.innerHTML = `
             <div class="text-center py-4">
                 <i class="fas fa-exclamation-triangle text-warning mb-2" style="font-size: 2rem;"></i>
-                <p class="text-muted mb-0">Failed to load stats</p>
+                <p class="text-muted mb-0">${th('stats.failed')}</p>
             </div>
         `;
     } finally {
@@ -2071,128 +2065,128 @@ function renderStatsPanel(stats) {
                 <div class="stats-hero-status">
                     <div class="stats-hero-indicator" id="stats-hero-indicator"></div>
                     <div class="stats-hero-text">
-                        <span class="stats-hero-label" id="stats-hero-label">Checking...</span>
+                        <span class="stats-hero-label" id="stats-hero-label">${th('stats.checking')}</span>
                         <span class="stats-hero-detail" id="stats-hero-detail"></span>
                     </div>
                 </div>
                 <div class="stats-hero-metrics">
                     <div class="stats-hero-metric">
                         <span class="stats-hero-metric-value" id="stats-hero-sync"></span>
-                        <span class="stats-hero-metric-label">Sync</span>
+                        <span class="stats-hero-metric-label">${th('stats.sync')}</span>
                     </div>
                     <div class="stats-hero-metric">
                         <span class="stats-hero-metric-value" id="stats-hero-buffer"></span>
-                        <span class="stats-hero-metric-label">Buffer</span>
+                        <span class="stats-hero-metric-label">${th('stats.buffer')}</span>
                     </div>
                     <div class="stats-hero-metric">
                         <span class="stats-hero-metric-value" id="stats-hero-timing"></span>
-                        <span class="stats-hero-metric-label">Timing</span>
+                        <span class="stats-hero-metric-label">${th('stats.timing')}</span>
                     </div>
                 </div>
             </div>
 
             <!-- Identity Section (debug info moved from Player Details) -->
             <div class="stats-section">
-                <div class="stats-section-header">Identity</div>
+                <div class="stats-section-header">${th('stats.identity')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Client ID</span>
+                    <span class="stats-label">${th('stats.client_id')}</span>
                     <span id="stats-client-id" class="stats-value"><code></code></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">SDK Version</span>
+                    <span class="stats-label">${th('stats.sdk_version')}</span>
                     <span id="stats-sdk-version" class="stats-value info"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Server Time</span>
+                    <span class="stats-label">${th('stats.server_time')}</span>
                     <span id="stats-server-time" class="stats-value"></span>
                 </div>
             </div>
 
             <!-- Audio Format Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Audio Format</div>
+                <div class="stats-section-header">${th('stats.audio_format')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Input</span>
+                    <span class="stats-label">${th('stats.input')}</span>
                     <span id="stats-input-format" class="stats-value info"></span>
                 </div>
                 <div class="stats-row" id="stats-bitrate-row" style="display: none;">
-                    <span class="stats-label">Bitrate</span>
+                    <span class="stats-label">${th('stats.bitrate')}</span>
                     <span id="stats-input-bitrate" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Output</span>
+                    <span class="stats-label">${th('stats.output')}</span>
                     <span id="stats-output-format" class="stats-value info"></span>
                 </div>
                 <div class="stats-row" id="stats-hardware-row" style="display: none;">
-                    <span class="stats-label">Hardware</span>
+                    <span class="stats-label">${th('stats.hardware')}</span>
                     <span id="stats-hardware-format" class="stats-value info"></span>
                 </div>
             </div>
 
             <!-- Sync Status Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Sync Status</div>
+                <div class="stats-section-header">${th('stats.sync_status')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Sync Error</span>
+                    <span class="stats-label">${th('stats.sync_error')}</span>
                     <span id="stats-sync-error" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Status</span>
+                    <span class="stats-label">${th('stats.status')}</span>
                     <span id="stats-sync-status" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Playback Active</span>
+                    <span class="stats-label">${th('stats.playback_active')}</span>
                     <span id="stats-playback-active" class="stats-value"></span>
                 </div>
             </div>
 
             <!-- Buffer Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Buffer</div>
+                <div class="stats-section-header">${th('stats.buffer')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Buffered</span>
+                    <span class="stats-label">${th('stats.buffered')}</span>
                     <span id="stats-buffered" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Underruns</span>
+                    <span class="stats-label">${th('stats.underruns')}</span>
                     <span id="stats-underruns" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Overruns</span>
+                    <span class="stats-label">${th('stats.overruns')}</span>
                     <span id="stats-overruns" class="stats-value"></span>
                 </div>
             </div>
 
             <!-- Sync Correction Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Sync Correction</div>
+                <div class="stats-section-header">${th('stats.sync_correction')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Mode</span>
+                    <span class="stats-label">${th('stats.mode')}</span>
                     <span id="stats-correction-mode" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Threshold</span>
+                    <span class="stats-label">${th('stats.threshold')}</span>
                     <span id="stats-threshold" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Frames Dropped</span>
+                    <span class="stats-label">${th('stats.frames_dropped')}</span>
                     <span id="stats-frames-dropped" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Frames Inserted</span>
+                    <span class="stats-label">${th('stats.frames_inserted')}</span>
                     <span id="stats-frames-inserted" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Dropped (Overflow)</span>
+                    <span class="stats-label">${th('stats.dropped_overflow')}</span>
                     <span id="stats-dropped-overflow" class="stats-value"></span>
                 </div>
             </div>
 
             <!-- Clock Sync Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Clock Sync</div>
+                <div class="stats-section-header">${th('stats.clock_sync')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Status</span>
+                    <span class="stats-label">${th('stats.status')}</span>
                     <span class="stats-value">
                         <span class="sync-indicator">
                             <span id="stats-clock-dot" class="sync-dot"></span>
@@ -2201,44 +2195,44 @@ function renderStatsPanel(stats) {
                     </span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Clock Offset</span>
+                    <span class="stats-label">${th('stats.clock_offset')}</span>
                     <span id="stats-clock-offset" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Uncertainty</span>
+                    <span class="stats-label">${th('stats.uncertainty')}</span>
                     <span id="stats-uncertainty" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Drift Rate</span>
+                    <span class="stats-label">${th('stats.drift_rate')}</span>
                     <span id="stats-drift-rate" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Measurements</span>
+                    <span class="stats-label">${th('stats.measurements')}</span>
                     <span id="stats-measurements" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Output Latency</span>
+                    <span class="stats-label">${th('stats.output_latency')}</span>
                     <span id="stats-output-latency" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Static Delay</span>
+                    <span class="stats-label">${th('stats.static_delay')}</span>
                     <span id="stats-static-delay" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Timing Source</span>
+                    <span class="stats-label">${th('stats.timing_source')}</span>
                     <span id="stats-timing-source" class="stats-value"></span>
                 </div>
             </div>
 
             <!-- Throughput Section -->
             <div class="stats-section">
-                <div class="stats-section-header">Throughput</div>
+                <div class="stats-section-header">${th('stats.throughput')}</div>
                 <div class="stats-row">
-                    <span class="stats-label">Samples Written</span>
+                    <span class="stats-label">${th('stats.samples_written')}</span>
                     <span id="stats-samples-written" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Samples Read</span>
+                    <span class="stats-label">${th('stats.samples_read')}</span>
                     <span id="stats-samples-read" class="stats-value"></span>
                 </div>
             </div>
@@ -2246,30 +2240,30 @@ function renderStatsPanel(stats) {
             <!-- Buffer Diagnostics Section -->
             <div class="stats-section">
                 <div class="stats-section-header">
-                    <i class="fas fa-stethoscope me-1"></i>Buffer Diagnostics
+                    <i class="fas fa-stethoscope me-1"></i>${th('stats.buffer_diagnostics')}
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">State</span>
+                    <span class="stats-label">${th('stats.state')}</span>
                     <span id="stats-diag-state" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Fill Level</span>
+                    <span class="stats-label">${th('stats.fill_level')}</span>
                     <span id="stats-fill-level" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Pipeline State</span>
+                    <span class="stats-label">${th('stats.pipeline_state')}</span>
                     <span id="stats-pipeline-state" class="stats-value info"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Has Received Data</span>
+                    <span class="stats-label">${th('stats.has_received')}</span>
                     <span id="stats-has-received" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Dropped (Overflow)</span>
+                    <span class="stats-label">${th('stats.dropped_overflow')}</span>
                     <span id="stats-diag-dropped" class="stats-value"></span>
                 </div>
                 <div class="stats-row">
-                    <span class="stats-label">Smoothed Sync Error</span>
+                    <span class="stats-label">${th('stats.smoothed_error')}</span>
                     <span id="stats-smoothed-sync" class="stats-value"></span>
                 </div>
             </div>
@@ -2292,7 +2286,7 @@ function renderStatsPanel(stats) {
     }
 
     // SDK version and server time for debugging
-    updateStatsValue('stats-sdk-version', stats.sdkVersion || 'unknown');
+    updateStatsValue('stats-sdk-version', stats.sdkVersion || t('build.unknown'));
     updateStatsValue('stats-server-time', stats.serverTime || '--');
 
     updateStatsValue('stats-input-format', stats.audioFormat.inputFormat);
@@ -2322,10 +2316,10 @@ function renderStatsPanel(stats) {
     const smoothedSyncErrorMs = stats.diagnostics.smoothedSyncErrorUs / 1000;
     updateStatsValueWithClass('stats-sync-error', formatMs(smoothedSyncErrorMs), getSyncErrorClass(smoothedSyncErrorMs));
     updateStatsValueWithClass('stats-sync-status',
-        stats.sync.isWithinTolerance ? 'Within tolerance' : 'Correcting',
+        stats.sync.isWithinTolerance ? t('stats.within_tolerance') : t('stats.correcting'),
         stats.sync.isWithinTolerance ? 'good' : 'warning');
     updateStatsValueWithClass('stats-playback-active',
-        stats.sync.isPlaybackActive ? 'Yes' : 'No',
+        stats.sync.isPlaybackActive ? t('common.yes') : t('common.no'),
         stats.sync.isPlaybackActive ? 'good' : 'muted');
 
     // Buffer
@@ -2336,7 +2330,7 @@ function renderStatsPanel(stats) {
         stats.buffer.overruns > 0 ? 'warning' : 'good');
 
     // Sync Correction
-    updateStatsValueWithClass('stats-correction-mode', stats.correction.mode, getCorrectionModeClass(stats.correction.mode));
+    updateStatsValueWithClass('stats-correction-mode', t('stats.correction.' + stats.correction.mode), getCorrectionModeClass(stats.correction.mode));
     updateStatsValue('stats-threshold', `${stats.correction.thresholdMs}ms`);
     updateStatsValueWithClass('stats-frames-dropped', formatSampleCount(stats.correction.framesDropped),
         stats.correction.framesDropped > 0 ? 'warning' : '');
@@ -2352,13 +2346,13 @@ function renderStatsPanel(stats) {
         clockDot.className = 'sync-dot ' + (stats.clockSync.isSynchronized ? '' :
             (stats.clockSync.measurementCount > 0 ? 'syncing' : 'not-synced'));
         clockStatus.className = stats.clockSync.isSynchronized ? 'good' : 'warning';
-        clockStatus.textContent = stats.clockSync.isSynchronized ? 'Synchronized' :
-            (stats.clockSync.measurementCount > 0 ? 'Syncing...' : 'Not synced');
+        clockStatus.textContent = stats.clockSync.isSynchronized ? t('stats.synchronized') :
+            (stats.clockSync.measurementCount > 0 ? t('stats.syncing') : t('stats.not_synced'));
     }
     updateStatsValue('stats-clock-offset', formatMs(stats.clockSync.clockOffsetMs));
     updateStatsValue('stats-uncertainty', formatMs(stats.clockSync.uncertaintyMs));
     updateStatsValueWithClass('stats-drift-rate',
-        `${stats.clockSync.driftRatePpm.toFixed(1)} ppm ${stats.clockSync.isDriftReliable ? '' : '(unstable)'}`,
+        `${stats.clockSync.driftRatePpm.toFixed(1)} ppm ${stats.clockSync.isDriftReliable ? '' : t('stats.unstable')}`,
         stats.clockSync.isDriftReliable ? '' : 'muted');
     updateStatsValue('stats-measurements', formatCount(stats.clockSync.measurementCount));
     updateStatsValue('stats-output-latency', `${stats.clockSync.outputLatencyMs}ms`);
@@ -2372,11 +2366,11 @@ function renderStatsPanel(stats) {
     updateStatsValue('stats-samples-read', formatSampleCount(stats.throughput.samplesRead));
 
     // Buffer Diagnostics
-    updateStatsValueWithClass('stats-diag-state', stats.diagnostics.state, getBufferStateClass(stats.diagnostics.state));
+    updateStatsValueWithClass('stats-diag-state', serverText(stats.diagnostics.state), getBufferStateClass(stats.diagnostics.state));
     updateStatsValue('stats-fill-level', `${stats.diagnostics.fillPercent}%`);
-    updateStatsValue('stats-pipeline-state', stats.diagnostics.pipelineState);
+    updateStatsValue('stats-pipeline-state', t('players.state.' + stats.diagnostics.pipelineState));
     updateStatsValueWithClass('stats-has-received',
-        stats.diagnostics.hasReceivedSamples ? 'Yes' : 'No',
+        stats.diagnostics.hasReceivedSamples ? t('common.yes') : t('common.no'),
         stats.diagnostics.hasReceivedSamples ? 'good' : 'warning');
     updateStatsValueWithClass('stats-diag-dropped', formatSampleCount(stats.diagnostics.droppedOverflow),
         stats.diagnostics.droppedOverflow > 0 ? 'bad' : 'good');
@@ -2405,7 +2399,7 @@ function formatMs(ms) {
 }
 
 function formatCount(count) {
-    return count.toLocaleString();
+    return count.toLocaleString(language);
 }
 
 function formatSampleCount(count) {
@@ -2447,10 +2441,10 @@ function formatUs(us) {
 // Timing source helpers
 function getTimingSourceLabel(source) {
     switch (source) {
-        case 'audio-clock': return 'Audio Clock';
-        case 'monotonic': return 'Monotonic';
-        case 'wall-clock': return 'Wall Clock';
-        default: return source || 'Unknown';
+        case 'audio-clock': return t('stats.source_audio');
+        case 'monotonic': return t('stats.source_monotonic');
+        case 'wall-clock': return t('stats.source_wall');
+        default: return source || t('common.unknown');
     }
 }
 
@@ -2486,41 +2480,41 @@ function updateHeroSection(stats) {
     const timingSource = stats.clockSync.timingSource;
 
     let health = 'good';
-    let healthLabel = 'Healthy';
+    let healthLabel = t('stats.healthy');
     let healthDetail = '';
 
     if (!isPlaying) {
         health = 'idle';
-        healthLabel = 'Idle';
-        healthDetail = 'Not playing';
+        healthLabel = t('stats.idle');
+        healthDetail = t('stats.idle_text');
     } else if (!isSynced) {
         health = 'warning';
-        healthLabel = 'Syncing';
-        healthDetail = 'Clock synchronization in progress';
+        healthLabel = t('stats.clock_syncing');
+        healthDetail = t('stats.clock_syncing_text');
     } else if (syncError > 50) {
         health = 'bad';
-        healthLabel = 'Out of Sync';
-        healthDetail = `Sync error: ${formatMs(smoothedSyncMs)}`;
+        healthLabel = t('stats.out_of_sync');
+        healthDetail = t('stats.sync_error_value', { value: formatMs(smoothedSyncMs) });
     } else if (hasOverflow) {
         health = 'bad';
-        healthLabel = 'Overflow';
-        healthDetail = 'Buffer overflow - samples dropped';
+        healthLabel = t('stats.overflow');
+        healthDetail = t('stats.overflow_text');
     } else if (hasUnderruns) {
         health = 'warning';
-        healthLabel = 'Underruns';
-        healthDetail = 'Audio underruns detected';
+        healthLabel = t('stats.underruns');
+        healthDetail = t('stats.underruns_text');
     } else if (correctionMode !== 'None') {
         health = 'warning';
-        healthLabel = 'Correcting';
-        healthDetail = correctionMode === 'Dropping' ? 'Dropping frames (behind)' : 'Inserting frames (ahead)';
+        healthLabel = t('stats.correcting');
+        healthDetail = correctionMode === 'Dropping' ? t('stats.dropping_text') : t('stats.inserting_text');
     } else if (syncError > 15) {
         health = 'warning';
-        healthLabel = 'Drifting';
-        healthDetail = `Sync error: ${formatMs(smoothedSyncMs)}`;
+        healthLabel = t('stats.drifting');
+        healthDetail = t('stats.sync_error_value', { value: formatMs(smoothedSyncMs) });
     } else if (timingSource === 'wall-clock') {
         health = 'warning';
-        healthLabel = 'Degraded';
-        healthDetail = 'Using wall clock (VM timer issues)';
+        healthLabel = t('stats.degraded');
+        healthDetail = t('stats.degraded_text');
     }
 
     // Update hero indicator
@@ -2580,7 +2574,7 @@ async function refreshSinks() {
     } catch (error) {
         console.error('Error refreshing sinks:', error);
         container.innerHTML = `<div class="text-center py-3 text-danger">
-            <i class="fas fa-exclamation-circle me-2"></i>Failed to load sinks
+            <i class="fas fa-exclamation-circle me-2"></i>${th('zones.load_failed')}
         </div>`;
     }
 }
@@ -2595,8 +2589,8 @@ function renderSinks() {
         container.innerHTML = `
             <div class="text-center py-4">
                 <i class="fas fa-layer-group fa-3x text-muted mb-3 d-block"></i>
-                <h5>No Custom Sinks</h5>
-                <p class="text-muted mb-0">Create a combine-sink or remap-sink to get started.</p>
+                <h5>${th('zones.none_title')}</h5>
+                <p class="text-muted mb-0">${th('zones.none_text')}</p>
             </div>
         `;
         return;
@@ -2622,35 +2616,35 @@ function renderSinks() {
                                 <button class="btn btn-sm btn-outline-primary me-1"
                                         id="sink-test-btn-${escapeHtml(name)}"
                                         onclick="playTestToneForSink('${escapeJsString(name)}')"
-                                        title="Play test tone"
+                                        title="${th('common.test_tone')}"
                                         ${!isLoaded ? 'disabled' : ''}>
                                     <i class="fas fa-volume-up"></i>
                                 </button>
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="More actions for ${escapeAttr(name)}">
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-label="${th('common.more_actions', { name })}">
                                         <i class="fas fa-ellipsis-v"></i>
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end">
                                         <li><a class="dropdown-item" href="#" onclick="editSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-edit me-2"></i>Edit</a></li>
+                                            <i class="fas fa-edit me-2"></i>${th('common.edit')}</a></li>
                                         <li><a class="dropdown-item" href="#" onclick="reloadSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-sync me-2"></i>Reload</a></li>
+                                            <i class="fas fa-sync me-2"></i>${th('zones.reload')}</a></li>
                                         <li><hr class="dropdown-divider"></li>
                                         <li><a class="dropdown-item text-danger" href="#" onclick="deleteSink('${escapeJsString(name)}'); return false;">
-                                            <i class="fas fa-trash me-2"></i>Delete</a></li>
+                                            <i class="fas fa-trash me-2"></i>${th('common.delete')}</a></li>
                                     </ul>
                                 </div>
                             </div>
                         </div>
 
-                        <span class="badge ${typeBadgeClass} sink-type-badge me-1">${sink.type}</span>
-                        <span class="badge bg-${stateBadgeClass}">${sink.state}</span>
+                        <span class="badge ${typeBadgeClass} sink-type-badge me-1">${th('zones.type.' + sink.type)}</span>
+                        <span class="badge bg-${stateBadgeClass}">${th('zones.state.' + sink.state)}</span>
 
                         ${sink.description ? `<p class="text-muted mt-2 mb-0 small">${escapeHtml(sink.description)}</p>` : ''}
 
                         ${sink.slaves && sink.slaves.length > 0 ? `
                             <div class="mt-2">
-                                <small class="text-muted d-block mb-1"><i class="fas fa-link me-1"></i>Combined devices:</small>
+                                <small class="text-muted d-block mb-1"><i class="fas fa-link me-1"></i>${th('zones.combined_outputs')}</small>
                                 <div class="d-flex flex-wrap gap-1">
                                     ${sink.slaves.map(s => `<span class="sink-device-badge">${escapeHtml(getDeviceDisplayName(s))}</span>`).join('')}
                                 </div>
@@ -2659,13 +2653,13 @@ function renderSinks() {
 
                         ${sink.masterSink ? `
                             <div class="mt-2">
-                                <small class="text-muted"><i class="fas fa-arrow-right me-1"></i>From: ${escapeHtml(getDeviceDisplayName(sink.masterSink))}</small>
+                                <small class="text-muted"><i class="fas fa-arrow-right me-1"></i>${th('zones.from', { name: getDeviceDisplayName(sink.masterSink) })}</small>
                             </div>
                         ` : ''}
 
                         ${sink.channelMap && sink.channelMap.length > 0 ? `
                             <div class="channel-mapping mt-2">
-                                <small class="text-muted d-block mb-1"><i class="fas fa-random me-1"></i>Channel mapping:</small>
+                                <small class="text-muted d-block mb-1"><i class="fas fa-random me-1"></i>${th('zones.channel_mapping')}</small>
                                 ${sink.channelMap.map(m => `
                                     <div class="channel-mapping-row">
                                         <span>${formatChannelName(m.outputChannel)}</span>
@@ -2685,7 +2679,7 @@ function renderSinks() {
                                            value="${sink.volume != null ? sink.volume : 100}"
                                            oninput="onSinkVolumeInput(this, '${escapeJsString(name)}')"
                                            onchange="setSinkVolume('${escapeJsString(name)}', this.value)"
-                                           aria-label="Volume of ${escapeAttr(name)}">
+                                           aria-label="${th('common.volume_of', { name })}">
                                     <i class="fas fa-volume-up text-muted" style="width:14px;"></i>
                                     <span class="text-muted small sink-vol-label" id="sink-vol-label-${escapeHtml(name)}" style="min-width:38px;text-align:right;">${sink.volume != null ? sink.volume : 100}%</span>
                                 </div>
@@ -2694,8 +2688,8 @@ function renderSinks() {
 
                         ${sink.errorMessage ? `
                             <div class="mt-2">
-                                <small class="text-danger player-error-message" title="${escapeHtml(sink.errorMessage)}">
-                                    <i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(sink.errorMessage)}
+                                <small class="text-danger player-error-message" title="${escapeHtml(serverText(sink.errorMessage))}">
+                                    <i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(serverText(sink.errorMessage))}
                                 </small>
                             </div>
                         ` : ''}
@@ -2817,13 +2811,13 @@ function openCombineSinkModal(editData = null) {
     // Update modal title based on mode
     const modalTitle = document.querySelector('#combineSinkModal .modal-title');
     if (modalTitle) {
-        modalTitle.textContent = editData ? 'Edit Combine Sink' : 'Create Combine Sink';
+        modalTitle.textContent = editData ? t('zones.combine_edit') : t('zones.combine_create');
     }
 
     // Update button text
     const createBtn = document.querySelector('#combineSinkModal .btn-primary');
     if (createBtn) {
-        createBtn.textContent = editData ? 'Save Changes' : 'Create Sink';
+        createBtn.textContent = editData ? t('common.save_changes') : t('zones.create');
     }
 
     // Fill form with existing data or reset
@@ -2837,17 +2831,17 @@ function openCombineSinkModal(editData = null) {
     const selectedSlaves = editData?.slaves || [];
     const eligibleDevices = devices.filter(d => !d.hidden || selectedSlaves.includes(d.id));
     if (eligibleDevices.length === 0) {
-        deviceList.innerHTML = '<div class="text-center py-2 text-muted">No devices available</div>';
+        deviceList.innerHTML = '<div class="text-center py-2 text-muted">' + th('zones.no_outputs') + '</div>';
     } else {
         deviceList.innerHTML = eligibleDevices.map(d => {
-            const hiddenNote = d.hidden ? ' <span class="badge bg-secondary ms-1">hidden</span>' : '';
+            const hiddenNote = d.hidden ? ' <span class="badge bg-secondary ms-1">' + th('zones.hidden') + '</span>' : '';
             return `
             <div class="form-check device-checkbox-item">
                 <input class="form-check-input" type="checkbox" value="${escapeHtml(d.id)}" id="combine-${escapeHtml(d.id)}"
                     ${selectedSlaves.includes(d.id) ? 'checked' : ''}>
                 <label class="form-check-label" for="combine-${escapeHtml(d.id)}">
                     ${escapeHtml(d.alias || d.name)}
-                    ${d.isDefault ? '<span class="badge bg-primary ms-1">default</span>' : ''}${hiddenNote}
+                    ${d.isDefault ? '<span class="badge bg-primary ms-1">' + th('zones.default') + '</span>' : ''}${hiddenNote}
                 </label>
             </div>
         `}).join('');
@@ -2885,13 +2879,13 @@ function openRemapSinkModal(editData = null) {
     // Update modal title based on mode
     const modalTitle = document.querySelector('#remapSinkModal .modal-title');
     if (modalTitle) {
-        modalTitle.textContent = editData ? 'Edit Remap Sink' : 'Create Remap Sink';
+        modalTitle.textContent = editData ? t('zones.remap_edit') : t('zones.remap_create');
     }
 
     // Update button text
     const createBtn = document.querySelector('#remapSinkModal .btn-primary');
     if (createBtn) {
-        createBtn.textContent = editData ? 'Save Changes' : 'Create Sink';
+        createBtn.textContent = editData ? t('common.save_changes') : t('zones.create');
     }
 
     // Fill form with existing data or reset
@@ -2916,10 +2910,10 @@ function openRemapSinkModal(editData = null) {
         d => d.alias || d.name,
         d => d.cardIndex
     );
-    masterSelect.innerHTML = '<option value="">Select a device...</option>' +
+    masterSelect.innerHTML = `<option value="">${th('common.select_device')}</option>` +
         eligibleDevices.map(d => {
-            const hiddenNote = d.hidden ? ' (hidden)' : '';
-            return `<option value="${escapeHtml(d.id)}">${escapeHtml(remapMasterLabel(d))} (${d.maxChannels}ch)${hiddenNote}</option>`;
+            const label = t('common.with_channels', { name: remapMasterLabel(d), count: d.maxChannels }) + (d.hidden ? t('players.suffix_hidden') : '');
+            return `<option value="${escapeHtml(d.id)}">${escapeHtml(label)}</option>`;
         }).join('');
 
     // Set master device if editing
@@ -3000,28 +2994,28 @@ function updateChannelPicker() {
     let channelOptions = [];
     if (channelCount >= 8) {
         channelOptions = [
-            { value: 'front-left', label: 'Front Left' },
-            { value: 'front-right', label: 'Front Right' },
-            { value: 'front-center', label: 'Front Center' },
-            { value: 'lfe', label: 'LFE (Subwoofer)' },
-            { value: 'rear-left', label: 'Rear Left' },
-            { value: 'rear-right', label: 'Rear Right' },
-            { value: 'side-left', label: 'Side Left' },
-            { value: 'side-right', label: 'Side Right' }
+            { value: 'front-left', label: t('channels.front_left') },
+            { value: 'front-right', label: t('channels.front_right') },
+            { value: 'front-center', label: t('channels.front_center') },
+            { value: 'lfe', label: t('channels.subwoofer') },
+            { value: 'rear-left', label: t('channels.rear_left') },
+            { value: 'rear-right', label: t('channels.rear_right') },
+            { value: 'side-left', label: t('channels.side_left') },
+            { value: 'side-right', label: t('channels.side_right') }
         ];
     } else if (channelCount >= 6) {
         channelOptions = [
-            { value: 'front-left', label: 'Front Left' },
-            { value: 'front-right', label: 'Front Right' },
-            { value: 'front-center', label: 'Front Center' },
-            { value: 'lfe', label: 'LFE (Subwoofer)' },
-            { value: 'rear-left', label: 'Rear Left' },
-            { value: 'rear-right', label: 'Rear Right' }
+            { value: 'front-left', label: t('channels.front_left') },
+            { value: 'front-right', label: t('channels.front_right') },
+            { value: 'front-center', label: t('channels.front_center') },
+            { value: 'lfe', label: t('channels.subwoofer') },
+            { value: 'rear-left', label: t('channels.rear_left') },
+            { value: 'rear-right', label: t('channels.rear_right') }
         ];
     } else {
         channelOptions = [
-            { value: 'front-left', label: 'Front Left' },
-            { value: 'front-right', label: 'Front Right' }
+            { value: 'front-left', label: t('channels.front_left') },
+            { value: 'front-right', label: t('channels.front_right') }
         ];
     }
 
@@ -3033,7 +3027,7 @@ function updateChannelPicker() {
         // Mono mode: single channel picker
         channelPicker.innerHTML = `
             <div class="channel-pair mb-2 d-flex align-items-center">
-                <span class="output-label">Output</span>
+                <span class="output-label">${th('zones.output')}</span>
                 <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="monoChannel"
                         onchange="autofillRemapSinkNaming()">
@@ -3042,7 +3036,7 @@ function updateChannelPicker() {
                 <button class="btn btn-outline-primary btn-sm ms-2"
                         id="monoChannelTestBtn"
                         onclick="playChannelTestTone('mono')"
-                        title="Play test tone">
+                        title="${th('common.test_tone')}">
                     <i class="fas fa-volume-up"></i>
                 </button>
             </div>
@@ -3052,7 +3046,7 @@ function updateChannelPicker() {
         // Stereo mode: left and right channel pickers
         channelPicker.innerHTML = `
             <div class="channel-pair mb-2 d-flex align-items-center">
-                <span class="output-label">Left Output</span>
+                <span class="output-label">${th('zones.left_output')}</span>
                 <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="leftChannel"
                         onchange="autofillRemapSinkNaming()">
@@ -3061,12 +3055,12 @@ function updateChannelPicker() {
                 <button class="btn btn-outline-primary btn-sm ms-2"
                         id="leftChannelTestBtn"
                         onclick="playChannelTestTone('left')"
-                        title="Play test tone">
+                        title="${th('common.test_tone')}">
                     <i class="fas fa-volume-up"></i>
                 </button>
             </div>
             <div class="channel-pair mb-2 d-flex align-items-center">
-                <span class="output-label">Right Output</span>
+                <span class="output-label">${th('zones.right_output')}</span>
                 <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="rightChannel"
                         onchange="autofillRemapSinkNaming()">
@@ -3075,7 +3069,7 @@ function updateChannelPicker() {
                 <button class="btn btn-outline-primary btn-sm ms-2"
                         id="rightChannelTestBtn"
                         onclick="playChannelTestTone('right')"
-                        title="Play test tone">
+                        title="${th('common.test_tone')}">
                     <i class="fas fa-volume-up"></i>
                 </button>
             </div>
@@ -3096,12 +3090,12 @@ async function createCombineSink() {
     const isEditing = !!editingCombineSink;
 
     if (!name) {
-        showAlert('Please enter a sink name', 'warning');
+        showAlert(t('zones.enter_name'), 'warning');
         return;
     }
 
     if (slaves.length < 2) {
-        showAlert('Select at least 2 devices to combine', 'warning');
+        showAlert(t('zones.select_two'), 'warning');
         return;
     }
 
@@ -3113,7 +3107,7 @@ async function createCombineSink() {
             });
             if (!deleteResponse.ok) {
                 const error = await deleteResponse.json();
-                throw new Error(error.message || 'Failed to delete existing sink');
+                throw new Error(serverText(error.message) || t('zones.replace_failed'));
             }
         }
 
@@ -3126,7 +3120,7 @@ async function createCombineSink() {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to create sink');
+            throw new Error(serverText(error.message) || t('zones.create_failed'));
         }
 
         if (combineSinkModalInstance) {
@@ -3134,7 +3128,7 @@ async function createCombineSink() {
         }
         await refreshSinks();
         await refreshDevices(); // Custom sink should now appear in device list
-        showAlert(`Combine sink "${name}" ${isEditing ? 'updated' : 'created'} successfully`, 'success');
+        showAlert(t(isEditing ? 'zones.updated' : 'zones.created', { name }), 'success');
     } catch (error) {
         showAlert(error.message, 'danger');
     }
@@ -3149,12 +3143,12 @@ async function createRemapSink() {
     const isEditing = !!editingRemapSink;
 
     if (!name) {
-        showAlert('Please enter a sink name', 'warning');
+        showAlert(t('zones.enter_name'), 'warning');
         return;
     }
 
     if (!masterSink) {
-        showAlert('Please select a master device', 'warning');
+        showAlert(t('zones.select_master'), 'warning');
         return;
     }
 
@@ -3185,7 +3179,7 @@ async function createRemapSink() {
             });
             if (!deleteResponse.ok) {
                 const error = await deleteResponse.json();
-                throw new Error(error.message || 'Failed to delete existing sink');
+                throw new Error(serverText(error.message) || t('zones.replace_failed'));
             }
         }
 
@@ -3206,7 +3200,7 @@ async function createRemapSink() {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to create sink');
+            throw new Error(serverText(error.message) || t('zones.create_failed'));
         }
 
         if (remapSinkModalInstance) {
@@ -3214,7 +3208,7 @@ async function createRemapSink() {
         }
         await refreshSinks();
         await refreshDevices(); // Custom sink should now appear in device list
-        showAlert(`Remap sink "${name}" ${isEditing ? 'updated' : 'created'} successfully`, 'success');
+        showAlert(t(isEditing ? 'zones.updated' : 'zones.created', { name }), 'success');
     } catch (error) {
         showAlert(error.message, 'danger');
     }
@@ -3222,7 +3216,7 @@ async function createRemapSink() {
 
 // Delete sink
 async function deleteSink(name) {
-    if (!await showConfirm('Delete Sink', `Delete custom sink "${name}"?`, 'Delete', 'btn-danger')) return;
+    if (!await showConfirm(t('zones.delete_title'), t('zones.delete_confirm', { name }), t('common.delete'), 'btn-danger')) return;
 
     try {
         const response = await fetch(`./api/sinks/${encodeURIComponent(name)}`, {
@@ -3231,12 +3225,12 @@ async function deleteSink(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to delete sink');
+            throw new Error(serverText(error.message) || t('zones.delete_failed'));
         }
 
         await refreshSinks();
         await refreshDevices();
-        showAlert(`Sink "${name}" deleted`, 'success');
+        showAlert(t('zones.deleted', { name }), 'success');
     } catch (error) {
         showAlert(error.message, 'danger');
     }
@@ -3251,11 +3245,11 @@ async function reloadSink(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to reload sink');
+            throw new Error(serverText(error.message) || t('zones.reload_failed'));
         }
 
         await refreshSinks();
-        showAlert(`Sink "${name}" reloaded`, 'success');
+        showAlert(t('zones.reloaded', { name }), 'success');
     } catch (error) {
         showAlert(error.message, 'danger');
     }
@@ -3265,7 +3259,7 @@ async function reloadSink(name) {
 function editSink(name) {
     const sink = customSinks[name];
     if (!sink) {
-        showAlert(`Sink "${name}" not found`, 'warning');
+        showAlert(t('zones.not_found', { name }), 'warning');
         return;
     }
 
@@ -3274,7 +3268,7 @@ function editSink(name) {
     } else if (sink.type === 'Remap') {
         openRemapSinkModal(sink);
     } else {
-        showAlert(`Unknown sink type: ${sink.type}`, 'warning');
+        showAlert(t('zones.unknown_type', { type: sink.type }), 'warning');
     }
 }
 
@@ -3296,10 +3290,10 @@ async function playTestToneForSink(name) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to play test tone');
+            throw new Error(serverText(error.message) || t('common.tone_failed'));
         }
     } catch (error) {
-        showAlert(`Test tone failed: ${error.message}`, 'danger');
+        showAlert(t('common.tone_failed_because', { error: error.message }), 'danger');
     } finally {
         btn.innerHTML = originalContent;
         btn.disabled = false;
@@ -3320,7 +3314,7 @@ async function playChannelTestTone(channel) {
     }
 
     if (!masterSelect.value) {
-        showAlert('Please select a master device first', 'warning');
+        showAlert(t('zones.master_first'), 'warning');
         return;
     }
 
@@ -3344,10 +3338,10 @@ async function playChannelTestTone(channel) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to play test tone');
+            throw new Error(serverText(error.message) || t('common.tone_failed'));
         }
     } catch (error) {
-        showAlert(`Test tone failed: ${error.message}`, 'danger');
+        showAlert(t('common.tone_failed_because', { error: error.message }), 'danger');
     } finally {
         btn.innerHTML = originalContent;
         btn.disabled = false;
@@ -3368,7 +3362,7 @@ async function openImportModal() {
     const importBtn = document.getElementById('importBtn');
 
     // Reset state
-    list.innerHTML = '<div class="text-center py-3"><i class="fas fa-spinner fa-spin"></i> Scanning...</div>';
+    list.innerHTML = '<div class="text-center py-3"><i class="fas fa-spinner fa-spin"></i> ' + th('zones.import_scanning') + '</div>';
     list.classList.remove('d-none');
     empty.classList.add('d-none');
     unavailable.classList.add('d-none');
@@ -3405,7 +3399,7 @@ async function openImportModal() {
                 <label class="form-check-label w-100" for="import-${sink.lineNumber}">
                     <div class="d-flex justify-content-between">
                         <strong>${escapeHtml(sink.name)}</strong>
-                        <span class="badge ${sink.type === 'Combine' ? 'bg-info' : 'bg-secondary'}">${sink.type}</span>
+                        <span class="badge ${sink.type === 'Combine' ? 'bg-info' : 'bg-secondary'}">${th('zones.type.' + sink.type)}</span>
                     </div>
                     ${sink.description ? `<small class="text-muted">${escapeHtml(sink.description)}</small><br>` : ''}
                     <code class="small text-muted">${escapeHtml(sink.preview)}</code>
@@ -3425,7 +3419,7 @@ async function importSelectedSinks() {
     const lineNumbers = Array.from(checkboxes).map(cb => parseInt(cb.value));
 
     if (lineNumbers.length === 0) {
-        showAlert('Select at least one sink to import', 'warning');
+        showAlert(t('zones.import_select'), 'warning');
         return;
     }
 
@@ -3443,10 +3437,10 @@ async function importSelectedSinks() {
         const result = await response.json();
 
         if (result.imported && result.imported.length > 0) {
-            showAlert(`Imported: ${result.imported.join(', ')}`, 'success');
+            showAlert(t('zones.imported', { names: result.imported.join(', ') }), 'success');
         }
         if (result.errors && result.errors.length > 0) {
-            showAlert(`Errors: ${result.errors.join('; ')}`, 'warning');
+            showAlert(t('zones.import_errors', { errors: result.errors.join('; ') }), 'warning');
         }
 
         // Refresh before hiding modal to avoid race condition
@@ -3627,9 +3621,9 @@ async function loadSoundCards() {
     container.innerHTML = `
         <div class="text-center py-4">
             <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
+                <span class="visually-hidden">${th('common.loading')}</span>
             </div>
-            <p class="mt-2 text-muted">Loading audio devices...</p>
+            <p class="mt-2 text-muted">${th('cards.loading')}</p>
         </div>
     `;
 
@@ -3641,10 +3635,10 @@ async function loadSoundCards() {
         ]);
 
         if (!cardsResponse.ok) {
-            throw new Error('Failed to load audio devices');
+            throw new Error(t('cards.load_failed'));
         }
         if (!devicesResponse.ok) {
-            throw new Error('Failed to load devices');
+            throw new Error(t('cards.devices_failed'));
         }
 
         const cardsData = await cardsResponse.json();
@@ -3659,7 +3653,7 @@ async function loadSoundCards() {
         container.innerHTML = `
             <div class="alert alert-danger">
                 <i class="fas fa-exclamation-triangle me-2"></i>
-                Failed to load audio devices: ${escapeHtml(error.message)}
+                ${th('cards.load_failed_because', { error: error.message })}
             </div>
         `;
     }
@@ -3674,7 +3668,7 @@ function renderSoundCards(savedScrollTop = 0) {
         container.innerHTML = `
             <div class="text-center py-4 text-muted">
                 <i class="fas fa-sd-card fa-3x mb-3 opacity-50"></i>
-                <p class="mb-0">No audio devices detected</p>
+                <p class="mb-0">${th('cards.none')}</p>
             </div>
         `;
         return;
@@ -3715,8 +3709,8 @@ function renderSoundCards(savedScrollTop = 0) {
             let label = profile.description || profile.name;
             if (profile.sinks > 0 || profile.sources > 0) {
                 const parts = [];
-                if (profile.sinks > 0) parts.push(`${profile.sinks} output${profile.sinks > 1 ? 's' : ''}`);
-                if (profile.sources > 0) parts.push(`${profile.sources} input${profile.sources > 1 ? 's' : ''}`);
+                if (profile.sinks > 0) parts.push(t('cards.outputs', { count: profile.sinks }));
+                if (profile.sources > 0) parts.push(t('cards.inputs', { count: profile.sources }));
                 label += ` (${parts.join(', ')})`;
             }
             return `<option value="${escapeHtml(profile.name)}" ${isActive ? 'selected' : ''}>${escapeHtml(label)}</option>`;
@@ -3753,11 +3747,11 @@ function renderSoundCards(savedScrollTop = 0) {
                                 <i class="${busIcon} text-primary me-2" title="${busLabel}"></i>
                                 <span class="fw-bold device-header-name" title="${escapeHtml(deviceName)}">${escapeHtml(deviceName)}</span>
                                 <input type="text" class="device-header-alias form-control form-control-sm ms-2"
-                                       placeholder="Alias" aria-label="Alias for ${escapeAttr(deviceName)}"
+                                       placeholder="${th('cards.alias')}" aria-label="${th('cards.alias_for', { name: deviceName })}"
                                        value="${escapeHtml(deviceAlias)}"
                                        data-device-id="${escapeHtml(deviceId)}"
                                        data-original-alias="${escapeHtml(deviceAlias)}"
-                                       ${deviceId ? '' : 'disabled title="No device found for this card"'}
+                                       ${deviceId ? '' : `disabled title="${th('cards.no_device')}"`}
                                        onchange="markDeviceAliasChanged(this)"
                                        onkeydown="handleAliasKeydown(event, this)">
                             </span>
@@ -3766,7 +3760,7 @@ function renderSoundCards(savedScrollTop = 0) {
                             </div>
                         </div>
                     </button>
-                    <span class="device-header-volume small text-muted">Max Vol: ${maxVolumeDisplay}%</span>
+                    <span class="device-header-volume small text-muted">${th('cards.max_volume_short', { percent: maxVolumeDisplay })}</span>
                     <button type="button" class="device-header-mute"
                           title="${escapeHtml(muteState.label)}"
                           aria-label="${muteState.label} ${escapeAttr(deviceName)}"
@@ -3782,7 +3776,7 @@ function renderSoundCards(savedScrollTop = 0) {
                     <div class="accordion-body">
                         <!-- Row 1: Max Volume slider with driver info -->
                         <div class="mb-2">
-                            <label class="form-label small text-muted mb-1" for="settings-max-volume-${card.index}">Max Volume</label>
+                            <label class="form-label small text-muted mb-1" for="settings-max-volume-${card.index}">${th('cards.max_volume')}</label>
                             <div class="d-flex align-items-center gap-2">
                                 <input type="range" class="form-range flex-grow-1" min="0" max="100" step="1"
                                        value="${card.maxVolume || 100}"
@@ -3796,18 +3790,18 @@ function renderSoundCards(savedScrollTop = 0) {
                         <!-- Row 2: Boot Mute | Audio Profile -->
                         <div class="d-flex flex-wrap align-items-center gap-3 mb-1">
                             <div class="d-flex align-items-center gap-2">
-                                <label class="form-label small text-muted mb-0" for="settings-boot-mute-select-${card.index}">Boot Mute</label>
+                                <label class="form-label small text-muted mb-0" for="settings-boot-mute-select-${card.index}">${th('cards.boot_mute')}</label>
                                 <select class="form-select form-select-sm" style="width: auto;"
                                         id="settings-boot-mute-select-${card.index}"
                                         onchange="setSoundCardBootMute('${escapeJsString(card.name)}', this.value, ${card.index})">
-                                    <option value="unset" ${bootPreference === 'unset' ? 'selected' : ''}>Not set</option>
-                                    <option value="muted" ${bootPreference === 'muted' ? 'selected' : ''}>Muted</option>
-                                    <option value="unmuted" ${bootPreference === 'unmuted' ? 'selected' : ''}>Unmuted</option>
+                                    <option value="unset" ${bootPreference === 'unset' ? 'selected' : ''}>${th('cards.boot_unset')}</option>
+                                    <option value="muted" ${bootPreference === 'muted' ? 'selected' : ''}>${th('cards.boot_muted')}</option>
+                                    <option value="unmuted" ${bootPreference === 'unmuted' ? 'selected' : ''}>${th('cards.boot_unmuted')}</option>
                                 </select>
                             </div>
                             ${hasMultipleProfiles ? `
                                 <div class="d-flex align-items-center gap-2 flex-grow-1">
-                                    <label class="form-label small text-muted mb-0" for="settings-profile-select-${card.index}">Profile</label>
+                                    <label class="form-label small text-muted mb-0" for="settings-profile-select-${card.index}">${th('cards.profile')}</label>
                                     <select class="form-select form-select-sm flex-grow-1"
                                             id="settings-profile-select-${card.index}"
                                             onchange="setSoundCardProfile('${escapeJsString(card.name)}', this.value, ${card.index})">
@@ -3817,7 +3811,7 @@ function renderSoundCards(savedScrollTop = 0) {
                             ` : `
                                 <span class="text-muted small">
                                     <i class="fas fa-check-circle text-success me-1"></i>
-                                    Profile: ${escapeHtml(activeDesc)}
+                                    ${th('cards.profile_is', { name: activeDesc })}
                                 </span>
                             `}
                         </div>
@@ -3831,7 +3825,7 @@ function renderSoundCards(savedScrollTop = 0) {
                                    ${deviceId ? '' : 'disabled'}
                                    onchange="toggleDeviceHidden('${escapeJsString(deviceId)}', this.checked, ${card.index})">
                             <label class="form-check-label small" for="settings-device-hidden-${card.index}">
-                                Hide from player and sink creation
+                                ${th('cards.hide')}
                             </label>
                         </div>
 
@@ -3841,7 +3835,7 @@ function renderSoundCards(savedScrollTop = 0) {
                                    disabled
                                    onchange="toggleHidButtons('${escapeJsString(deviceId)}', this.checked, ${card.index})">
                             <label class="form-check-label small" for="settings-hid-buttons-${card.index}">
-                                Enable hardware volume/mute buttons
+                                ${th('cards.hid_buttons')}
                             </label>
                             <span id="settings-hid-buttons-status-${card.index}" class="text-muted small ms-1"></span>
                         </div>
@@ -3849,7 +3843,7 @@ function renderSoundCards(savedScrollTop = 0) {
                         ${device?.capabilities ? `
                             <hr class="my-2" style="border-style: dotted; opacity: 0.3;">
                             <div class="small text-muted">
-                                <span style="font-weight: 500;">Capabilities:</span>
+                                <span style="font-weight: 500;">${th('cards.capabilities')}</span>
                                 ${device.capabilities.supportedSampleRates?.length > 0
                                     ? device.capabilities.supportedSampleRates.map(r => formatSampleRate(r)).join(' • ')
                                     : '?'}
@@ -3859,18 +3853,18 @@ function renderSoundCards(savedScrollTop = 0) {
                                     : '?'}
                                 &nbsp;|&nbsp;
                                 ${device.capabilities.maxChannels
-                                    ? device.capabilities.maxChannels + 'ch'
+                                    ? th('relays.channels', { count: device.capabilities.maxChannels })
                                     : '?'}
-                                ${device.capabilitySource === 'PulseAudioMax' ? ' <span class="badge bg-secondary" style="font-size: 0.65em;">inferred</span>' : ''}
+                                ${device.capabilitySource === 'PulseAudioMax' ? ' <span class="badge bg-secondary" style="font-size: 0.65em;">' + th('cards.inferred') + '</span>' : ''}
                             </div>
                         ` : ''}
                         <div class="small text-muted mt-2" style="opacity: 0.7;">
-                            <div style="font-weight: 500; margin-bottom: 0.25rem;">Device Info</div>
-                            ${card.driver ? `<div><span class="device-info-label">Driver:</span> ${escapeHtml(card.driver)}</div>` : ''}
-                            ${device?.identifiers?.bluetoothMac ? `<div><span class="device-info-label">MAC:</span> ${escapeHtml(device.identifiers.bluetoothMac)}</div>` : ''}
-                            ${device?.identifiers?.bluetoothCodec ? `<div><span class="device-info-label">Codec:</span> ${escapeHtml(device.identifiers.bluetoothCodec).toUpperCase()}</div>` : ''}
-                            ${device?.identifiers?.busPath ? `<div><span class="device-info-label">Bus:</span> ${escapeHtml(device.identifiers.busPath)}</div>` : ''}
-                            ${deviceId ? `<div><span class="device-info-label">Sink:</span> ${escapeHtml(deviceId)}</div>` : ''}
+                            <div style="font-weight: 500; margin-bottom: 0.25rem;">${th('cards.info')}</div>
+                            ${card.driver ? `<div><span class="device-info-label">${th('cards.info_driver')}</span> ${escapeHtml(card.driver)}</div>` : ''}
+                            ${device?.identifiers?.bluetoothMac ? `<div><span class="device-info-label">${th('cards.info_mac')}</span> ${escapeHtml(device.identifiers.bluetoothMac)}</div>` : ''}
+                            ${device?.identifiers?.bluetoothCodec ? `<div><span class="device-info-label">${th('cards.info_codec')}</span> ${escapeHtml(device.identifiers.bluetoothCodec).toUpperCase()}</div>` : ''}
+                            ${device?.identifiers?.busPath ? `<div><span class="device-info-label">${th('cards.info_bus')}</span> ${escapeHtml(device.identifiers.busPath)}</div>` : ''}
+                            ${deviceId ? `<div><span class="device-info-label">${th('cards.info_output')}</span> ${escapeHtml(deviceId)}</div>` : ''}
                         </div>
                     </div>
                 </div>
@@ -3946,7 +3940,7 @@ function handleDeviceHeaderMute(event, button) {
 function updateDeviceHeaderVolume(cardIndex, value) {
     const volumeSpan = document.querySelector(`#device-item-${cardIndex} .device-header-volume`);
     if (volumeSpan) {
-        volumeSpan.textContent = `Max Vol: ${value}%`;
+        volumeSpan.textContent = t('cards.max_volume_short', { percent: value });
     }
 }
 
@@ -3954,7 +3948,7 @@ function getCardMuteDisplayState(card) {
     if (typeof card.isMuted !== 'boolean') {
         return {
             isMuted: false,
-            label: 'Mute (status unknown)',
+            label: t('cards.mute_unknown'),
             icon: 'fa-question-circle',
             iconClass: 'text-muted'
         };
@@ -3963,7 +3957,7 @@ function getCardMuteDisplayState(card) {
     const isMuted = card.isMuted;
     return {
         isMuted,
-        label: isMuted ? 'Unmute' : 'Mute',
+        label: isMuted ? t('common.unmute') : t('common.mute'),
         icon: isMuted ? 'fa-volume-mute' : 'fa-volume-up',
         iconClass: isMuted ? 'text-danger' : 'text-success'
     };
@@ -3985,7 +3979,7 @@ async function setSoundCardMute(cardName, muted, cardIndex) {
 
         const result = await response.json();
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to set mute');
+            throw new Error(serverText(result.message) || t('cards.mute_failed'));
         }
 
         const card = soundCards.find(c => c.name === cardName);
@@ -4035,7 +4029,7 @@ async function setSoundCardBootMute(cardName, value, cardIndex) {
 
         const result = await response.json();
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to set boot mute');
+            throw new Error(serverText(result.message) || t('cards.boot_mute_failed'));
         }
 
         const card = soundCards.find(c => c.name === cardName);
@@ -4073,7 +4067,7 @@ async function setDeviceMaxVolume(cardName, maxVolume, cardIndex) {
 
         const result = await response.json();
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to set max volume');
+            throw new Error(serverText(result.message) || t('cards.max_volume_failed'));
         }
 
         const card = soundCards.find(c => c.name === cardName);
@@ -4081,7 +4075,7 @@ async function setDeviceMaxVolume(cardName, maxVolume, cardIndex) {
             card.maxVolume = volumeValue;
         }
 
-        showAlert(`Max volume set to ${volumeValue}%`, 'success', 2000);
+        showAlert(t('cards.max_volume_set', { percent: volumeValue }), 'success', 2000);
     } catch (error) {
         console.error('Failed to set max volume:', error);
         showAlert(error.message, 'danger');
@@ -4115,7 +4109,7 @@ async function toggleDeviceHidden(deviceId, hidden, cardIndex) {
 
         const result = await response.json();
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to set hidden state');
+            throw new Error(serverText(result.message) || t('cards.hidden_failed'));
         }
 
         // Update local device state
@@ -4147,7 +4141,7 @@ async function toggleDeviceHidden(deviceId, hidden, cardIndex) {
         // Refresh global devices array so sink/player creation modals reflect the change
         await refreshDevices();
 
-        showAlert(hidden ? 'Device hidden' : 'Device visible', 'success', 2000);
+        showAlert(hidden ? t('cards.now_hidden') : t('cards.now_visible'), 'success', 2000);
     } catch (error) {
         console.error('Failed to set hidden state:', error);
         showAlert(error.message, 'danger');
@@ -4191,7 +4185,7 @@ async function checkHidButtonStatus(deviceId, cardIndex) {
 
         if (statusSpan) {
             if (status.hidButtonsEnabled && status.inputDevicePath) {
-                statusSpan.textContent = '(active)';
+                statusSpan.textContent = t('cards.hid_active');
                 statusSpan.className = 'text-success small ms-1';
             } else {
                 statusSpan.textContent = '';
@@ -4212,7 +4206,7 @@ async function toggleHidButtons(deviceId, enabled, cardIndex) {
 
     checkbox.disabled = true;
     if (statusSpan) {
-        statusSpan.textContent = enabled ? '(enabling...)' : '(disabling...)';
+        statusSpan.textContent = t('cards.hid_switching');
         statusSpan.className = 'text-muted small ms-1';
     }
 
@@ -4226,21 +4220,21 @@ async function toggleHidButtons(deviceId, enabled, cardIndex) {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to toggle HID buttons');
+            throw new Error(serverText(result.message) || t('cards.hid_failed'));
         }
 
         checkbox.checked = result.hidButtonsEnabled;
 
         if (statusSpan) {
             if (result.hidButtonsEnabled) {
-                statusSpan.textContent = '(active)';
+                statusSpan.textContent = t('cards.hid_active');
                 statusSpan.className = 'text-success small ms-1';
             } else {
                 statusSpan.textContent = '';
             }
         }
 
-        showAlert(result.message, result.success ? 'success' : 'warning', 3000);
+        showAlert(serverText(result.message), result.success ? 'success' : 'warning', 3000);
     } catch (error) {
         console.error('Failed to toggle HID buttons:', error);
         showAlert(error.message, 'danger');
@@ -4260,7 +4254,7 @@ async function setSoundCardProfile(cardName, profileName, cardIndex) {
 
     if (select) select.disabled = true;
     if (messageDiv) {
-        messageDiv.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Changing profile...';
+        messageDiv.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>' + th('cards.profile_changing') + '';
         messageDiv.className = 'small text-muted';
     }
 
@@ -4274,7 +4268,7 @@ async function setSoundCardProfile(cardName, profileName, cardIndex) {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.message || 'Failed to change profile');
+            throw new Error(serverText(result.message) || t('cards.profile_failed'));
         }
 
         // Update local state
@@ -4288,7 +4282,7 @@ async function setSoundCardProfile(cardName, profileName, cardIndex) {
         }
 
         if (messageDiv) {
-            messageDiv.innerHTML = '<i class="fas fa-check text-success me-1"></i>Profile changed successfully';
+            messageDiv.innerHTML = '<i class="fas fa-check text-success me-1"></i>' + th('cards.profile_changed') + '';
             messageDiv.className = 'small text-success';
             setTimeout(() => { messageDiv.innerHTML = ''; }, 3000);
         }
@@ -4416,7 +4410,7 @@ async function refreshLogs() {
     container.innerHTML = `
         <div class="text-center py-5 text-muted">
             <i class="fas fa-spinner fa-spin fa-2x mb-3"></i>
-            <p>Loading logs...</p>
+            <p>${th('logs.loading')}</p>
         </div>
     `;
 
@@ -4469,7 +4463,7 @@ async function loadLogs() {
         container.innerHTML = `
             <div class="text-center py-5 text-danger">
                 <i class="fas fa-exclamation-triangle fa-2x mb-3"></i>
-                <p>Failed to load logs</p>
+                <p>${th('logs.failed')}</p>
             </div>
         `;
     }
@@ -4489,8 +4483,8 @@ function renderLogs() {
         container.innerHTML = `
             <div class="text-center py-5 text-muted empty-state">
                 <i class="fas fa-scroll fa-3x mb-3 opacity-50"></i>
-                <h5>No logs found</h5>
-                <p>Logs will appear here as the application runs.</p>
+                <h5>${th('logs.none_title')}</h5>
+                <p>${th('logs.none_text')}</p>
             </div>
         `;
         return;
@@ -4501,7 +4495,7 @@ function renderLogs() {
 
 // Create HTML for a single log entry
 function createLogEntryHtml(entry, isNew = false) {
-    const time = new Date(entry.timestamp).toLocaleTimeString('en-US', {
+    const time = new Date(entry.timestamp).toLocaleTimeString(language, {
         hour12: false,
         hour: '2-digit',
         minute: '2-digit',
@@ -4551,24 +4545,24 @@ function appendLogEntries(entries) {
 // Update the logs count badge
 function updateLogsCount(total) {
     const countBadge = document.getElementById('logsCount');
-    countBadge.textContent = (total !== undefined ? total : logsData.length).toLocaleString();
+    countBadge.textContent = (total !== undefined ? total : logsData.length).toLocaleString(language);
 }
 
 // Clear all logs
 async function clearLogs() {
-    if (!await showConfirm('Clear Logs', 'Clear all logs? This cannot be undone.', 'Clear', 'btn-danger')) return;
+    if (!await showConfirm(t('logs.clear_title'), t('logs.clear_confirm'), t('logs.clear'), 'btn-danger')) return;
 
     try {
         const response = await fetch('./api/logs', { method: 'DELETE' });
-        if (!response.ok) throw new Error('Failed to clear logs');
+        if (!response.ok) throw new Error(t('logs.clear_failed'));
 
         logsData = [];
         logsSkip = 0;
         renderLogs();
         updateLogsCount(0);
-        showAlert('Logs cleared', 'success');
+        showAlert(t('logs.cleared'), 'success');
     } catch (error) {
-        showAlert('Failed to clear logs', 'danger');
+        showAlert(t('logs.clear_failed'), 'danger');
     }
 }
 
@@ -4611,7 +4605,7 @@ function downloadDiagnostics() {
 
     // Show the banner
     banner.classList.remove('d-none');
-    bannerText.textContent = 'Generating diagnostics...';
+    bannerText.textContent = t('diagnostics.running');
     progressEl.textContent = '';
 
     // Connect to SSE endpoint
@@ -4620,7 +4614,7 @@ function downloadDiagnostics() {
 
     eventSource.addEventListener('progress', (event) => {
         const data = JSON.parse(event.data);
-        bannerText.textContent = `Generating diagnostics — ${data.phase}`;
+        bannerText.textContent = t('diagnostics.phase', { phase: serverText(data.phase) });
         progressEl.textContent = `(${data.current}/${data.total})`;
     });
 
@@ -4656,7 +4650,7 @@ function downloadDiagnostics() {
     eventSource.addEventListener('error', (event) => {
         eventSource.close();
         activeDiagnosticsEventSource = null;
-        bannerText.textContent = 'Diagnostics generation failed';
+        bannerText.textContent = t('diagnostics.failed');
         progressEl.textContent = '';
 
         // Hide after 3 seconds
@@ -4664,7 +4658,7 @@ function downloadDiagnostics() {
             banner.classList.add('d-none');
         }, 3000);
 
-        showAlert('Failed to generate diagnostics', 'danger');
+        showAlert(t('diagnostics.failed'), 'danger');
     });
 
     // Also handle connection errors
@@ -4675,7 +4669,7 @@ function downloadDiagnostics() {
         eventSource.close();
         activeDiagnosticsEventSource = null;
         banner.classList.add('d-none');
-        showAlert('Connection lost while generating diagnostics', 'danger');
+        showAlert(t('diagnostics.lost'), 'danger');
     };
 }
 
@@ -4702,13 +4696,13 @@ function runSetupWizard() {
     if (typeof OnboardingWizard !== 'undefined') {
         OnboardingWizard.start();
     } else {
-        showAlert('Setup wizard is not available', 'warning');
+        showAlert(t('wizard.unavailable'), 'warning');
     }
 }
 
 // Reset first-run state to allow wizard to show again
 async function resetOnboarding() {
-    if (!await showConfirm('Reset Wizard', 'Reset first-run state? The setup wizard will appear on the next page load.', 'Reset', 'btn-primary')) {
+    if (!await showConfirm(t('wizard.reset_title'), t('wizard.reset_confirm'), t('wizard.reset'), 'btn-primary')) {
         return;
     }
 
@@ -4718,10 +4712,10 @@ async function resetOnboarding() {
         });
 
         if (!response.ok) {
-            throw new Error('Failed to reset onboarding state');
+            throw new Error(t('wizard.reset_failed'));
         }
 
-        showAlert('First-run state reset. Refresh the page to see the wizard.', 'success');
+        showAlert(t('wizard.reset_done'), 'success');
     } catch (error) {
         console.error('Error resetting onboarding:', error);
         showAlert(error.message, 'danger');
@@ -4830,9 +4824,9 @@ async function loadTriggers() {
     container.innerHTML = `
         <div class="text-center py-4">
             <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
+                <span class="visually-hidden">${th('common.loading')}</span>
             </div>
-            <p class="mt-2 text-muted">Loading triggers...</p>
+            <p class="mt-2 text-muted">${th('relays.loading')}</p>
         </div>
     `;
 
@@ -4843,8 +4837,8 @@ async function loadTriggers() {
             fetch('./api/triggers/devices/all')
         ]);
 
-        if (!triggersResponse.ok) throw new Error('Failed to load triggers');
-        if (!sinksResponse.ok) throw new Error('Failed to load custom sinks');
+        if (!triggersResponse.ok) throw new Error(t('relays.load_failed'));
+        if (!sinksResponse.ok) throw new Error(t('zones.load_failed'));
 
         triggersData = await triggersResponse.json();
         const sinksData = await sinksResponse.json();
@@ -4865,7 +4859,7 @@ async function loadTriggers() {
         container.innerHTML = `
             <div class="alert alert-danger">
                 <i class="fas fa-exclamation-triangle me-2"></i>
-                Failed to load triggers: ${escapeHtml(error.message)}
+                ${th('relays.load_failed_because', { error: error.message })}
             </div>
         `;
     }
@@ -4909,7 +4903,7 @@ function renderTriggers() {
     expandedBoardsState = new Set(expandedBoards);
 
     if (!triggersData) {
-        container.innerHTML = '<div class="text-center py-4 text-muted">No trigger data available</div>';
+        container.innerHTML = '<div class="text-center py-4 text-muted">' + th('relays.no_data') + '</div>';
         return;
     }
 
@@ -4923,7 +4917,7 @@ function renderTriggers() {
     // Update total channels
     if (totalChannelsSpan) {
         totalChannelsSpan.textContent = triggersData.boards.length > 0
-            ? `${triggersData.totalChannels} channels across ${triggersData.boards.length} board(s)`
+            ? t('relays.total', { channels: triggersData.totalChannels, boards: triggersData.boards.length })
             : '';
     }
 
@@ -4935,7 +4929,7 @@ function renderTriggers() {
         foundBadge.classList.add('d-none');
     } else {
         foundBadge.classList.remove('d-none');
-        foundBadge.textContent = `${detectedDeviceCount} Device${detectedDeviceCount !== 1 ? 's' : ''} Found`;
+        foundBadge.textContent = t('relays.found_count', { count: detectedDeviceCount });
         foundBadge.className = `badge ${detectedDeviceCount > 0 ? 'bg-info' : 'bg-secondary'} me-2`;
     }
 
@@ -4947,7 +4941,7 @@ function renderTriggers() {
         connectedBadge.classList.add('d-none');
     } else {
         connectedBadge.classList.remove('d-none');
-        connectedBadge.textContent = `${connectedCount} Device${connectedCount !== 1 ? 's' : ''} Connected`;
+        connectedBadge.textContent = t('relays.connected_count', { count: connectedCount });
 
         let connectedClass = 'bg-success';
         if (connectedCount === 0) {
@@ -4961,7 +4955,7 @@ function renderTriggers() {
     // Show/hide error - only show when truly no hardware support
     if (noHardware) {
         errorDiv.classList.remove('d-none');
-        errorText.textContent = 'No relay board hardware support detected. Install libftdi1 for FTDI boards or ensure USB HID support is available.';
+        errorText.textContent = t('relays.no_hardware');
     } else {
         errorDiv.classList.add('d-none');
     }
@@ -4974,7 +4968,7 @@ function renderTriggers() {
         container.innerHTML = `
             <div class="text-center py-4 text-muted">
                 <i class="fas fa-plug fa-2x mb-2"></i>
-                <p>No relay boards configured. Click "Add Relay Board" to get started.</p>
+                <p>${th('relays.none')}</p>
             </div>
         `;
         return;
@@ -4993,10 +4987,10 @@ function renderTriggers() {
 
         // Connection status icon - green link for connected, red broken link for disconnected
         const boardStatusIcon = board.isConnected
-            ? '<i class="fas fa-link text-success" title="Connected"></i>'
-            : '<i class="fas fa-link-slash text-danger" title="Disconnected"></i>';
+            ? '<i class="fas fa-link text-success" title="' + th('relays.connected') + '"></i>'
+            : '<i class="fas fa-link-slash text-danger" title="' + th('relays.disconnected') + '"></i>';
         const portWarning = board.isPortBased
-            ? '<span class="badge bg-warning text-dark ms-1" title="Identified by USB port - may change if moved"><i class="fas fa-exclamation-triangle"></i> Port-based</span>'
+            ? '<span class="badge bg-warning text-dark ms-1" title="' + th('relays.port_based_hint') + '"><i class="fas fa-exclamation-triangle"></i> ' + th('relays.port_based') + '</span>'
             : '';
 
         const isVirtualBoard = board.boardType === 'Virtual';
@@ -5004,8 +4998,8 @@ function renderTriggers() {
         const channelsHtml = board.triggers.map(trigger => {
             const isOn = trigger.relayState === 'On';
             const activeStatus = isOn
-                ? '<span class="badge bg-success ms-1">On</span>'
-                : '<span class="badge bg-secondary ms-1">Off</span>';
+                ? '<span class="badge bg-success ms-1">' + th('relays.state.On') + '</span>'
+                : '<span class="badge bg-secondary ms-1">' + th('relays.state.Off') + '</span>';
             const onBtnClass = isOn ? 'btn btn-success btn-sm' : 'btn btn-outline-secondary btn-sm';
             const offBtnClass = !isOn && trigger.relayState === 'Off' ? 'btn btn-secondary btn-sm' : 'btn btn-outline-secondary btn-sm';
             const overrideChecked = trigger.isOverridden ? 'checked' : '';
@@ -5013,18 +5007,18 @@ function renderTriggers() {
             return `
                 <tr>
                     <td>
-                        <span class="badge bg-primary">CH ${trigger.channel}</span>
+                        <span class="badge bg-primary">${th('relays.channel', { number: trigger.channel })}</span>
                         ${activeStatus}
                     </td>
-                    <td data-label="Sink">
+                    <td data-label="${th('relays.zone')}">
                         <div id="trigger-sink-${boardIdSafe}-${trigger.channel}"
                              class="trigger-sink-picker">
                             ${renderSinkChips(boardId, trigger.channel, trigger.customSinkNames, customSinksList, controlsDisabled)}
                         </div>
                     </td>
-                    <td data-label="On Delay">
+                    <td data-label="${th('relays.on_delay')}">
                         <div class="input-group input-group-sm" style="min-width: 9rem;">
-                            <input type="number" class="form-control" aria-label="On delay in seconds"
+                            <input type="number" class="form-control" aria-label="${th('relays.on_delay_label')}"
                                    id="trigger-on-delay-${boardIdSafe}-${trigger.channel}"
                                    value="${trigger.onDelaySeconds ?? 0}"
                                    min="0" max="3600" step="0.1"
@@ -5033,10 +5027,10 @@ function renderTriggers() {
                             <span class="input-group-text">s</span>
                         </div>
                     </td>
-                    <td data-label="Off Delay">
+                    <td data-label="${th('relays.off_delay')}">
                         <div class="input-group input-group-sm" style="min-width: 8rem;">
                             <input type="number" class="form-control"
-                                   aria-label="Off delay in seconds"
+                                   aria-label="${th('relays.off_delay_label')}"
                                    id="trigger-delay-${boardIdSafe}-${trigger.channel}"
                                    value="${trigger.offDelaySeconds}"
                                    min="0" max="3600" step="1"
@@ -5045,28 +5039,28 @@ function renderTriggers() {
                             <span class="input-group-text">s</span>
                         </div>
                     </td>
-                    <td data-label="Override">
-                        <div class="form-check form-switch mb-0" title="Manual override — force the relay ON regardless of playback state">
-                            <input class="form-check-input" type="checkbox" role="switch" aria-label="Override relay ${trigger.channel}"
+                    <td data-label="${th('relays.override')}">
+                        <div class="form-check form-switch mb-0" title="${th('relays.override_hint')}">
+                            <input class="form-check-input" type="checkbox" role="switch" aria-label="${th('relays.override_label', { number: trigger.channel })}"
                                    id="trigger-override-${boardIdSafe}-${trigger.channel}"
                                    ${overrideChecked}
                                    ${controlsDisabled ? 'disabled' : ''}
                                    onchange="setChannelOverride('${boardId}', ${trigger.channel}, this.checked)">
-                            <label class="form-check-label small text-muted" for="trigger-override-${boardIdSafe}-${trigger.channel}">Override</label>
+                            <label class="form-check-label small text-muted" for="trigger-override-${boardIdSafe}-${trigger.channel}">${th('relays.override')}</label>
                         </div>
                     </td>
                     <td class="text-end" style="white-space: nowrap;">
                         <button class="${onBtnClass}"
                                 onclick="testTrigger('${boardId}', ${trigger.channel}, true)"
-                                title="Turn relay ON" aria-label="Turn relay ${trigger.channel} on"
+                                title="${th('relays.turn_on_hint')}" aria-label="${th('relays.turn_on', { number: trigger.channel })}"
                                 ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> On</span>
+                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> ${th('relays.on')}</span>
                         </button>
                         <button class="${offBtnClass}"
                                 onclick="testTrigger('${boardId}', ${trigger.channel}, false)"
-                                title="Turn relay OFF" aria-label="Turn relay ${trigger.channel} off"
+                                title="${th('relays.turn_off_hint')}" aria-label="${th('relays.turn_off', { number: trigger.channel })}"
                                 ${testButtonsDisabled ? 'disabled' : ''}>
-                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> Off</span>
+                            <i class="fas fa-power-off"></i><span class="trigger-action-text"> ${th('relays.off')}</span>
                         </button>
                     </td>
                 </tr>
@@ -5076,8 +5070,8 @@ function renderTriggers() {
         // Board type badge
         const boardTypeLabel = board.boardType === 'Ftdi' ? 'FTDI'
             : board.boardType === 'UsbHid' ? 'HID'
-            : board.boardType === 'Virtual' ? 'Virtual'
-            : board.boardType === 'Gpio' ? 'Local GPIO'
+            : board.boardType === 'Virtual' ? t('relays.type_virtual')
+            : board.boardType === 'Gpio' ? t('relays.type_gpio')
             : board.boardType;
         const boardTypeBadgeClass = board.boardType === 'Ftdi' ? 'bg-primary'
             : board.boardType === 'Virtual' ? 'bg-purple text-white'
@@ -5096,7 +5090,7 @@ function renderTriggers() {
                         ${boardTypeBadge}
                         <span class="ms-2">${boardStatusIcon}</span>
                         ${portWarning}
-                        <span class="ms-auto me-3 small text-muted">${board.channelCount} channels</span>
+                        <span class="ms-auto me-3 small text-muted">${th('relays.channels', { count: board.channelCount })}</span>
                     </button>
                 </h2>
                 <div id="board-${boardIdSafe}" class="accordion-collapse collapse ${isExpanded ? 'show' : ''}"
@@ -5105,17 +5099,17 @@ function renderTriggers() {
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <div class="small text-muted">
                                 <i class="fas fa-fingerprint me-1"></i> ID: ${boardId}
-                                ${board.boardType === 'Ftdi' && board.serialNumber ? ` (SN: ${escapeHtml(board.serialNumber)})` : ''}
-                                ${board.usbPath ? `<span class="ms-2"><i class="fas fa-usb me-1"></i> Port: ${escapeHtml(board.usbPath)}</span>` : ''}
+                                ${board.boardType === 'Ftdi' && board.serialNumber ? th('relays.serial', { number: board.serialNumber }) : ''}
+                                ${board.usbPath ? `<span class="ms-2"><i class="fas fa-usb me-1"></i> ${th('relays.port', { port: board.usbPath })}</span>` : ''}
                             </div>
                             <div>
-                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="reconnectBoard('${boardId}')" title="Reconnect">
+                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="reconnectBoard('${boardId}')" title="${th('relays.reconnect')}">
                                     <i class="fas fa-sync-alt"></i>
                                 </button>
-                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="editBoard('${boardId}')" title="Edit">
+                                <button class="btn btn-outline-secondary btn-sm me-1" onclick="editBoard('${boardId}')" title="${th('common.edit')}">
                                     <i class="fas fa-cog"></i>
                                 </button>
-                                <button class="btn btn-outline-danger btn-sm" onclick="removeBoard('${boardId}')" title="Remove">
+                                <button class="btn btn-outline-danger btn-sm" onclick="removeBoard('${boardId}')" title="${th('common.remove')}">
                                     <i class="fas fa-trash"></i>
                                 </button>
                             </div>
@@ -5123,43 +5117,43 @@ function renderTriggers() {
                         <div class="d-flex align-items-center mb-2 small flex-wrap gap-2">
                             <div class="d-flex align-items-center">
                                 <label class="text-muted me-2" for="startup-${boardIdSafe}">
-                                    <i class="fas fa-power-off me-1"></i>Startup:
+                                    <i class="fas fa-power-off me-1"></i>${th('relays.startup')}
                                 </label>
                                 <select id="startup-${boardIdSafe}" class="form-select form-select-sm" style="width: auto;"
                                         onchange="updateBoardBehavior('${boardId}', 'startupBehavior', this.value)">
-                                    <option value="AllOff" ${board.startupBehavior === 'AllOff' ? 'selected' : ''}>All OFF</option>
-                                    <option value="AllOn" ${board.startupBehavior === 'AllOn' ? 'selected' : ''}>All ON</option>
-                                    <option value="NoChange" ${board.startupBehavior === 'NoChange' ? 'selected' : ''}>No Change</option>
+                                    <option value="AllOff" ${board.startupBehavior === 'AllOff' ? 'selected' : ''}>${th('relays.all_off')}</option>
+                                    <option value="AllOn" ${board.startupBehavior === 'AllOn' ? 'selected' : ''}>${th('relays.all_on')}</option>
+                                    <option value="NoChange" ${board.startupBehavior === 'NoChange' ? 'selected' : ''}>${th('relays.no_change')}</option>
                                 </select>
                             </div>
                             <div class="d-flex align-items-center">
                                 <label class="text-muted me-2" for="shutdown-${boardIdSafe}">
-                                    <i class="fas fa-stop-circle me-1"></i>Shutdown:
+                                    <i class="fas fa-stop-circle me-1"></i>${th('relays.shutdown')}
                                 </label>
                                 <select id="shutdown-${boardIdSafe}" class="form-select form-select-sm" style="width: auto;"
                                         onchange="updateBoardBehavior('${boardId}', 'shutdownBehavior', this.value)">
-                                    <option value="AllOff" ${board.shutdownBehavior === 'AllOff' ? 'selected' : ''}>All OFF</option>
-                                    <option value="AllOn" ${board.shutdownBehavior === 'AllOn' ? 'selected' : ''}>All ON</option>
-                                    <option value="NoChange" ${board.shutdownBehavior === 'NoChange' ? 'selected' : ''}>No Change</option>
+                                    <option value="AllOff" ${board.shutdownBehavior === 'AllOff' ? 'selected' : ''}>${th('relays.all_off')}</option>
+                                    <option value="AllOn" ${board.shutdownBehavior === 'AllOn' ? 'selected' : ''}>${th('relays.all_on')}</option>
+                                    <option value="NoChange" ${board.shutdownBehavior === 'NoChange' ? 'selected' : ''}>${th('relays.no_change')}</option>
                                 </select>
                             </div>
-                            <span class="text-muted" title="Startup: when service starts. Shutdown: when service stops gracefully.">
+                            <span class="text-muted" title="${th('relays.behavior_hint')}">
                                 <i class="fas fa-question-circle"></i>
                             </span>
                         </div>
-                        ${board.errorMessage ? `<div class="alert alert-warning small mb-2"><i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(board.errorMessage)}</div>` : ''}
-                        ${board.gpio?.lines ? `<div class="small mb-2">GPIO lines in channel order: ${escapeHtml(board.gpio.lines.join(', '))} (active ${board.gpio.activeLow ? 'low' : 'high'}). Outputs start OFF even with No Change. After the program ends, the hardware decides whether they stay as they are.</div>` : ''}
-                        ${isVirtualBoard ? '<div class="alert alert-info small mb-2 py-1 px-2"><i class="fas fa-wifi me-1"></i>Virtual board — relay state is published via MQTT. MQTT must be enabled and connected for Home Assistant to mirror amp power.</div>' : ''}
+                        ${board.errorMessage ? `<div class="alert alert-warning small mb-2"><i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(serverText(board.errorMessage))}</div>` : ''}
+                        ${board.gpio?.lines ? `<div class="small mb-2">${th(board.gpio.activeLow ? 'relays.gpio_note_low' : 'relays.gpio_note_high', { lines: board.gpio.lines.join(', ') })}</div>` : ''}
+                        ${isVirtualBoard ? '<div class="alert alert-info small mb-2 py-1 px-2"><i class="fas fa-wifi me-1"></i>' + th('relays.virtual_note') + '</div>' : ''}
                         <div class="table-responsive">
                         <table class="table table-sm table-hover mb-0 trigger-table">
                             <thead>
                                 <tr>
-                                    <th>Channel</th>
-                                    <th>Sink</th>
-                                    <th>On Delay</th>
-                                    <th>Off Delay</th>
-                                    <th>Override</th>
-                                    <th class="text-end trigger-action-header"><span class="trigger-action-col">On</span><span class="trigger-action-col">Off</span></th>
+                                    <th>${th('relays.channel_heading')}</th>
+                                    <th>${th('relays.zone')}</th>
+                                    <th>${th('relays.on_delay')}</th>
+                                    <th>${th('relays.off_delay')}</th>
+                                    <th>${th('relays.override')}</th>
+                                    <th class="text-end trigger-action-header"><span class="trigger-action-col">${th('relays.on')}</span><span class="trigger-action-col">${th('relays.off')}</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -5194,15 +5188,15 @@ async function toggleTriggersEnabled(enabled) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to update triggers');
+            throw new Error(serverText(error.message) || t('relays.enable_failed'));
         }
 
         triggersData = await response.json();
         renderTriggers();
-        showAlert(`12V triggers ${enabled ? 'enabled' : 'disabled'}`, 'success');
+        showAlert(t(enabled ? 'relays.enabled' : 'relays.disabled'), 'success');
     } catch (error) {
         console.error('Error toggling triggers:', error);
-        showAlert(`Failed to ${enabled ? 'enable' : 'disable'} triggers: ${error.message}`, 'danger');
+        showAlert(t('relays.enable_failed_because', { error: error.message }), 'danger');
         document.getElementById('triggersEnabled').checked = !enabled;
     }
 }
@@ -5227,7 +5221,7 @@ async function showAddBoardDialog() {
 
     // Populate device selector
     const select = document.getElementById('addBoardDeviceSelect');
-    select.innerHTML = '<option value="">Loading devices...</option>';
+    select.innerHTML = '<option value="">' + th('relays.devices_loading') + '</option>';
 
     try {
         const response = await fetch('./api/triggers/devices/all?search=true');
@@ -5239,7 +5233,7 @@ async function showAddBoardDialog() {
         const availableDevices = data.devices.filter(d => !configuredIds.includes(d.boardId));
 
         if (availableDevices.length === 0) {
-            select.innerHTML = '<option value="">No available devices</option>';
+            select.innerHTML = '<option value="">' + th('relays.devices_none') + '</option>';
         } else {
             select.innerHTML = '<option value="">Select a device...</option>' +
                 availableDevices.map(d => {
@@ -5249,19 +5243,19 @@ async function showAddBoardDialog() {
                     const typeLabel = { UsbHid: 'HID', Modbus: 'Modbus', Lcus: 'LCUS' }[d.boardType] || 'FTDI';
                     // For FTDI boards, don't show channel count in label (user will select model)
                     const isFtdi = d.boardType === 'Ftdi';
-                    const channelPart = !isFtdi && d.channelCount ? ` - ${d.channelCount}ch` : '';
-                    const detectedNote = !isFtdi && d.channelCountDetected ? ' (auto)' : '';
+                    const channelPart = !isFtdi && d.channelCount ? t('relays.option_channels', { count: d.channelCount }) : '';
+                    const detectedNote = !isFtdi && d.channelCountDetected ? t('relays.option_detected') : '';
                     // Always show USB port for differentiation, plus serial if available
                     const usbPort = extractUsbPort(d.usbPath);
                     const portPart = usbPort || '';
-                    const serialPart = d.serialNumber ? `SN: ${d.serialNumber}` : '';
+                    const serialPart = d.serialNumber ? t('relays.option_serial', { number: d.serialNumber }) : '';
                     const idParts = [portPart, serialPart].filter(Boolean).join(', ');
-                    const label = `[${typeLabel}] ${d.description || 'Relay Board'}${channelPart}${detectedNote}${idParts ? ` (${idParts})` : ''}`;
+                    const label = `[${typeLabel}] ${d.description || t('relays.board')}${channelPart}${detectedNote}${idParts ? ` (${idParts})` : ''}`;
                     return `<option value="${escapeHtml(id)}" data-port-based="${d.isPathBased}" data-board-type="${d.boardType}" data-channel-count="${d.channelCount}" data-channel-detected="${d.channelCountDetected}">${escapeHtml(label)}</option>`;
                 }).join('');
         }
     } catch (error) {
-        select.innerHTML = '<option value="">Failed to load devices</option>';
+        select.innerHTML = '<option value="">' + th('cards.devices_failed') + '</option>';
     }
 
     const channelCountSelect = document.getElementById('addBoardChannelCount');
@@ -5296,7 +5290,7 @@ async function showAddBoardDialog() {
             // Disable channel count selector if auto-detected
             channelCountSelect.disabled = channelDetected;
             if (channelDetected) {
-                channelCountGroup.title = 'Channel count auto-detected from device';
+                channelCountGroup.title = t('relays.count_detected');
             } else {
                 channelCountGroup.title = '';
             }
@@ -5339,7 +5333,7 @@ async function addBoard() {
     }
 
     if (!boardId) {
-        showAlert('Please select a device', 'danger');
+        showAlert(t('relays.select_device'), 'danger');
         return;
     }
 
@@ -5352,15 +5346,15 @@ async function addBoard() {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to add board');
+            throw new Error(serverText(error.message) || t('relays.add_failed'));
         }
 
         addBoardModal.hide();
         await loadTriggers();
-        showAlert('Relay board added successfully', 'success');
+        showAlert(t('relays.added'), 'success');
     } catch (error) {
         console.error('Error adding board:', error);
-        showAlert(`Failed to add board: ${error.message}`, 'danger');
+        showAlert(t('relays.add_failed_because', { error: error.message }), 'danger');
     }
 }
 
@@ -5379,11 +5373,11 @@ async function addGpioBoard() {
     const fields = document.getElementById('gpioLines').value.split(',').map(s => s.trim());
     const lines = fields.map(Number);
     if (fields.length > 16 || fields.some(s => !/^\d+$/.test(s) || Number(s) > 27)) {
-        error.textContent = 'Enter 1 to 16 comma-separated GPIO numbers from 0 to 27.';
+        error.textContent = t('relays.gpio_invalid');
         return;
     }
     if (new Set(lines).size !== lines.length) {
-        error.textContent = 'Duplicate GPIO lines are not allowed.';
+        error.textContent = t('relays.gpio_duplicate');
         return;
     }
     const displayName = document.getElementById('gpioName').value.trim() || null;
@@ -5395,11 +5389,11 @@ async function addGpioBoard() {
             body: JSON.stringify({ boardType: 'Gpio', displayName, gpio: { lines, activeLow } })
         });
         const board = await response.json();
-        if (!response.ok) throw new Error(board.message || 'Failed to add GPIO board');
+        if (!response.ok) throw new Error(serverText(board.message) || t('relays.gpio_add_failed'));
         addGpioBoardModal.hide();
         await loadTriggers();
-        if (board.errorMessage) showAlert(board.errorMessage, 'warning');
-        else showAlert('Local GPIO board added', 'success');
+        if (board.errorMessage) showAlert(serverText(board.errorMessage), 'warning');
+        else showAlert(t('relays.gpio_added'), 'success');
     } catch (e) {
         error.textContent = e.message;
     }
@@ -5431,24 +5425,24 @@ async function addVirtualBoard() {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to add virtual board');
+            throw new Error(serverText(error.message) || t('relays.virtual_add_failed'));
         }
 
         addVirtualBoardModal.hide();
         await loadTriggers();
-        showAlert('Virtual board added successfully', 'success');
+        showAlert(t('relays.virtual_added'), 'success');
     } catch (error) {
         console.error('Error adding virtual board:', error);
-        showAlert(`Failed to add virtual board: ${error.message}`, 'danger');
+        showAlert(t('relays.virtual_add_failed_because', { error: error.message }), 'danger');
     }
 }
 
 // Remove a board
 async function removeBoard(boardId) {
     const confirmed = await showConfirm(
-        'Remove Relay Board',
-        `Remove relay board "${boardId}"? This will delete all trigger configurations for this board.`,
-        'Remove',
+        t('relays.remove_title'),
+        t('relays.remove_confirm', { name: boardId }),
+        t('common.remove'),
         'btn-danger'
     );
 
@@ -5479,14 +5473,14 @@ async function removeBoard(boardId) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to remove board');
+            throw new Error(serverText(error.message) || t('relays.remove_failed'));
         }
 
         await loadTriggers();
-        showAlert('Relay board removed', 'success');
+        showAlert(t('relays.removed'), 'success');
     } catch (error) {
         console.error('Error removing board:', error);
-        showAlert(`Failed to remove board: ${error.message}`, 'danger');
+        showAlert(t('relays.remove_failed_because', { error: error.message }), 'danger');
     } finally {
         triggersOperationCount--;
     }
@@ -5585,15 +5579,15 @@ async function editBoard(boardId) {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.message || 'Failed to update board');
+                throw new Error(serverText(error.message) || t('relays.board_failed'));
             }
 
             bsModal.hide();
             await loadTriggers();
-            showAlert('Board settings updated', 'success');
+            showAlert(t('relays.board_updated'), 'success');
         } catch (error) {
             console.error('Error updating board:', error);
-            showAlert(`Failed to update board: ${error.message}`, 'danger');
+            showAlert(t('relays.board_failed_because', { error: error.message }), 'danger');
         }
     });
 
@@ -5609,8 +5603,6 @@ async function editBoard(boardId) {
 
 // Update board startup or shutdown behavior
 async function updateBoardBehavior(boardId, behaviorType, value) {
-    const isStartup = behaviorType === 'startupBehavior';
-    const typeName = isStartup ? 'Startup' : 'Shutdown';
 
     // Prevent refresh interval from clobbering expanded state during this operation
     triggersOperationCount++;
@@ -5637,7 +5629,7 @@ async function updateBoardBehavior(boardId, behaviorType, value) {
 
         if (!response.ok) {
             const errorText = await response.text();
-            let errorMessage = `Failed to update ${typeName.toLowerCase()} behavior`;
+            let errorMessage = t('relays.board_failed');
             if (errorText) {
                 try {
                     const error = JSON.parse(errorText);
@@ -5646,7 +5638,7 @@ async function updateBoardBehavior(boardId, behaviorType, value) {
                     errorMessage = errorText;
                 }
             }
-            throw new Error(errorMessage);
+            throw new Error(serverText(errorMessage));
         }
 
         // Update local data
@@ -5655,12 +5647,10 @@ async function updateBoardBehavior(boardId, behaviorType, value) {
             board[behaviorType] = value;
         }
 
-        const label = value === 'AllOff' ? 'All OFF' :
-                      value === 'AllOn' ? 'All ON' : 'No Change';
-        showAlert(`${typeName} behavior set to "${label}"`, 'success');
+        showAlert(t('relays.board_updated'), 'success');
     } catch (error) {
-        console.error(`Error updating ${typeName.toLowerCase()} behavior:`, error);
-        showAlert(`Failed to update ${typeName.toLowerCase()} behavior: ${error.message}`, 'danger');
+        console.error(`Error updating ${behaviorType}:`, error);
+        showAlert(t('relays.board_failed_because', { error: error.message }), 'danger');
         // Revert the dropdown by reloading
         await loadTriggers();
     } finally {
@@ -5695,13 +5685,13 @@ async function reconnectBoard(boardId) {
         await loadTriggers();
 
         if (boardStatus.isConnected) {
-            showAlert(`Board "${boardId}" reconnected`, 'success');
+            showAlert(t('relays.reconnected', { name: boardId }), 'success');
         } else {
-            showAlert(`Reconnection failed: ${boardStatus.errorMessage || 'Unknown error'}`, 'warning');
+            showAlert(t('relays.reconnect_error', { error: serverText(boardStatus.errorMessage) || t('common.unknown_error') }), 'warning');
         }
     } catch (error) {
         console.error('Error reconnecting board:', error);
-        showAlert(`Failed to reconnect: ${error.message}`, 'danger');
+        showAlert(t('relays.reconnect_error', { error: error.message }), 'danger');
     } finally {
         triggersOperationCount--;
     }
@@ -5710,7 +5700,7 @@ async function reconnectBoard(boardId) {
 // Look up the in-memory trigger object for a board/channel.
 function getTrigger(boardId, channel) {
     const board = triggersData?.boards?.find(b => b.boardId === boardId);
-    return board?.triggers?.find(t => t.channel === channel);
+    return board?.triggers?.find(trigger => trigger.channel === channel);
 }
 
 // Render the selected-sink chips plus an "add" dropdown for a channel.
@@ -5721,36 +5711,36 @@ function renderSinkChips(boardId, channel, names, allSinks, disabled) {
         const label = sink ? (sink.description || sink.name) : name;
         const remove = disabled ? '' :
             `<button type="button" class="btn-close btn-close-white ms-1" style="font-size:.5rem"
-                     aria-label="Remove ${escapeAttr(label)}" title="Remove zone"
+                     aria-label="${th('relays.remove_zone', { name: label })}" title="${th('relays.remove_zone_hint')}"
                      onclick="removeTriggerSink('${escapeJsAttr(boardId)}', ${channel}, '${escapeJsAttr(name)}')"></button>`;
         return `<span class="badge bg-primary d-inline-flex align-items-center me-1 mb-1">${escapeHtml(label)}${remove}</span>`;
     }).join('');
 
     const remaining = (allSinks || []).filter(s => !safeNames.includes(s.name));
     const addControl = (disabled || remaining.length === 0) ? '' : `
-        <select class="form-select form-select-sm mt-1" aria-label="Add zone to relay ${channel}"
+        <select class="form-select form-select-sm mt-1" aria-label="${th('relays.add_zone_to', { number: channel })}"
                 onchange="addTriggerSink('${escapeJsAttr(boardId)}', ${channel}, this.value); this.value='';">
-            <option value="">+ Add zone…</option>
+            <option value="">${th('relays.add_zone')}</option>
             ${remaining.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.description || s.name)}</option>`).join('')}
         </select>`;
 
-    const empty = safeNames.length === 0 ? '<span class="text-muted small">Not assigned</span>' : '';
+    const empty = safeNames.length === 0 ? '<span class="text-muted small">' + th('relays.unassigned') + '</span>' : '';
     return `<div class="d-flex flex-wrap align-items-center">${chips}${empty}</div>${addControl}`;
 }
 
 async function addTriggerSink(boardId, channel, sinkName) {
     if (!sinkName) return;
-    const t = getTrigger(boardId, channel);
-    if (!t) return;
-    t.customSinkNames = t.customSinkNames || [];
-    if (!t.customSinkNames.includes(sinkName)) t.customSinkNames.push(sinkName);
+    const trigger = getTrigger(boardId, channel);
+    if (!trigger) return;
+    trigger.customSinkNames = trigger.customSinkNames || [];
+    if (!trigger.customSinkNames.includes(sinkName)) trigger.customSinkNames.push(sinkName);
     await saveTriggerSinks(boardId, channel);
 }
 
 async function removeTriggerSink(boardId, channel, sinkName) {
-    const t = getTrigger(boardId, channel);
-    if (!t) return;
-    t.customSinkNames = (t.customSinkNames || []).filter(n => n !== sinkName);
+    const trigger = getTrigger(boardId, channel);
+    if (!trigger) return;
+    trigger.customSinkNames = (trigger.customSinkNames || []).filter(n => n !== sinkName);
     await saveTriggerSinks(boardId, channel);
 }
 
@@ -5773,18 +5763,18 @@ function coerceOffDelay(rawValue, fallback) {
 // Persist the channel's full sink list and both delays together.
 async function saveTriggerSinks(boardId, channel) {
     const boardIdSafe = boardId.replace(/[^a-zA-Z0-9]/g, '_');
-    const t = getTrigger(boardId, channel);
-    const names = t ? (t.customSinkNames || []) : [];
+    const trigger = getTrigger(boardId, channel);
+    const names = trigger ? (trigger.customSinkNames || []) : [];
     const delayInput = document.getElementById(`trigger-delay-${boardIdSafe}-${channel}`);
-    const delay = coerceOffDelay(delayInput ? delayInput.value : null, t ? t.offDelaySeconds : 60);
+    const delay = coerceOffDelay(delayInput ? delayInput.value : null, trigger ? trigger.offDelaySeconds : 60);
     const onInput = document.getElementById(`trigger-on-delay-${boardIdSafe}-${channel}`);
     const onDelaySeconds = Number.isFinite(onInput?.valueAsNumber)
         ? Math.min(3600, Math.max(0, onInput.valueAsNumber))
-        : (t?.onDelaySeconds ?? 0);
+        : (trigger?.onDelaySeconds ?? 0);
     if (onInput) onInput.value = onDelaySeconds;
     if (delayInput) delayInput.value = delay;
     // Round-trip the zone name (set via API/MQTT, no UI field) so this save doesn't drop it.
-    const zoneName = t ? (t.zoneName ?? null) : null;
+    const zoneName = trigger ? (trigger.zoneName ?? null) : null;
 
     try {
         const url = boardId.includes('/')
@@ -5797,20 +5787,20 @@ async function saveTriggerSinks(boardId, channel) {
         });
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to update trigger');
+            throw new Error(serverText(error.message) || t('relays.update_failed'));
         }
-        if (t) {
-            t.onDelaySeconds = onDelaySeconds;
-            t.offDelaySeconds = delay;
+        if (trigger) {
+            trigger.onDelaySeconds = onDelaySeconds;
+            trigger.offDelaySeconds = delay;
         }
         const container = document.getElementById(`trigger-sink-${boardIdSafe}-${channel}`);
         if (container) {
             container.innerHTML = renderSinkChips(boardId, channel, names, triggerSinksList, false);
         }
-        showAlert('Trigger updated', 'success', 2000);
+        showAlert(t('relays.updated'), 'success', 2000);
     } catch (error) {
         console.error('Error updating trigger:', error);
-        showAlert(`Failed to update trigger: ${error.message}`, 'danger');
+        showAlert(t('relays.update_failed_because', { error: error.message }), 'danger');
     }
 }
 
@@ -5821,7 +5811,7 @@ function updateChannelState(boardId, channel, isOn) {
     // Update local triggersData
     const board = triggersData?.boards?.find(b => b.boardId === boardId);
     if (board) {
-        const trigger = board.triggers?.find(t => t.channel === channel);
+        const trigger = board.triggers?.find(trigger => trigger.channel === channel);
         if (trigger) {
             trigger.relayState = isOn ? 'On' : 'Off';
         }
@@ -5840,10 +5830,10 @@ function updateChannelState(boardId, channel, isOn) {
     if (badge) {
         if (isOn) {
             badge.className = 'badge bg-success ms-1';
-            badge.textContent = 'On';
+            badge.textContent = t('relays.state.On');
         } else {
             badge.className = 'badge bg-secondary ms-1';
-            badge.textContent = 'Off';
+            badge.textContent = t('relays.state.Off');
         }
     }
 
@@ -5882,16 +5872,16 @@ async function testTrigger(boardId, channel, on) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to test relay');
+            throw new Error(serverText(error.message) || t('relays.switch_failed'));
         }
 
-        showAlert(`Relay ${channel} turned ${on ? 'ON' : 'OFF'}`, 'success', 2000);
+        showAlert(t(on ? 'relays.turned_on' : 'relays.turned_off', { number: channel }), 'success', 2000);
 
         // Update just the affected channel's UI instead of reloading everything
         updateChannelState(boardId, channel, on);
     } catch (error) {
         console.error('Error testing trigger:', error);
-        showAlert(`Failed to test relay: ${error.message}`, 'danger');
+        showAlert(t('relays.switch_failed_because', { error: error.message }), 'danger');
     } finally {
         triggersOperationCount--;
     }
@@ -5920,22 +5910,22 @@ async function setChannelOverride(boardId, channel, on) {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to set override');
+            throw new Error(serverText(error.message) || t('relays.override_failed'));
         }
 
-        showAlert(`Channel ${channel} override ${on ? 'enabled' : 'disabled'}`, 'success', 2000);
+        showAlert(t(on ? 'relays.override_on' : 'relays.override_off', { number: channel }), 'success', 2000);
 
         // Update local data and re-render to reflect new state
         const board = triggersData?.boards?.find(b => b.boardId === boardId);
         if (board) {
-            const trigger = board.triggers?.find(t => t.channel === channel);
+            const trigger = board.triggers?.find(trigger => trigger.channel === channel);
             if (trigger) {
                 trigger.isOverridden = on;
             }
         }
     } catch (error) {
         console.error('Error setting channel override:', error);
-        showAlert(`Failed to set override: ${error.message}`, 'danger');
+        showAlert(t('relays.override_failed_because', { error: error.message }), 'danger');
         // Revert the toggle by reloading
         await loadTriggers();
     } finally {
@@ -5952,7 +5942,7 @@ async function reconnectTriggerBoard() {
 
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.message || 'Failed to reconnect');
+            throw new Error(serverText(error.message) || t('relays.reconnect_failed'));
         }
 
         triggersData = await response.json();
@@ -5960,13 +5950,13 @@ async function reconnectTriggerBoard() {
 
         const connectedCount = triggersData.boards.filter(b => b.isConnected).length;
         if (connectedCount === triggersData.boards.length) {
-            showAlert('All boards reconnected', 'success');
+            showAlert(t('relays.all_reconnected'), 'success');
         } else {
-            showAlert(`Reconnected ${connectedCount}/${triggersData.boards.length} boards`, 'warning');
+            showAlert(t('relays.some_reconnected', { count: connectedCount, total: triggersData.boards.length }), 'warning');
         }
     } catch (error) {
         console.error('Error reconnecting:', error);
-        showAlert(`Failed to reconnect: ${error.message}`, 'danger');
+        showAlert(t('relays.reconnect_error', { error: error.message }), 'danger');
     }
 }
 
@@ -5978,7 +5968,7 @@ let _bufferSeconds = 0;
 async function openSystemSettingsModal() {
     try {
         const [resp, mqttResp] = await Promise.all([fetch('./api/settings/buffer'), fetch('./api/mqtt')]);
-        if (!resp.ok || !mqttResp.ok) throw new Error('Failed to load system settings');
+        if (!resp.ok || !mqttResp.ok) throw new Error(t('system.load_failed'));
         const data = await resp.json();
         const mqtt = await mqttResp.json();
 
@@ -5991,7 +5981,7 @@ async function openSystemSettingsModal() {
         document.getElementById('mqttPort').value = mqtt.port;
         document.getElementById('mqttUsername').value = mqtt.username;
         document.getElementById('mqttPassword').value = '';
-        document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? 'Unchanged' : '';
+        document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? t('system.password_unchanged') : '';
         renderMqttStatus(mqtt);
 
         const modal = new bootstrap.Modal(document.getElementById('systemSettingsModal'));
@@ -6039,14 +6029,14 @@ function updateBufferMemoryTable() {
     }
 
     const header = document.getElementById('bufferMemoryTotalHeader');
-    header.textContent = 'Total (' + _bufferPlayerCount + ' player' + (_bufferPlayerCount !== 1 ? 's' : '') + ')';
+    header.textContent = t('system.buffer_total', { count: _bufferPlayerCount });
 
     document.getElementById('systemSaveMessage').textContent = '';
 }
 
 function renderMqttStatus({ enabled, connected, errorMessage }) {
     const status = document.getElementById('mqttStatus');
-    status.textContent = !enabled ? '' : connected ? 'Connected to the broker.' : errorMessage || 'Connecting...';
+    status.textContent = !enabled ? '' : connected ? t('system.mqtt_connected') : serverText(errorMessage) || t('system.mqtt_connecting');
     status.className = `small mt-2 ${connected ? 'text-success' : errorMessage ? 'text-danger' : 'text-muted'}`;
 }
 
@@ -6065,14 +6055,14 @@ async function saveSystemSettings() {
             body: JSON.stringify(settings)
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.message || 'Failed to save.');
+        if (!response.ok) throw new Error(serverText(data.message) || t('system.save_failed'));
         return data;
     };
     try {
         const bufferSeconds = parseInt(value('bufferSlider'), 10);
-        let text = 'Saved.';
+        let text = t('system.saved');
         if (bufferSeconds !== _bufferSeconds) {
-            text = (await save('./api/settings/buffer', { bufferSeconds })).message;
+            text = serverText((await save('./api/settings/buffer', { bufferSeconds })).message);
             _bufferSeconds = bufferSeconds;
         }
         await save('./api/mqtt', {

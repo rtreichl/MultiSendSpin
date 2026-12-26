@@ -1,15 +1,23 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, readFileSync } = require('node:fs');
+const { existsSync, readdirSync, readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
-const page = new JSDOM(read('index.html')).window.document;
-const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal', 'systemSettingsModal'].map(id => page.getElementById(id).outerHTML).join('');
-const scripts = ['js/utils.js', 'js/wizard.js', 'js/app.js', 'js/setup-view.js'].map(read);
+const texts = name => JSON.parse(read(`translations/${name}.json`));
+const flat = (part, path = '') => Object.entries(part).flatMap(([name, value]) =>
+    typeof value === 'object' ? flat(value, `${path}${name}.`) : [[path + name, value]]);
+const english = Object.fromEntries(flat(texts('en')));
+const source = read('index.html');
+const untranslated = new JSDOM(source).window.document;
+const page = new JSDOM(source.replace(/\[\[([\w.]+)\]\]/g, (_, key) => english[key] ?? assert.fail(`${key} has no text`))).window.document;
+const markup = ['playersView', 'logsView', 'setupView', 'customSinksModal', 'soundCardsModal', 'remapSinkModal', 'wizardContent', 'addGpioBoardModal', 'triggersModal', 'addBoardModal', 'systemSettingsModal'].map(id => untranslated.getElementById(id).outerHTML).join('');
+const scripts = ['js/i18n.js', 'js/utils.js', 'js/wizard.js', 'js/app.js', 'js/setup-view.js'].map(read);
 
-async function loadUI(t) {
+const serveTexts = async path => ({ ok: true, json: async () => texts(/translations\/(\w+)\.json$/.exec(path)[1]) });
+
+async function loadUI(t, special) {
     // Compile the real inline handlers, but load scripts after startup events to skip network initialization.
     const { window } = new JSDOM(markup, { runScripts: 'dangerously', url: 'http://localhost/' });
     t.after(() => window.close());
@@ -17,11 +25,13 @@ async function loadUI(t) {
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
     window.bootstrap = { Modal: class { show() {} hide() {} } };
     document.fonts = new window.EventTarget();
+    window.fetch = special ? async () => ({ ok: true, json: async () => special }) : serveTexts;
     for (const source of scripts) {
         const script = document.createElement('script');
         script.textContent = source;
         document.head.append(script);
     }
+    await window.eval('textsReady');
     return window;
 }
 
@@ -53,8 +63,8 @@ const board = {
     boardId: 'HID:X', boardType: 'UsbHid', displayName: 'Amps', channelCount: 1, isConnected: true,
     triggers: [{ channel: 1, customSinkNames: ['Zone'], relayState: 'Off', onDelaySeconds: 0, offDelaySeconds: 60 }]
 };
-async function showEverything(t) {
-    const ui = await loadUI(t);
+async function showEverything(t, special) {
+    const ui = await loadUI(t, special);
     ui.bootstrap.Tooltip = class { static getInstance() {} };
     ui.fetch = async () => ({ ok: true, json: async () => ({}) });
     ui.eval(`
@@ -124,7 +134,10 @@ test('line-in status survives player refresh, warns about microphones and is rem
         ok: true,
         json: async () => path.endsWith('/devices') ? [] : [{ name: '<b>Vinyl</b>', status: 'Allow in Music Assistant', pin: null, gesture: false }]
     });
-    window.eval(read('js/line-ins.js'));
+    const lineIns = window.fetch;
+    window.fetch = (path, options) => /translations/.test(path) ? serveTexts(path) : lineIns(path, options);
+    // One call, because both share their constants.
+    await window.eval(read('js/i18n.js') + read('js/line-ins.js') + 'textsReady');
     doc.getElementById('players-container').replaceChildren();
     const section = doc.getElementById('line-ins');
     section.open = true;
@@ -156,7 +169,10 @@ test('a line-in can get another input, start by itself and trust a new server', 
         const devices = [{ id: 'one', description: 'Line' }, { id: 'two', description: 'Front' }];
         return { ok: true, json: async () => path.endsWith('/devices') ? devices : lines };
     };
-    window.eval(read('js/line-ins.js'));
+    const lineIns = window.fetch;
+    window.fetch = (path, options) => /translations/.test(path) ? serveTexts(path) : lineIns(path, options);
+    // One call, because both share their constants.
+    await window.eval(read('js/i18n.js') + read('js/line-ins.js') + 'textsReady');
     const section = doc.getElementById('line-ins');
     const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
     section.open = true;
@@ -673,4 +689,84 @@ test('the system settings show why saving failed', async t => {
     const message = ui.document.getElementById('systemSaveMessage');
     assert.equal(message.textContent, 'Enter the address of the MQTT broker.');
     assert.match(message.className, /danger/);
+});
+
+// ---- Languages ----
+
+const files = ['i18n', 'utils', 'wizard', 'app', 'line-ins', 'setup-view'].map(name => `js/${name}.js`);
+const languages = readdirSync(join(__dirname, '../../wwwroot/translations')).map(file => file.replace('.json', ''));
+const placeholders = text => (text.match(/\{\w+\}/g) ?? []).sort();
+
+test('every text the page asks for exists, and none is left over', () => {
+    const code = [source, ...files.slice(1).map(read)].join('\n');
+    const asked = new Set([...code.matchAll(/\bth?\(\s*(?:[^'`()]*\? )?'([\w.]+)'(?: : '([\w.]+)')?|\[\[([\w.]+)\]\]/g)].flatMap(match => match.slice(1)).filter(Boolean));
+    // Keys that end in a value of the server, such as players.state.Playing.
+    const prefixes = [...code.matchAll(/\bth?\((?:'([\w.]+\.)'|`([\w.]+\.)\$)/g)].map(match => match[1] ?? match[2]).concat('server.');
+    assert.deepEqual([...asked].filter(key => !(key in english) && !prefixes.includes(key)), [], 'missing in en.json');
+    assert.deepEqual(Object.keys(english).filter(key => !code.includes(key) && !prefixes.some(prefix => key.startsWith(prefix))), [], 'never shown');
+});
+
+test('every language has all texts with the same placeholders', async t => {
+    const ui = await loadUI(t);
+    assert.deepEqual(Object.keys(ui.eval('LANGUAGES')).sort(), languages.sort(), 'the list in i18n.js names every file');
+    for (const language of languages) {
+        const other = Object.fromEntries(flat(texts(language)));
+        assert.deepEqual(Object.keys(other).sort(), Object.keys(english).sort(), language);
+        for (const key in english) assert.deepEqual(placeholders(other[key]), placeholders(english[key]), `${language}: ${key}`);
+    }
+});
+
+test('no visible text is written into the code', async t => {
+    // Every text of this language stands in brackets, the values that fill it do not.
+    const marked = part => Object.fromEntries(Object.entries(part).map(([name, value]) =>
+        [name, typeof value === 'object' ? marked(value) : `⟦${value.replace(/\{\w+\}/g, '⟧$&⟦')}⟧`]));
+    const ui = await showEverything(t, marked(texts('en')));
+    const { document } = ui;
+    ui.eval(`
+        soundCards[0].profiles[0].sinks = 1; soundCards[0].profiles[1].sources = 2;
+        customSinks.All = { name: 'All', type: 'Combine', state: 'Error', slaves: ['one'], errorMessage: 'broken' };
+        players.Hall = { ...players.Bad, name: 'Hall', state: 'WaitingForDevice', isClockSynced: true };
+        triggersData.boards.push({ ...triggersData.boards[0], boardId: 'V', boardType: 'Virtual' }, { ...triggersData.boards[0], boardId: 'G', boardType: 'Gpio', gpio: { lines: [5], activeLow: true } });
+        renderPlayers(); renderSinks(); renderSoundCards(); renderTriggers();
+        Wizard.devices = [{ id: 'one', name: 'USB Card', maxChannels: 8, defaultSampleRate: 48000 }]; Wizard.cards = soundCards;
+        Wizard.customSinks = [{ id: 'Zone', name: 'Zone', type: 'remap' }]; Wizard.triggerBoards = triggersData.boards;
+        document.getElementById('wizardContent').innerHTML = ['Welcome', 'Cards', 'Identify', 'Sinks', 'Players', 'Triggers', 'Complete']
+            .map(step => Wizard['render' + step]()).join('');
+    `);
+    // Names from the example data, units and code.
+    const known = /(?<![A-Za-z_])(USB Card|Usb card|alsa_output\.one\.a|kitchen_dining|surround_rear|s|Bad|Hall|Zone|All|Other|Amps|broken|one|HID|FLAC|HDMI|USB|MB|kHz|ms|ID: (HID:X|V|G)|gpiochipN|device|dev|[ab]|wss?|server|port|sendspin)(?![A-Za-z_])/g;
+    const left = new Set();
+    const check = text => {
+        const rest = text.replace(/⟦[^⟦⟧]*⟧/g, ' ').replace(known, '');
+        if (/\p{L}/u.test(rest)) left.add(text.trim().replace(/\s+/g, ' '));
+    };
+    const walker = document.createTreeWalker(document.body, 5);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.nodeType === 3) check(node.data);
+        else for (const name of ['title', 'aria-label', 'placeholder', 'alt', 'data-bs-title', 'data-label']) check(node.getAttribute(name) ?? '');
+    }
+    assert.deepEqual([...left], []);
+    for (const file of files) {
+        const literals = read(file).match(/(showAlert\(|showConfirm\(|showPrompt\(|(textContent|title|placeholder|innerText) = |throw new Error\()\s*(['"`])[^'"`]*\p{L}{3}[^'"`]*/gu) ?? [];
+        assert.deepEqual(literals.filter(literal => !/\$\{|Failed to fetch|No texts/.test(literal)), [], file);
+    }
+});
+
+test('the page follows the browser language and the choice in the settings', async t => {
+    const start = async (languages, chosen) => {
+        const { window } = new JSDOM('<html class="without-texts"><body>[[common.cancel]]<p title="[[common.close]]"></p></body></html>', { runScripts: 'outside-only', url: 'http://localhost/' });
+        t.after(() => window.close());
+        Object.defineProperty(window.navigator, 'languages', { value: languages });
+        if (chosen) window.localStorage.setItem('multisendspin.language', chosen);
+        const asked = [];
+        window.fetch = async path => { asked.push(path); return serveTexts(path); };
+        await window.eval(read('js/i18n.js') + 'textsReady');
+        assert.equal(window.document.documentElement.className, '');
+        assert.doesNotMatch(window.document.body.innerHTML, /\[\[/);
+        assert.ok(asked.every(path => path.startsWith('./')), 'Home Assistant serves the page under a prefix');
+        return window.document.documentElement.lang;
+    };
+    assert.equal(await start(['xx', 'en-GB']), 'en');
+    assert.equal(await start(['xx']), 'en');
+    assert.equal(await start(['en'], 'gone'), 'en');
 });

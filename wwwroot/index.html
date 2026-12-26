@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="light">
+<html lang="en" class="without-texts" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Multi-Room Audio Controller</title>
+    <title>[[page.title]]</title>
     <link href="lib/plex/plex.css" rel="stylesheet">
     <link href="lib/bootstrap/bootstrap.min.css" rel="stylesheet">
     <script>
@@ -21,59 +21,59 @@
         <div class="container">
             <div class="row align-items-center">
                 <div class="col">
-                    <h1 class="mb-0"><i class="fas fa-music me-2"></i>Multi-Room Audio</h1>
-                    <p class="mb-0 opacity-75">Sendspin-powered multi-room audio controller</p>
+                    <h1 class="mb-0"><i class="fas fa-music me-2"></i>[[page.name]]</h1>
+                    <p class="mb-0 opacity-75">[[page.subtitle]]</p>
                     <div class="build-info" aria-live="polite">
-                        <span class="build-label">Build</span>
-                        <span id="build-version" class="build-version">loading...</span>
+                        <span class="build-label">[[build.label]]</span>
+                        <span id="build-version" class="build-version">[[build.loading]]</span>
                     </div>
                 </div>
                 <div class="col-auto d-flex flex-wrap gap-2">
                     <button class="btn btn-outline-light" onclick="showSetupView()">
-                        <i class="fas fa-project-diagram me-1"></i>Setup
+                        <i class="fas fa-project-diagram me-1"></i>[[nav.setup]]
                     </button>
                     <div class="dropdown">
-                        <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Documentation">
-                            <i class="fas fa-info-circle me-1"></i>Documentation
+                        <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="[[nav.documentation]]">
+                            <i class="fas fa-info-circle me-1"></i>[[nav.documentation]]
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li><a class="dropdown-item" href="#" onclick="showLogsView(); return false;">
-                                <i class="fas fa-scroll me-2"></i>Logs
+                                <i class="fas fa-scroll me-2"></i>[[nav.logs]]
                             </a></li>
                             <li><a class="dropdown-item" href="#" onclick="downloadDiagnostics(); return false;">
-                                <i class="fas fa-file-medical me-2"></i>Diagnostics
+                                <i class="fas fa-file-medical me-2"></i>[[nav.diagnostics]]
                             </a></li>
                         </ul>
                     </div>
                     <div class="dropdown">
-                        <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Settings">
-                            <i class="fas fa-cog me-1"></i>Settings
+                        <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="[[nav.settings]]">
+                            <i class="fas fa-cog me-1"></i>[[nav.settings]]
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
                             <li><a class="dropdown-item" href="#" onclick="openSoundCardsModal(); return false;">
-                                <i class="fas fa-sd-card me-2"></i>Audio Devices
+                                <i class="fas fa-sd-card me-2"></i>[[nav.cards]]
                             </a></li>
                             <li><a class="dropdown-item" href="#" onclick="openCustomSinksModal(); return false;">
-                                <i class="fas fa-layer-group me-2"></i>Custom Sinks
+                                <i class="fas fa-layer-group me-2"></i>[[nav.zones]]
                             </a></li>
                             <li><a class="dropdown-item" href="#" onclick="openTriggersModal(); return false;">
-                                <i class="fas fa-bolt me-2"></i>12V Triggers
+                                <i class="fas fa-bolt me-2"></i>[[nav.relays]]
                             </a></li>
                             <li><a class="dropdown-item" href="#" onclick="openSystemSettingsModal(); return false;">
-                                <i class="fas fa-sliders-h me-2"></i>System
+                                <i class="fas fa-sliders-h me-2"></i>[[nav.system]]
                             </a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="#" onclick="runSetupWizard(); return false;">
-                                <i class="fas fa-magic me-2"></i>Run Setup Wizard
+                                <i class="fas fa-magic me-2"></i>[[nav.wizard]]
                             </a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item" href="#" onclick="resetOnboarding(); return false;">
-                                <i class="fas fa-redo me-2"></i>Reset First-Run State
+                                <i class="fas fa-redo me-2"></i>[[nav.wizard_reset]]
                             </a></li>
                         </ul>
                     </div>
                     <button class="btn btn-light" onclick="openAddPlayerModal()">
-                        <i class="fas fa-plus me-2"></i>Add Player
+                        <i class="fas fa-plus me-2"></i>[[players.add]]
                     </button>
                 </div>
             </div>
@@ -88,7 +88,7 @@
                 <div class="startup-icon">
                     <i class="fas fa-music"></i>
                 </div>
-                <h3 class="startup-title">Starting Multi-Room Audio</h3>
+                <h3 class="startup-title">[[startup.title]]</h3>
                 <div id="startup-phases" class="startup-phases"></div>
             </div>
         </div>
@@ -96,25 +96,25 @@
         <div id="players-main-content">
         <div id="reconnect-banner" class="reconnect-banner">
             <div class="spinner-border text-warning" role="status"></div>
-            <span id="reconnect-banner-text">Server unavailable — reconnecting...</span>
+            <span id="reconnect-banner-text">[[server_state.unavailable]]</span>
             <span class="reconnect-time" id="reconnect-elapsed"></span>
         </div>
 
         <div id="diagnostics-banner" class="diagnostics-banner d-none">
             <div class="spinner-border spinner-border-sm text-info" role="status"></div>
-            <span id="diagnostics-banner-text">Generating diagnostics...</span>
+            <span id="diagnostics-banner-text">[[diagnostics.running]]</span>
             <span class="diagnostics-progress" id="diagnostics-progress"></span>
-            <button type="button" class="btn btn-sm btn-outline-secondary diagnostics-cancel" id="diagnostics-cancel" onclick="cancelDiagnostics()">Cancel</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary diagnostics-cancel" id="diagnostics-cancel" onclick="cancelDiagnostics()">[[common.cancel]]</button>
         </div>
 
         <div class="row">
             <div class="col-12">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2>Active Players</h2>
+                    <h2>[[players.heading]]</h2>
                     <div>
-                        <span id="connection-status" class="badge bg-secondary me-2">Connecting...</span>
+                        <span id="connection-status" class="badge bg-secondary me-2">[[server_state.connecting]]</span>
                         <button class="btn btn-outline-secondary btn-sm" onclick="refreshStatus(true, true)">
-                            <i class="fas fa-sync-alt me-1"></i>Refresh
+                            <i class="fas fa-sync-alt me-1"></i>[[common.refresh]]
                         </button>
                     </div>
                 </div>
@@ -122,45 +122,41 @@
                 <div id="players-container" class="row">
                     <div class="col-12 text-center py-5">
                         <div class="spinner-border text-primary" role="status">
-                            <span class="visually-hidden">Loading...</span>
+                            <span class="visually-hidden">[[common.loading]]</span>
                         </div>
-                        <p class="mt-2 text-muted">Loading players...</p>
+                        <p class="mt-2 text-muted">[[players.loading]]</p>
                     </div>
                 </div>
                 <details id="line-ins" class="card p-3 my-3">
-                    <summary class="h5 mb-0">Line-in sources</summary>
-                    <p class="mt-3">Add an input, then open its setup in Music Assistant (2.11.2 or later) and choose
-                        <strong>Connect unpaired with audio input</strong>. After that the server can listen to this input on demand.
-                        If an input is missing here, choose a sound card profile with an input.</p>
-                    <p class="alert alert-warning py-2">The connection is encrypted, but nobody checks who is at the other end.
-                        Someone in your network could pretend to be Music Assistant when you add an input, and listen. After you
-                        allowed it, only the same server can connect. Do not add a microphone.</p>
+                    <summary class="h5 mb-0">[[line_in.heading]]</summary>
+                    <p class="mt-3">[[line_in.intro]]
+                        <strong>[[line_in.intro_choice]]</strong>[[line_in.intro_after]]</p>
+                    <p class="alert alert-warning py-2">[[line_in.warning]]</p>
                     <div id="line-in-list" aria-live="polite"></div>
                     <form id="line-in-form" class="row g-2 mt-2 align-items-end">
                         <div class="col-md-3">
-                            <label for="line-in-name" class="form-label">Name</label>
-                            <input class="form-control" id="line-in-name" required maxlength="64" placeholder="Turntable">
+                            <label for="line-in-name" class="form-label">[[line_in.name]]</label>
+                            <input class="form-control" id="line-in-name" required maxlength="64" placeholder="[[line_in.name_example]]">
                         </div>
                         <div class="col-md-4">
-                            <label for="line-in-device" class="form-label">PulseAudio input</label>
+                            <label for="line-in-device" class="form-label">[[line_in.input]]</label>
                             <div class="input-group">
                                 <select class="form-select" id="line-in-device" required></select>
-                                <button class="btn btn-outline-secondary" type="button" id="line-in-refresh" aria-label="Refresh inputs">
+                                <button class="btn btn-outline-secondary" type="button" id="line-in-refresh" aria-label="[[line_in.refresh]]">
                                     <i class="fas fa-sync-alt"></i>
                                 </button>
                             </div>
                         </div>
                         <div class="col-md-3">
-                            <label for="line-in-server" class="form-label">Server URL (optional)</label>
-                            <input type="url" class="form-control" id="line-in-server" placeholder="Auto-discover">
+                            <label for="line-in-server" class="form-label">[[line_in.server]]</label>
+                            <input type="url" class="form-control" id="line-in-server" placeholder="[[line_in.server_auto]]">
                         </div>
                         <div class="col-md-2">
-                            <button type="submit" class="btn btn-primary w-100">Add line-in</button>
+                            <button type="submit" class="btn btn-primary w-100">[[line_in.add]]</button>
                         </div>
                         <div class="col-12 form-check ms-2">
                             <input type="checkbox" class="form-check-input" id="line-in-auto">
-                            <label for="line-in-auto" class="form-check-label small">Start by itself: records all the time to notice when
-                                music plays, but sends audio only while Music Assistant plays it. Switch on the automatic start there, too.</label>
+                            <label for="line-in-auto" class="form-check-label small">[[line_in.auto_start_text]]</label>
                         </div>
                     </form>
                     <div id="line-in-error" class="text-danger mt-2" role="alert"></div>
@@ -174,14 +170,14 @@
     <div id="setupView" class="container-fluid d-none">
         <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
             <button class="btn btn-outline-secondary" onclick="showPlayersView()">
-                <i class="fas fa-arrow-left me-2"></i>Back
+                <i class="fas fa-arrow-left me-2"></i>[[common.back]]
             </button>
-            <h2 class="mb-0">Setup</h2>
-            <span class="text-muted">Select a box to change it.</span>
+            <h2 class="mb-0">[[setup.heading]]</h2>
+            <span class="text-muted">[[setup.intro]]</span>
         </div>
         <div id="setup-error" class="alert alert-danger d-none" role="alert"></div>
         <div id="setup-graph" class="setup-graph">
-            <p class="text-muted">Loading setup...</p>
+            <p class="text-muted">[[setup.loading]]</p>
         </div>
     </div>
 
@@ -193,19 +189,19 @@
                 <div class="d-flex align-items-center justify-content-between">
                     <div class="d-flex align-items-center">
                         <button class="btn btn-outline-secondary me-3" onclick="showPlayersView()">
-                            <i class="fas fa-arrow-left me-2"></i>Back
+                            <i class="fas fa-arrow-left me-2"></i>[[common.back]]
                         </button>
                         <h4 class="mb-0">
-                            <i class="fas fa-scroll me-2"></i>Application Logs
+                            <i class="fas fa-scroll me-2"></i>[[logs.heading]]
                             <span id="logsCount" class="badge bg-secondary ms-2">0</span>
                         </h4>
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <button class="btn btn-outline-danger btn-sm" onclick="clearLogs()">
-                            <i class="fas fa-trash me-1"></i>Clear
+                            <i class="fas fa-trash me-1"></i>[[logs.clear]]
                         </button>
                         <button class="btn btn-outline-secondary btn-sm" onclick="downloadLogs()">
-                            <i class="fas fa-download me-1"></i>Download
+                            <i class="fas fa-download me-1"></i>[[logs.download]]
                         </button>
                     </div>
                 </div>
@@ -217,47 +213,47 @@
             <div class="container-fluid py-2">
                 <div class="row g-2 align-items-center">
                     <div class="col-auto">
-                        <select class="form-select form-select-sm" id="logLevelFilter" aria-label="Level" onchange="refreshLogs()">
-                            <option value="">All Levels</option>
-                            <option value="debug">Debug</option>
-                            <option value="information">Info</option>
-                            <option value="warning">Warning</option>
-                            <option value="error">Error</option>
+                        <select class="form-select form-select-sm" id="logLevelFilter" aria-label="[[logs.level]]" onchange="refreshLogs()">
+                            <option value="">[[logs.all_levels]]</option>
+                            <option value="debug">[[logs.debug]]</option>
+                            <option value="information">[[logs.info]]</option>
+                            <option value="warning">[[logs.warning]]</option>
+                            <option value="error">[[logs.error]]</option>
                         </select>
                     </div>
                     <div class="col-auto">
-                        <select class="form-select form-select-sm" id="logCategoryFilter" aria-label="Category" onchange="refreshLogs()">
-                            <option value="">All Categories</option>
-                            <option value="System">System</option>
-                            <option value="Player">Player</option>
-                            <option value="Audio">Audio</option>
-                            <option value="API">API</option>
-                            <option value="Config">Config</option>
-                            <option value="SDK">SDK</option>
-                            <option value="Trigger">Trigger</option>
+                        <select class="form-select form-select-sm" id="logCategoryFilter" aria-label="[[logs.category]]" onchange="refreshLogs()">
+                            <option value="">[[logs.all_categories]]</option>
+                            <option value="System">[[logs.system]]</option>
+                            <option value="Player">[[logs.player]]</option>
+                            <option value="Audio">[[logs.audio]]</option>
+                            <option value="API">[[logs.api]]</option>
+                            <option value="Config">[[logs.config]]</option>
+                            <option value="SDK">[[logs.sdk]]</option>
+                            <option value="Trigger">[[logs.relay]]</option>
                         </select>
                     </div>
                     <div class="col">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><i class="fas fa-search"></i></span>
-                            <input type="text" class="form-control" id="logSearchInput" aria-label="Search logs"
-                                   placeholder="Search logs..." oninput="debouncedLogSearch()">
+                            <input type="text" class="form-control" id="logSearchInput" aria-label="[[logs.search]]"
+                                   placeholder="[[logs.search_hint]]" oninput="debouncedLogSearch()">
                         </div>
                     </div>
                     <div class="col-auto">
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" id="logAutoScroll" checked>
-                            <label class="form-check-label small" for="logAutoScroll">Auto-scroll</label>
+                            <label class="form-check-label small" for="logAutoScroll">[[logs.auto_scroll]]</label>
                         </div>
                     </div>
                     <div class="col-auto">
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" id="logLiveStream" checked>
-                            <label class="form-check-label small" for="logLiveStream">Live</label>
+                            <label class="form-check-label small" for="logLiveStream">[[logs.live]]</label>
                         </div>
                     </div>
                     <div class="col-auto">
-                        <button class="btn btn-sm btn-outline-secondary" aria-label="Refresh logs" onclick="refreshLogs()">
+                        <button class="btn btn-sm btn-outline-secondary" aria-label="[[logs.refresh]]" onclick="refreshLogs()">
                             <i class="fas fa-sync-alt"></i>
                         </button>
                     </div>
@@ -269,14 +265,14 @@
         <div id="logsContainer" class="logs-container font-monospace">
             <div class="text-center py-5 text-muted">
                 <i class="fas fa-spinner fa-spin fa-2x mb-3"></i>
-                <p>Loading logs...</p>
+                <p>[[logs.loading]]</p>
             </div>
         </div>
 
         <!-- Load More Footer -->
         <div id="logsLoadMore" class="text-center py-3 border-top d-none">
             <button class="btn btn-sm btn-outline-primary" onclick="loadMoreLogs()">
-                <i class="fas fa-chevron-down me-1"></i>Load More
+                <i class="fas fa-chevron-down me-1"></i>[[logs.more]]
             </button>
         </div>
     </div>
@@ -286,55 +282,55 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="playerModalTitle"><i class="fas fa-plus-circle me-2" id="playerModalIcon"></i><span id="playerModalTitleText">Add New Player</span></h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="playerModalTitle"><i class="fas fa-plus-circle me-2" id="playerModalIcon"></i><span id="playerModalTitleText">[[players.add_title]]</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <form id="playerForm">
                         <input type="hidden" id="editingPlayerName" value="">
                         <div class="mb-3">
-                            <label for="playerName" class="form-label">Player Name</label>
-                            <input type="text" class="form-control" id="playerName" required placeholder="e.g., Kitchen Speaker">
+                            <label for="playerName" class="form-label">[[players.name]]</label>
+                            <input type="text" class="form-control" id="playerName" required placeholder="[[players.name_example]]">
                         </div>
                         <div class="mb-3">
-                            <label for="audioDevice" class="form-label">Audio Device</label>
+                            <label for="audioDevice" class="form-label">[[players.output]]</label>
                             <select class="form-select" id="audioDevice" onchange="refreshFormats(this.value, '')">
-                                <option value="">Default Device</option>
+                                <option value="">[[players.output_default]]</option>
                             </select>
                             <button type="button" class="btn btn-link btn-sm p-0 mt-1" onclick="refreshDevices()">
-                                <i class="fas fa-sync-alt me-1"></i>Refresh devices
+                                <i class="fas fa-sync-alt me-1"></i>[[players.output_refresh]]
                             </button>
                         </div>
                         <div class="mb-3">
-                            <label for="serverUrl" class="form-label">Server URL (optional)</label>
-                            <input type="text" class="form-control" id="serverUrl" placeholder="ws://server:port/sendspin">
-                            <small class="text-muted">Leave empty for automatic mDNS discovery</small>
+                            <label for="serverUrl" class="form-label">[[players.server]]</label>
+                            <input type="text" class="form-control" id="serverUrl" placeholder="[[players.server_example]]">
+                            <small class="text-muted">[[players.server_hint]]</small>
                         </div>
                         <div class="mb-3">
-                            <label for="initialVolume" class="form-label">Startup Volume</label>
+                            <label for="initialVolume" class="form-label">[[players.startup_volume]]</label>
                             <input type="range" class="form-range" id="initialVolume" min="0" max="100" value="75">
                             <span id="initialVolumeValue">75%</span>
                         </div>
                         <div class="mb-3">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" role="switch" id="autoResume">
-                                <label class="form-check-label" for="autoResume">Auto-resume on device reconnect</label>
+                                <label class="form-check-label" for="autoResume">[[players.resume]]</label>
                             </div>
-                            <small class="text-muted">Player always restarts when device reconnects. This controls whether playback resumes automatically.</small>
+                            <small class="text-muted">[[players.resume_hint]]</small>
                         </div>
                         <div class="mb-3" id="advertisedFormatGroup">
-                            <label for="advertisedFormat" class="form-label">Audio format</label>
+                            <label for="advertisedFormat" class="form-label">[[players.format]]</label>
                             <select class="form-select" id="advertisedFormat" aria-describedby="audioFormatHelp">
-                                <option value="" disabled selected>Select a device first...</option>
+                                <option value="" disabled selected>[[players.format_select_device]]</option>
                             </select>
-                            <small class="text-muted" id="audioFormatHelp">Higher rates use more memory and network bandwidth. For a Raspberry Pi or Wi-Fi, try FLAC 48 kHz. Changing the format restarts the player.</small>
+                            <small class="text-muted" id="audioFormatHelp">[[players.format_hint]]</small>
                         </div>
                     </form>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
                     <button type="button" class="btn btn-primary" id="playerModalSubmit" onclick="savePlayer()">
-                        <i class="fas fa-plus me-1" id="playerModalSubmitIcon"></i><span id="playerModalSubmitText">Add Player</span>
+                        <i class="fas fa-plus me-1" id="playerModalSubmitIcon"></i><span id="playerModalSubmitText">[[players.add]]</span>
                     </button>
                 </div>
             </div>
@@ -346,11 +342,11 @@
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-chart-bar me-2"></i>Player Details</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-chart-bar me-2"></i>[[players.details]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body" id="playerStatsBody">
-                    Loading...
+                    [[common.loading]]
                 </div>
             </div>
         </div>
@@ -362,17 +358,17 @@
             <div class="modal-content bg-dark text-light">
                 <div class="modal-header border-secondary">
                     <h5 class="modal-title font-monospace">
-                        <i class="fas fa-terminal me-2"></i>Stats for Nerds
+                        <i class="fas fa-terminal me-2"></i>[[players.technical]]
                         <span id="statsPlayerName" class="ms-2 opacity-75"></span>
                     </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body font-monospace stats-body" id="statsForNerdsBody">
                     <div class="text-center py-4">
                         <div class="spinner-border spinner-border-sm text-light" role="status">
-                            <span class="visually-hidden">Loading...</span>
+                            <span class="visually-hidden">[[common.loading]]</span>
                         </div>
-                        <p class="mt-2 text-muted mb-0">Loading stats...</p>
+                        <p class="mt-2 text-muted mb-0">[[stats.loading]]</p>
                     </div>
                 </div>
             </div>
@@ -384,35 +380,35 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Create Combine Sink</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>[[zones.combine_create]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <form id="combineSinkForm">
                         <div class="mb-3">
-                            <label for="combineSinkName" class="form-label">Sink Name</label>
+                            <label for="combineSinkName" class="form-label">[[zones.name]]</label>
                             <input type="text" class="form-control" id="combineSinkName"
-                                   required placeholder="combined_zones">
-                            <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
+                                   required placeholder="[[zones.combine_name_example]]">
+                            <small class="text-muted">[[zones.name_hint]]</small>
                         </div>
                         <div class="mb-3">
-                            <label for="combineSinkDesc" class="form-label">Description (optional)</label>
+                            <label for="combineSinkDesc" class="form-label">[[zones.description_optional]]</label>
                             <input type="text" class="form-control" id="combineSinkDesc"
-                                   placeholder="Kitchen + Living Room">
+                                   placeholder="[[zones.combine_description_example]]">
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">Select Devices to Combine</label>
+                            <label class="form-label">[[zones.select_outputs]]</label>
                             <div id="combineDeviceList" class="device-checkboxes">
-                                <div class="text-center py-2 text-muted">Loading devices...</div>
+                                <div class="text-center py-2 text-muted">[[relays.devices_loading]]</div>
                             </div>
-                            <small class="text-muted">Select at least 2 devices</small>
+                            <small class="text-muted">[[zones.at_least_two]]</small>
                         </div>
                     </form>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
                     <button type="button" class="btn btn-primary" onclick="createCombineSink()">
-                        <i class="fas fa-plus me-1"></i>Create
+                        <i class="fas fa-plus me-1"></i>[[common.create]]
                     </button>
                 </div>
             </div>
@@ -424,50 +420,50 @@
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-random me-2"></i>Create Remap Sink</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-random me-2"></i>[[zones.remap_create]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <form id="remapSinkForm">
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label for="remapSinkName" class="form-label">Sink Name</label>
+                                    <label for="remapSinkName" class="form-label">[[zones.name]]</label>
                                     <input type="text" class="form-control" id="remapSinkName"
-                                           required placeholder="zone1_stereo"
+                                           required placeholder="[[zones.remap_name_example]]"
                                            oninput="markRemapFieldEdited('name')">
-                                    <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
+                                    <small class="text-muted">[[zones.name_hint]]</small>
                                 </div>
                                 <div class="mb-3">
-                                    <label for="remapSinkDesc" class="form-label">Description (optional)</label>
+                                    <label for="remapSinkDesc" class="form-label">[[zones.description_optional]]</label>
                                     <input type="text" class="form-control" id="remapSinkDesc"
-                                           placeholder="Surround Card - Front Speakers"
+                                           placeholder="[[zones.remap_description_example]]"
                                            oninput="markRemapFieldEdited('desc')">
                                 </div>
                                 <div class="mb-3">
-                                    <label for="remapMasterDevice" class="form-label">Master Device</label>
+                                    <label for="remapMasterDevice" class="form-label">[[zones.master]]</label>
                                     <select class="form-select" id="remapMasterDevice" onchange="updateChannelPicker(); updateBasicRemaps()">
-                                        <option value="">Select a device...</option>
+                                        <option value="">[[common.select_device]]</option>
                                     </select>
-                                    <small class="text-muted">The multi-channel device to extract from</small>
+                                    <small class="text-muted">[[zones.master_hint]]</small>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="mb-3">
-                                    <label class="form-label">Output Mode</label>
+                                    <label class="form-label">[[zones.output_mode]]</label>
                                     <div class="btn-group w-100 mb-3" role="group" id="outputModeGroup">
                                         <input type="radio" class="btn-check" name="outputMode" id="outputModeMono" value="mono" onchange="updateChannelPicker()">
-                                        <label class="btn btn-outline-primary" for="outputModeMono">Mono</label>
+                                        <label class="btn btn-outline-primary" for="outputModeMono">[[zones.mono]]</label>
                                         <input type="radio" class="btn-check" name="outputMode" id="outputModeStereo" value="stereo" checked onchange="updateChannelPicker()">
-                                        <label class="btn btn-outline-primary" for="outputModeStereo">Stereo</label>
+                                        <label class="btn btn-outline-primary" for="outputModeStereo">[[zones.stereo]]</label>
                                     </div>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label">Channel Mapping</label>
+                                    <label class="form-label">[[zones.mapping]]</label>
                                     <div class="channel-picker" id="channelPicker">
                                         <!-- Dynamically populated by updateChannelPicker() -->
                                     </div>
-                                    <small class="text-muted">Map output channels to source channels</small>
+                                    <small class="text-muted">[[zones.mapping_hint]]</small>
                                 </div>
                             </div>
                         </div>
@@ -475,9 +471,9 @@
                     </form>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
                     <button type="button" class="btn btn-primary" onclick="createRemapSink()">
-                        <i class="fas fa-plus me-1"></i>Create
+                        <i class="fas fa-plus me-1"></i>[[common.create]]
                     </button>
                 </div>
             </div>
@@ -490,33 +486,32 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">
-                        <i class="fas fa-file-import me-2"></i>Import from default.pa
+                        <i class="fas fa-file-import me-2"></i>[[zones.import_title]]
                     </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted mb-3">
-                        Select sinks to import. Imported sinks will be managed by this app
-                        and commented out in default.pa to prevent duplicates.
+                        [[zones.import_text]]
                     </p>
                     <div id="importSinksList">
                         <div class="text-center py-3">
-                            <i class="fas fa-spinner fa-spin"></i> Scanning...
+                            <i class="fas fa-spinner fa-spin"></i> [[zones.import_scanning]]
                         </div>
                     </div>
                     <div id="importEmpty" class="text-center py-4 d-none">
                         <i class="fas fa-check-circle text-success fa-2x mb-2"></i>
-                        <p class="mb-0">No custom sinks found in default.pa</p>
+                        <p class="mb-0">[[zones.import_none]]</p>
                     </div>
                     <div id="importUnavailable" class="text-center py-4 d-none">
                         <i class="fas fa-exclamation-triangle text-warning fa-2x mb-2"></i>
-                        <p class="mb-0">default.pa is not available for import</p>
+                        <p class="mb-0">[[zones.import_unavailable]]</p>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
                     <button type="button" class="btn btn-primary" id="importBtn" onclick="importSelectedSinks()">
-                        <i class="fas fa-file-import me-1"></i>Import Selected
+                        <i class="fas fa-file-import me-1"></i>[[zones.import_selected]]
                     </button>
                 </div>
             </div>
@@ -535,11 +530,11 @@
                 </div>
                 <div class="modal-footer border-0 pt-0">
                     <button type="button" id="wizardPrev" class="btn btn-outline-secondary" style="display: none;">
-                        <i class="fas fa-arrow-left me-1"></i>Back
+                        <i class="fas fa-arrow-left me-1"></i>[[common.back]]
                     </button>
-                    <button type="button" id="wizardSkip" class="btn btn-link text-muted">Skip Setup</button>
+                    <button type="button" id="wizardSkip" class="btn btn-link text-muted">[[wizard.skip]]</button>
                     <button type="button" id="wizardNext" class="btn btn-primary">
-                        Continue<i class="fas fa-arrow-right ms-1"></i>
+                        [[wizard.continue]]<i class="fas fa-arrow-right ms-1"></i>
                     </button>
                 </div>
             </div>
@@ -551,35 +546,35 @@
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>Custom Sinks</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-layer-group me-2"></i>[[zones.heading]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
-                        Create virtual audio outputs for advanced setups like combining multiple speakers or extracting channels from multi-channel devices.
+                        [[zones.intro]]
                     </p>
                     <div class="d-flex gap-2 mb-3">
-                        <button class="btn btn-outline-secondary btn-sm" onclick="openImportModal()" title="Import from default.pa">
-                            <i class="fas fa-file-import me-1"></i>Import
+                        <button class="btn btn-outline-secondary btn-sm" onclick="openImportModal()" title="[[zones.import_title]]">
+                            <i class="fas fa-file-import me-1"></i>[[zones.import]]
                         </button>
                         <button class="btn btn-primary btn-sm" onclick="openCombineSinkModal()">
-                            <i class="fas fa-layer-group me-1"></i>New Combine Sink
+                            <i class="fas fa-layer-group me-1"></i>[[zones.combine_new]]
                         </button>
                         <button class="btn btn-primary btn-sm" onclick="openRemapSinkModal()">
-                            <i class="fas fa-random me-1"></i>New Remap Sink
+                            <i class="fas fa-random me-1"></i>[[zones.remap_new]]
                         </button>
                     </div>
                     <div id="customSinksContainer">
                         <div class="text-center py-4">
                             <div class="spinner-border text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
+                                <span class="visually-hidden">[[common.loading]]</span>
                             </div>
-                            <p class="mt-2 text-muted">Loading sinks...</p>
+                            <p class="mt-2 text-muted">[[zones.loading]]</p>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.close]]</button>
                 </div>
             </div>
         </div>
@@ -590,13 +585,12 @@
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-bolt me-2"></i>12V Trigger Control</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-bolt me-2"></i>[[relays.heading]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
-                        Control 12V trigger outputs to automatically power on amplifier zones when audio plays.
-                        Each trigger can be mapped to a custom sink. Multiple relay boards are supported.
+                        [[relays.intro]]
                     </p>
                     <div class="card mb-3">
                         <div class="card-body">
@@ -605,12 +599,12 @@
                                     <input class="form-check-input" type="checkbox" id="triggersEnabled"
                                            onchange="toggleTriggersEnabled(this.checked)">
                                     <label class="form-check-label fw-bold" for="triggersEnabled">
-                                        Enable Custom Sink Relay Control
+                                        [[relays.enable]]
                                     </label>
                                 </div>
                                 <div>
-                                    <span id="triggerFoundBadge" class="badge bg-secondary me-2 d-none">0 Devices Found</span>
-                                    <span id="triggerConnectedBadge" class="badge bg-secondary d-none">0 Connected</span>
+                                    <span id="triggerFoundBadge" class="badge bg-secondary me-2 d-none">[[relays.found_none]]</span>
+                                    <span id="triggerConnectedBadge" class="badge bg-secondary d-none">[[relays.connected_none]]</span>
                                 </div>
                             </div>
                             <div id="triggersError" class="alert alert-warning mt-2 mb-0 d-none">
@@ -623,13 +617,13 @@
                     <!-- Add Board Buttons -->
                     <div class="mb-3">
                         <button class="btn btn-outline-primary btn-sm me-2" onclick="showAddBoardDialog()">
-                            <i class="fas fa-plus me-1"></i> Add Relay Board
+                            <i class="fas fa-plus me-1"></i> [[relays.add]]
                         </button>
                         <button class="btn btn-outline-secondary btn-sm" onclick="showAddVirtualBoardDialog()">
-                            <i class="fas fa-plus me-1"></i> Add Virtual Board
+                            <i class="fas fa-plus me-1"></i> [[relays.add_virtual]]
                         </button>
                         <button class="btn btn-outline-secondary btn-sm" onclick="showAddGpioBoardDialog()">
-                            <i class="fas fa-plus me-1"></i> Add Local GPIO
+                            <i class="fas fa-plus me-1"></i> [[relays.add_gpio]]
                         </button>
                         <span id="triggersTotalChannels" class="ms-2 text-muted small"></span>
                     </div>
@@ -638,14 +632,14 @@
                     <div id="triggersContainer" class="accordion">
                         <div class="text-center py-4">
                             <div class="spinner-border text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
+                                <span class="visually-hidden">[[common.loading]]</span>
                             </div>
-                            <p class="mt-2 text-muted">Loading triggers...</p>
+                            <p class="mt-2 text-muted">[[relays.loading]]</p>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.close]]</button>
                 </div>
             </div>
         </div>
@@ -656,42 +650,40 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-plus me-2"></i>Add Relay Board</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-plus me-2"></i>[[relays.add]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label" for="addBoardDeviceSelect">Available Devices</label>
+                        <label class="form-label" for="addBoardDeviceSelect">[[relays.available]]</label>
                         <select class="form-select" id="addBoardDeviceSelect">
-                            <option value="">Loading devices...</option>
+                            <option value="">[[relays.devices_loading]]</option>
                         </select>
                         <div id="addBoardPortWarning" class="alert alert-warning mt-2 d-none small">
                             <i class="fas fa-exclamation-triangle me-1"></i>
-                            This device will be identified by USB port.
-                            If you move it to a different port, you'll need to reconfigure it.
+                            [[relays.port_warning]]
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label" for="addBoardDisplayName">Display Name (optional)</label>
+                        <label class="form-label" for="addBoardDisplayName">[[relays.display_name_optional]]</label>
                         <input type="text" class="form-control" id="addBoardDisplayName"
-                               placeholder="e.g., Living Room, Basement">
+                               placeholder="[[relays.display_name_example]]">
                     </div>
                     <!-- FTDI board model selector (shown for FTDI boards) -->
                     <div class="mb-3 d-none" id="addBoardFtdiModelGroup">
-                        <label class="form-label" for="addBoardFtdiModel">FTDI Board Model</label>
+                        <label class="form-label" for="addBoardFtdiModel">[[relays.ftdi_model]]</label>
                         <select class="form-select" id="addBoardFtdiModel">
-                            <option value="Ro8" data-channels="8" selected>Denkovi DAE-CB/Ro8-USB (8 channels)</option>
-                            <option value="Ro4" data-channels="4">Denkovi DAE-CB/Ro4-USB (4 channels)</option>
-                            <option value="Generic8" data-channels="8">Generic FTDI (8 channels)</option>
+                            <option value="Ro8" data-channels="8" selected>[[relays.ftdi_ro8]]</option>
+                            <option value="Ro4" data-channels="4">[[relays.ftdi_ro4]]</option>
+                            <option value="Generic8" data-channels="8">[[relays.ftdi_generic]]</option>
                         </select>
                         <div class="form-text">
-                            <i class="fas fa-info-circle me-1"></i>FTDI relay boards use synchronous bitbang mode.
-                            Denkovi 4-channel uses alternate pin mapping.
+                            <i class="fas fa-info-circle me-1"></i>[[relays.ftdi_hint]]
                         </div>
                     </div>
                     <!-- Generic channel count selector (shown for HID/other boards) -->
                     <div class="mb-3" id="addBoardChannelCountGroup">
-                        <label class="form-label" for="addBoardChannelCount">Channel Count</label>
+                        <label class="form-label" for="addBoardChannelCount">[[relays.channel_count]]</label>
                         <select class="form-select" id="addBoardChannelCount">
                             <option value="1">1</option>
                             <option value="2">2</option>
@@ -702,8 +694,8 @@
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="addBoard()">Add Board</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="button" class="btn btn-primary" onclick="addBoard()">[[relays.add_board]]</button>
                 </div>
             </div>
         </div>
@@ -713,27 +705,27 @@
         <div class="modal-dialog">
             <form class="modal-content" onsubmit="event.preventDefault(); addGpioBoard()">
                 <div class="modal-header">
-                    <h5 class="modal-title">Add Local GPIO</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title">[[relays.add_gpio]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="small">Use a 3.3 V compatible relay interface on the Raspberry Pi header. Docker: pass the header device with <code>--device /dev/gpiochipN</code>. The add-on requests GPIO access automatically with protection enabled.</p>
-                    <label class="form-label" for="gpioName">Display Name (optional)</label>
+                    <p class="small">[[relays.gpio_intro]] <code>--device /dev/gpiochipN</code>[[relays.gpio_intro_after]]</p>
+                    <label class="form-label" for="gpioName">[[relays.display_name_optional]]</label>
                     <input class="form-control mb-3" id="gpioName" maxlength="100">
-                    <label class="form-label" for="gpioLines">GPIO lines in channel order</label>
+                    <label class="form-label" for="gpioLines">[[relays.gpio_lines]]</label>
                     <input class="form-control" id="gpioLines" placeholder="17, 27, 22" required>
-                    <div class="form-text mb-3">Enter 1–16 distinct BCM numbers (0–27), not physical pin numbers. Use only free lines.</div>
-                    <label class="form-label" for="gpioPolarity">Active state for all channels</label>
+                    <div class="form-text mb-3">[[relays.gpio_lines_hint]]</div>
+                    <label class="form-label" for="gpioPolarity">[[relays.gpio_polarity]]</label>
                     <select class="form-select" id="gpioPolarity" required>
-                        <option value="">Check your relay module and select…</option>
-                        <option value="high">High (ON at 3.3 V)</option>
-                        <option value="low">Low (ON at 0 V)</option>
+                        <option value="">[[relays.gpio_polarity_select]]</option>
+                        <option value="high">[[relays.gpio_high]]</option>
+                        <option value="low">[[relays.gpio_low]]</option>
                     </select>
                     <div id="gpioError" class="text-danger mt-2" role="alert"></div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Add Board</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="submit" class="btn btn-primary">[[relays.add_board]]</button>
                 </div>
             </form>
         </div>
@@ -744,22 +736,21 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-plus me-2"></i>Add Virtual Board</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-plus me-2"></i>[[relays.add_virtual]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted small">
                         <i class="fas fa-info-circle me-1"></i>
-                        A virtual board has no physical hardware. Its relay state is published via MQTT so
-                        Home Assistant can mirror amp power automatically.
+                        [[relays.virtual_intro]]
                     </p>
                     <div class="mb-3">
-                        <label class="form-label" for="addVirtualBoardDisplayName">Display Name (optional)</label>
+                        <label class="form-label" for="addVirtualBoardDisplayName">[[relays.display_name_optional]]</label>
                         <input type="text" class="form-control" id="addVirtualBoardDisplayName"
-                               placeholder="e.g., Living Room Amp">
+                               placeholder="[[relays.virtual_name_example]]">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label" for="addVirtualBoardChannelCount">Channel Count</label>
+                        <label class="form-label" for="addVirtualBoardChannelCount">[[relays.channel_count]]</label>
                         <select class="form-select" id="addVirtualBoardChannelCount">
                             <option value="1">1</option>
                             <option value="2" selected>2</option>
@@ -769,8 +760,8 @@
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="addVirtualBoard()">Add Board</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="button" class="btn btn-primary" onclick="addVirtualBoard()">[[relays.add_board]]</button>
                 </div>
             </div>
         </div>
@@ -781,34 +772,32 @@
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-sd-card me-2"></i>Audio Device Configuration</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-sd-card me-2"></i>[[cards.heading]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <p class="text-muted">
-                        Configure audio profiles for your audio devices. Profile changes affect which audio outputs are available.
+                        [[cards.intro]]
                     </p>
                     <div class="alert alert-warning">
                         <i class="fas fa-exclamation-triangle me-2"></i>
-                        <strong>Warning:</strong> Changing a device's profile will remove its current sinks. Any players or custom sinks using outputs from this device will stop working and need to be reconfigured.
+                        <strong>[[cards.warning]]</strong> [[cards.warning_text]]
                     </div>
                     <div class="alert alert-info">
                         <i class="fas fa-info-circle me-2"></i>
-                        <strong>Tip:</strong> Built-in audio devices often support 5.1 or 7.1 surround profiles that expose
-                        multiple outputs. Multi-channel USB interfaces can also use surround profiles to access individual
-                        channel pairs as separate stereo outputs.
+                        <strong>[[wizard.tip]]</strong> [[wizard.cards_tip]]
                     </div>
                     <div id="soundCardsContainer">
                         <div class="text-center py-4">
                             <div class="spinner-border text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
+                                <span class="visually-hidden">[[common.loading]]</span>
                             </div>
-                            <p class="mt-2 text-muted">Loading audio devices...</p>
+                            <p class="mt-2 text-muted">[[cards.loading]]</p>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.close]]</button>
                 </div>
             </div>
         </div>
@@ -819,15 +808,15 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="confirmModalTitle">Confirm</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="confirmModalTitle">[[confirm.title]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
-                    <p id="confirmModalMessage">Are you sure?</p>
+                    <p id="confirmModalMessage">[[confirm.text]]</p>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-danger" id="confirmModalOkBtn">OK</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="button" class="btn btn-danger" id="confirmModalOkBtn">[[common.ok]]</button>
                 </div>
             </div>
         </div>
@@ -838,16 +827,16 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="promptModalTitle">Enter Value</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="promptModalTitle">[[prompt.title]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
-                    <label class="form-label" id="promptModalLabel" for="promptModalInput">Value:</label>
+                    <label class="form-label" id="promptModalLabel" for="promptModalInput">[[prompt.label]]</label>
                     <input type="text" class="form-control" id="promptModalInput" placeholder="">
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" id="promptModalOkBtn">OK</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="button" class="btn btn-primary" id="promptModalOkBtn">[[common.ok]]</button>
                 </div>
             </div>
         </div>
@@ -858,32 +847,32 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-edit me-2"></i>Edit Board Settings</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title"><i class="fas fa-edit me-2"></i>[[relays.edit]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="editBoardId">
                     <input type="hidden" id="editBoardType">
                     <div class="mb-3">
-                        <label class="form-label" for="editBoardDisplayName">Display Name</label>
+                        <label class="form-label" for="editBoardDisplayName">[[relays.display_name]]</label>
                         <input type="text" class="form-control" id="editBoardDisplayName"
-                               placeholder="e.g., Living Room, Basement">
+                               placeholder="[[relays.display_name_example]]">
                     </div>
                     <!-- FTDI board model selector (shown for FTDI boards) -->
                     <div class="mb-3 d-none" id="editBoardFtdiModelGroup">
-                        <label class="form-label" for="editBoardFtdiModel">FTDI Board Model</label>
+                        <label class="form-label" for="editBoardFtdiModel">[[relays.ftdi_model]]</label>
                         <select class="form-select" id="editBoardFtdiModel">
-                            <option value="Ro8" data-channels="8">Denkovi DAE-CB/Ro8-USB (8 channels)</option>
-                            <option value="Ro4" data-channels="4">Denkovi DAE-CB/Ro4-USB (4 channels)</option>
-                            <option value="Generic8" data-channels="8">Generic FTDI (8 channels)</option>
+                            <option value="Ro8" data-channels="8">[[relays.ftdi_ro8]]</option>
+                            <option value="Ro4" data-channels="4">[[relays.ftdi_ro4]]</option>
+                            <option value="Generic8" data-channels="8">[[relays.ftdi_generic]]</option>
                         </select>
                         <div class="form-text">
-                            <i class="fas fa-info-circle me-1"></i>FTDI relay boards use synchronous bitbang mode.
+                            <i class="fas fa-info-circle me-1"></i>[[relays.ftdi_hint]]
                         </div>
                     </div>
                     <!-- Generic channel count selector (shown for HID/other boards) -->
                     <div class="mb-3" id="editBoardChannelCountGroup">
-                        <label class="form-label" for="editBoardChannelCount">Channel Count</label>
+                        <label class="form-label" for="editBoardChannelCount">[[relays.channel_count]]</label>
                         <select class="form-select" id="editBoardChannelCount">
                             <option value="1">1</option>
                             <option value="2">2</option>
@@ -892,13 +881,13 @@
                             <option value="16">16</option>
                         </select>
                         <div id="editBoardChannelCountHelp" class="form-text d-none">
-                            <i class="fas fa-info-circle me-1"></i>Channel count auto-detected from device
+                            <i class="fas fa-info-circle me-1"></i>[[relays.count_detected]]
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" id="editBoardSaveBtn">Save</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.cancel]]</button>
+                    <button type="button" class="btn btn-primary" id="editBoardSaveBtn">[[common.save]]</button>
                 </div>
             </div>
         </div>
@@ -909,56 +898,54 @@
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="systemSettingsModalLabel">System Settings</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="systemSettingsModalLabel">[[system.heading]]</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="[[common.close]]"></button>
                 </div>
                 <div class="modal-body">
-                    <h6>Audio Buffer Size</h6>
+                    <h6>[[system.buffer]]</h6>
                     <div class="mb-3">
                         <label for="bufferSlider" class="form-label">
-                            Buffer: <span id="bufferSliderValue">30</span> seconds
+                            [[system.buffer_value]] <span id="bufferSliderValue">30</span> [[system.buffer_unit]]
                         </label>
                         <input type="range" class="form-range" id="bufferSlider"
                                min="5" max="30" step="5" value="30"
                                oninput="updateBufferMemoryTable()">
                     </div>
                     <div class="small text-muted mb-2">
-                        Audio is buffered as decoded PCM float32 regardless of the codec used
-                        (FLAC, Opus, PCM). Memory usage depends on sample rate, not codec.
+                        [[system.buffer_text]]
                     </div>
                     <table class="table table-sm table-bordered" id="bufferMemoryTable">
                         <thead>
                             <tr>
-                                <th>Sample Rate</th>
-                                <th>Per Player</th>
-                                <th id="bufferMemoryTotalHeader">Total (0 players)</th>
+                                <th>[[system.sample_rate]]</th>
+                                <th>[[system.per_player]]</th>
+                                <th id="bufferMemoryTotalHeader">[[system.buffer_total_none]]</th>
                             </tr>
                         </thead>
                         <tbody id="bufferMemoryTableBody">
                         </tbody>
                     </table>
-                    <h6 class="mt-4">Home Assistant (MQTT)</h6>
-                    <p class="small text-muted mb-2">Home Assistant finds restart, version, update, relays and faults by itself.
-                        Whoever can write to the broker can control them, too.</p>
+                    <h6 class="mt-4">[[system.mqtt]]</h6>
+                    <p class="small text-muted mb-2">[[system.mqtt_text]]</p>
                     <div class="form-check form-switch mb-2">
                         <input type="checkbox" class="form-check-input" id="mqttEnabled" role="switch">
-                        <label for="mqttEnabled" class="form-check-label">Connect to an MQTT broker</label>
+                        <label for="mqttEnabled" class="form-check-label">[[system.mqtt_enable]]</label>
                     </div>
                     <div class="row g-2">
                         <div class="col-8">
-                            <label for="mqttHost" class="form-label">Address</label>
-                            <input class="form-control" id="mqttHost" placeholder="IP address" autocapitalize="off" spellcheck="false">
+                            <label for="mqttHost" class="form-label">[[system.mqtt_host]]</label>
+                            <input class="form-control" id="mqttHost" placeholder="[[system.mqtt_host_example]]" autocapitalize="off" spellcheck="false">
                         </div>
                         <div class="col-4">
-                            <label for="mqttPort" class="form-label">Port</label>
+                            <label for="mqttPort" class="form-label">[[system.mqtt_port]]</label>
                             <input type="number" class="form-control" id="mqttPort" min="1" max="65535" value="1883">
                         </div>
                         <div class="col-6">
-                            <label for="mqttUsername" class="form-label">User name</label>
+                            <label for="mqttUsername" class="form-label">[[system.mqtt_user]]</label>
                             <input class="form-control" id="mqttUsername" autocomplete="off" autocapitalize="off" spellcheck="false">
                         </div>
                         <div class="col-6">
-                            <label for="mqttPassword" class="form-label">Password</label>
+                            <label for="mqttPassword" class="form-label">[[system.mqtt_password]]</label>
                             <input type="password" class="form-control" id="mqttPassword" autocomplete="new-password">
                         </div>
                     </div>
@@ -966,8 +953,8 @@
                 </div>
                 <div class="modal-footer">
                     <div id="systemSaveMessage" class="small me-auto" role="status"></div>
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-primary" onclick="saveSystemSettings()">Save</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">[[common.close]]</button>
+                    <button type="button" class="btn btn-primary" onclick="saveSystemSettings()">[[common.save]]</button>
                 </div>
             </div>
         </div>
@@ -975,6 +962,7 @@
 
     <script src="lib/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="lib/signalr/signalr.min.js"></script>
+    <script src="js/i18n.js"></script>
     <script src="js/utils.js"></script>
     <script src="js/wizard.js"></script>
     <script src="js/app.js"></script>

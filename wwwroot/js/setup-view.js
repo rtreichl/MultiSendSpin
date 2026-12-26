@@ -1,6 +1,6 @@
 // The setup page: which sound card and relay board feeds which output and amp. It only shows; the dialogs change things.
 
-const SETUP_COLUMNS = ['Container', 'Sound cards and relay boards', 'Outputs and relays', 'Amps'];
+const SETUP_COLUMNS = ['setup.container', 'setup.cards_and_boards', 'setup.outputs_and_relays', 'setup.amps'];
 const SETUP_KINDS = {
     container: { icon: 'fa-server', open: () => openSystemSettingsModal() },
     card: { icon: 'fa-sd-card', open: () => openSoundCardsModal() },
@@ -36,11 +36,11 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
         if (sink?.type === 'Combine') return sink.slaves.flatMap(slave => sourcesOf(slave, seen));
         if (sink && sinkOf(sink.masterSink)) return sourcesOf(sink.masterSink, seen);
         const id = sink ? sink.masterSink : name;
-        const channels = sink ? sink.channelMappings.map(map => formatChannelName(map.masterChannel)) : ['All channels'];
+        const channels = sink ? sink.channelMappings.map(map => formatChannelName(map.masterChannel)) : [t('setup.all_channels')];
         return [{ card: cardOf(devices.find(device => device.id === id) ?? { id }), id, channels }];
     };
 
-    const deviceOf = player => player.device || devices.find(device => device.isDefault)?.id || 'Default output';
+    const deviceOf = player => player.device || devices.find(device => device.isDefault)?.id || t('setup.default_output');
     const names = unique([...sinks.map(sink => sink.name), ...sinks.flatMap(sink => sink.slaves ?? []), ...players.map(deviceOf)]);
     // In the order of the cards and combined outputs last: that way few lines cross.
     const place = ({ name, sources }) => {
@@ -56,8 +56,8 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
 
     const servers = unique(players.map(player => player.serverName).filter(Boolean));
     add('container', 0, 'container', 'MultiSendSpin', [
-        `Version ${version}`,
-        servers.length ? `Connected to ${servers.join(', ')}` : players.length && 'Not connected to Music Assistant'
+        t('setup.version', { version }),
+        servers.length ? t('setup.connected_to', { servers: servers.join(', ') }) : players.length && t('setup.no_server')
     ]);
 
     for (const card of cards) {
@@ -72,8 +72,8 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
     for (const output of outputs) {
         for (const source of output.sources.filter(source => !nodes.some(node => node.id === source.card))) {
             const device = devices.find(device => device.id === source.id);
-            add(source.card, 1, 'card', device?.alias || device?.name || source.id, [!device && 'Not connected'], { state: device ? '' : 'missing' });
-            link('container', source.card, 'Audio', playing.has(source.card));
+            add(source.card, 1, 'card', device?.alias || device?.name || source.id, [!device && t('setup.not_connected')], { state: device ? '' : 'missing' });
+            link('container', source.card, t('setup.audio'), playing.has(source.card));
         }
     }
 
@@ -82,9 +82,9 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
         const device = devices.find(device => device.id === name);
         const broken = sink ? sink.state !== 'Loaded' : !device;
         add(`output:${name}`, 2, sink ? 'output' : 'device', sink?.description || device?.alias || device?.name || name, [
-            sink?.type === 'Combine' && 'Combined output',
-            broken && (sink?.errorMessage || (sink ? sink.state : 'Not connected')),
-            !players.length && 'No player'
+            sink?.type === 'Combine' && t('setup.combined'),
+            broken && (serverText(sink?.errorMessage) || (sink ? t(`zones.state.${sink.state}`) : t('setup.not_connected'))),
+            !players.length && t('setup.no_player')
         ], { state: broken ? 'missing' : '', players: players.map(player => ({ name: player.name, state: getStateDisplayName(player) })) });
         for (const card of unique(sources.map(source => source.card))) {
             const channels = unique(sources.filter(source => source.card === card).flatMap(source => source.channels));
@@ -99,8 +99,8 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
         const unused = board.triggers.filter(trigger => !trigger.customSinkNames.length);
         const missing = board.isConnected ? '' : 'missing';
         add(id, 1, 'board', board.displayName || board.boardId, [
-            missing && (board.errorMessage || 'Not connected'),
-            unused.length && `${unused.length} of ${board.channelCount} relays without an amp`
+            missing && (serverText(board.errorMessage) || t('setup.not_connected')),
+            unused.length && t('setup.unused_relays', { count: unused.length, total: board.channelCount })
         ], { state: missing });
         const on = board.triggers.some(trigger => trigger.relayState === 'On');
         link('container', id, gpio ? 'GPIO' : ['USB', board.usbPath].filter(Boolean).join(' '), on);
@@ -110,14 +110,14 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
             if (unused.includes(trigger) && !on && !trigger.isOverridden) continue;
             const relay = `relay:${board.boardId}:${trigger.channel}`;
             const amp = `amp:${board.boardId}:${trigger.channel}`;
-            add(relay, 2, 'relay', `Relay ${trigger.channel}`, [trigger.relayState, trigger.isOverridden && 'Override'], { state: missing });
-            link(id, relay, gpio ? `GPIO ${board.gpio?.lines?.[trigger.channel - 1] ?? '?'}` : `CH ${trigger.channel}`, on);
+            add(relay, 2, 'relay', t('setup.relay', { number: trigger.channel }), [t(`relays.state.${trigger.relayState}`), trigger.isOverridden && t('setup.override')], { state: missing });
+            link(id, relay, gpio ? `GPIO ${board.gpio?.lines?.[trigger.channel - 1] ?? '?'}` : t('setup.channel', { number: trigger.channel }), on);
             if (!trigger.customSinkNames.length) continue;
-            add(amp, 3, 'amp', `Amp ${trigger.customSinkNames.map(titleOf).join(', ')}`, [on ? 'Power on' : trigger.relayState === 'Off' ? 'Power off' : 'Power unknown']);
+            add(amp, 3, 'amp', t('setup.amp', { rooms: trigger.customSinkNames.map(titleOf).join(', ') }), [on ? t('setup.power_on') : trigger.relayState === 'Off' ? t('setup.power_off') : t('setup.power_unknown')]);
             for (const output of outputs.filter(output => trigger.customSinkNames.includes(output.name))) {
-                link(`output:${output.name}`, amp, 'Audio', output.playing);
+                link(`output:${output.name}`, amp, t('setup.audio'), output.playing);
             }
-            link(relay, amp, 'Power', on);
+            link(relay, amp, t('setup.power'), on);
         }
     }
 
@@ -132,8 +132,8 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
         const from = `output:${output.name}`;
         const amps = unique(ampsOf(output.name));
         if (amps.some(amp => links.some(link => link.from === from && link.to === amp))) continue;
-        if (!amps.length) amps.push(add(`speakers:${output.name}`, 3, 'amp', 'Speakers', ['No relay']).id);
-        amps.forEach(amp => link(from, amp, 'Audio', output.playing));
+        if (!amps.length) amps.push(add(`speakers:${output.name}`, 3, 'amp', t('setup.speakers'), [t('setup.no_relay')]).id);
+        amps.forEach(amp => link(from, amp, t('setup.audio'), output.playing));
     }
 
     const missing = new Set(nodes.filter(node => node.state === 'missing').map(node => node.id));
@@ -165,16 +165,16 @@ function renderSetup({ nodes, links }) {
                     ${escapeHtml(player.name)}: ${escapeHtml(player.state)}
                 </button>`).join('')}
             <ul class="setup-text">
-                ${links.filter(link => link.to === node.id).map(link => `<li>${escapeHtml(link.label)} from ${escapeHtml(titleOf(link.from))}</li>`).join('')}
+                ${links.filter(link => link.to === node.id).map(link => `<li>${th('setup.link', { what: link.label, from: titleOf(link.from) })}</li>`).join('')}
             </ul>
         </div>`;
     graph.innerHTML = `
         <svg class="setup-lines" aria-hidden="true"></svg>
         ${SETUP_COLUMNS.map((title, column) => `
             <section class="setup-column">
-                <h3>${title}</h3>
+                <h3>${th(title)}</h3>
                 <div class="setup-boxes">${nodes.filter(node => node.column === column).map(box).join('')
-                    || '<p class="text-muted small">None</p>'}</div>
+                    || '<p class="text-muted small">' + th('setup.none') + '</p>'}</div>
             </section>`).join('')}`;
     graph.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', SETUP_KINDS[button.dataset.kind].open));
     graph.querySelectorAll('[data-player]').forEach(button => button.addEventListener('click', () => openEditPlayerModal(button.dataset.player)));
@@ -198,7 +198,7 @@ function drawSetupLines(links) {
         const y2 = to.top - origin.top + to.height * (incoming.indexOf(link) + 1) / (incoming.length + 1);
         const middle = (x1 + x2) / 2;
         const parts = link.label.split(', ');
-        const label = parts.length > 2 ? `${parts.length} channels` : link.label;
+        const label = parts.length > 2 ? t('setup.channel_count', { count: parts.length }) : link.label;
         return `
             <path class="${link.state && `is-${link.state}`}" d="M${x1} ${y1}C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}"/>
             <text class="${link.state && `is-${link.state}`}" x="${x2 - 8}" y="${y2 - 6}">${escapeHtml(label)}</text>`;
@@ -227,7 +227,7 @@ async function loadSetup() {
             setupShown = JSON.stringify(setup);
         }
     } catch (e) {
-        error.textContent = `Cannot load the setup, trying again: ${e.message}`;
+        error.textContent = t('setup.failed', { error: e.message });
         error.classList.remove('d-none');
     }
 }
@@ -259,6 +259,7 @@ for (const [target, event] of [[window, 'resize'], [document.fonts, 'loadingdone
         if (setupVisible() && setupShown) drawSetupLines(JSON.parse(setupShown).links);
     });
 }
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    await textsReady;
     if (location.hash === '#setup') showSetupView();
 });

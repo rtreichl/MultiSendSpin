@@ -16,7 +16,7 @@
         });
         if (!response.ok) {
             const data = await response.json().catch(() => ({}));
-            throw new Error(data.message || 'Could not update line-ins. Refresh and try again.');
+            throw new Error(serverText(data.message) || t('line_in.update_failed'));
         }
         return response.status === 204 ? null : response.json();
     }
@@ -26,7 +26,7 @@
             error.textContent = '';
             devices = await request('/devices');
             previous = undefined;
-            device.replaceChildren(new Option(devices.length ? 'Choose an input' : 'No inputs available', ''));
+            device.replaceChildren(new Option(devices.length ? t('line_in.choose') : t('line_in.none'), ''));
             for (const d of devices) device.add(new Option(d.description, d.id));
         } catch (e) {
             error.textContent = e.message;
@@ -53,8 +53,8 @@
     function chooser(source) {
         const el = document.createElement('select');
         el.className = 'form-select form-select-sm w-auto mw-100';
-        el.setAttribute('aria-label', `Input of ${source.name}`);
-        if (!devices.some(d => d.id === source.device)) el.add(new Option(`${source.device} (missing)`, source.device));
+        el.setAttribute('aria-label', t('line_in.input_of', { name: source.name }));
+        if (!devices.some(d => d.id === source.device)) el.add(new Option(t('line_in.missing', { device: source.device }), source.device));
         for (const d of devices) el.add(new Option(d.description, d.id));
         el.value = source.device;
         el.onchange = () => change(source, { device: el.value });
@@ -69,7 +69,7 @@
         box.className = 'form-check-input me-1';
         box.checked = source.autoStart;
         box.onchange = () => change(source, { autoStart: box.checked });
-        label.append(box, 'Start by itself');
+        label.append(box, t('line_in.auto_start'));
         return label;
     }
 
@@ -96,19 +96,19 @@
                 row.className = 'd-flex flex-wrap align-items-center gap-2 border-top py-2';
                 const text = document.createElement('span');
                 text.className = 'me-auto text-break';
-                text.textContent = `${source.name}: ${source.status}`;
+                text.textContent = `${source.name}: ${serverText(source.status)}`;
                 row.append(text, chooser(source), autoStart(source));
-                if (source.unknownServer) row.append(button('Trust new server', 'warning', () => {
-                    if (confirm(`Another server answers than the one that ${source.name} was allowed in. Continue only if you set up Music Assistant again.`)) return request(`/${source.id}`, 'PUT', { trustServer: true });
+                if (source.unknownServer) row.append(button(t('line_in.trust'), 'warning', () => {
+                    if (confirm(t('line_in.trust_confirm', { name: source.name }))) return request(`/${source.id}`, 'PUT', { trustServer: true });
                 }));
-                row.append(button('Delete', 'outline-danger', () => {
-                    if (confirm(`Delete ${source.name}? Music Assistant has to allow it again if you add it later.`)) return request(`/${source.id}`, 'DELETE');
+                row.append(button(t('common.delete'), 'outline-danger', () => {
+                    if (confirm(t('line_in.delete_confirm', { name: source.name }))) return request(`/${source.id}`, 'DELETE');
                 }));
                 list.append(row);
             }
         } catch (e) {
             previous = undefined;
-            list.textContent = 'Line-in status unavailable';
+            list.textContent = t('line_in.unavailable');
         }
     }
 

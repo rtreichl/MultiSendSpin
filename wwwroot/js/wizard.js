@@ -55,12 +55,12 @@ function parseUsbPortHint(busPath) {
     if (portParts.length === 0) return null;
 
     if (portParts.length === 1) {
-        return `Port ${portParts[0]}`;
+        return t('common.port', { number: portParts[0] });
     } else {
         // Multi-level: "Port 1 → Hub Port 1"
-        let hint = `Port ${portParts[0]}`;
+        let hint = t('common.port', { number: portParts[0] });
         for (let i = 1; i < portParts.length; i++) {
-            hint += ` → Hub Port ${portParts[i]}`;
+            hint += t('wizard.hub_port', { number: portParts[i] });
         }
         return hint;
     }
@@ -82,13 +82,13 @@ const Wizard = {
     // Note: 'cards' step is conditionally shown only if there are cards with multiple profiles
     // Note: 'triggers' step is conditionally shown only if relay boards exist
     STEPS: [
-        { id: 'welcome', title: 'Welcome' },
-        { id: 'cards', title: 'Devices' },
-        { id: 'identify', title: 'Identify' },
-        { id: 'sinks', title: 'Sinks' },
-        { id: 'players', title: 'Players' },
-        { id: 'triggers', title: 'Amp Triggers' },
-        { id: 'complete', title: 'Done' }
+        { id: 'welcome', title: 'wizard.step_welcome' },
+        { id: 'cards', title: 'wizard.step_cards' },
+        { id: 'identify', title: 'wizard.step_identify' },
+        { id: 'sinks', title: 'wizard.step_zones' },
+        { id: 'players', title: 'wizard.step_players' },
+        { id: 'triggers', title: 'wizard.step_relays' },
+        { id: 'complete', title: 'wizard.step_done' }
     ],
 
     // Initialize wizard
@@ -185,7 +185,7 @@ const Wizard = {
         try {
             await fetch('./api/onboarding/skip', { method: 'POST' });
             this.hide();
-            showAlert('Setup skipped. You can run the wizard again from the settings menu.', 'info');
+            showAlert(t('wizard.skipped'), 'info');
         } catch (error) {
             console.error('Failed to skip onboarding:', error);
         }
@@ -266,7 +266,7 @@ const Wizard = {
                     <div class="wizard-step-indicator">
                         ${actualIndex < this.currentStep ? '<i class="fas fa-check"></i>' : displayIndex + 1}
                     </div>
-                    <div class="wizard-step-label">${step.title}</div>
+                    <div class="wizard-step-label">${th(step.title)}</div>
                 </div>
             `;
         }).join('');
@@ -286,11 +286,11 @@ const Wizard = {
 
         // Update next button text
         if (this.currentStep === this.STEPS.length - 1) {
-            nextBtn.textContent = 'Finish';
+            nextBtn.textContent = t('wizard.finish');
         } else if (this.currentStep === this.STEPS.length - 2) {
-            nextBtn.textContent = 'Create Players';
+            nextBtn.textContent = t('wizard.create_players');
         } else {
-            nextBtn.textContent = 'Continue';
+            nextBtn.textContent = t('wizard.continue');
         }
 
         // Render step content
@@ -347,14 +347,14 @@ const Wizard = {
         return `
             <div class="text-center py-4">
                 <i class="fas fa-music fa-4x text-primary mb-4"></i>
-                <h2>Welcome to Multi-Room Audio</h2>
+                <h2>${th('wizard.welcome')}</h2>
                 <p class="text-muted lead mb-4">
-                    Let's set up your audio outputs. This wizard will help you:
+                    ${th('wizard.welcome_text')}
                 </p>
                 <ul class="list-unstyled text-start mx-auto" style="max-width: 400px;">
-                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>Identify speakers by playing test tones</li>
-                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>Give friendly names to each output</li>
-                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>Create audio players</li>
+                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>${th('wizard.welcome_identify')}</li>
+                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>${th('wizard.welcome_name')}</li>
+                    <li class="mb-2"><i class="fas fa-check text-success me-2"></i>${th('wizard.welcome_players')}</li>
                 </ul>
             </div>
         `;
@@ -402,8 +402,8 @@ const Wizard = {
                 let label = profile.description || profile.name;
                 if (profile.sinks > 0 || profile.sources > 0) {
                     const parts = [];
-                    if (profile.sinks > 0) parts.push(`${profile.sinks} output${profile.sinks > 1 ? 's' : ''}`);
-                    if (profile.sources > 0) parts.push(`${profile.sources} input${profile.sources > 1 ? 's' : ''}`);
+                    if (profile.sinks > 0) parts.push(t('cards.outputs', { count: profile.sinks }));
+                    if (profile.sources > 0) parts.push(t('cards.inputs', { count: profile.sources }));
                     label += ` (${parts.join(', ')})`;
                 }
                 return `<option value="${escapeHtml(profile.name)}" ${isActive ? 'selected' : ''}>${escapeHtml(label)}</option>`;
@@ -435,7 +435,7 @@ const Wizard = {
                         </div>
 
                         <div class="mb-2">
-                            <label class="form-label small text-muted mb-1" for="profile-select-${card.index}">Audio Profile</label>
+                            <label class="form-label small text-muted mb-1" for="profile-select-${card.index}">${th('cards.audio_profile')}</label>
                             <select class="form-select"
                                     id="profile-select-${card.index}"
                                     onchange="Wizard.setCardProfile('${escapeJsString(card.name)}', this.value, ${card.index})">
@@ -451,17 +451,14 @@ const Wizard = {
 
         return `
             <div>
-                <h4><i class="fas fa-sd-card me-2"></i>Audio Device Configuration</h4>
+                <h4><i class="fas fa-sd-card me-2"></i>${th('wizard.cards_title')}</h4>
                 <p class="text-muted">
-                    Some of your audio devices support multiple output modes. Choose the profile that matches
-                    how you want to use each device (e.g., stereo, surround, or multi-channel output).
+                    ${th('wizard.cards_text')}
                 </p>
 
                 <div class="alert alert-info mb-3">
                     <i class="fas fa-info-circle me-2"></i>
-                    <strong>Tip:</strong> Built-in audio devices often support 5.1 or 7.1 surround profiles that expose
-                    multiple outputs. Multi-channel USB interfaces can also use surround profiles to access individual
-                    channel pairs as separate stereo outputs.
+                    <strong>${th('wizard.tip')}</strong> ${th('wizard.cards_tip')}
                 </div>
 
                 <div id="wizardCardsList">
@@ -479,7 +476,7 @@ const Wizard = {
 
         if (select) select.disabled = true;
         if (messageDiv) {
-            messageDiv.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Changing profile...';
+            messageDiv.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>' + th('cards.profile_changing') + '';
             messageDiv.className = 'small text-muted';
         }
 
@@ -493,7 +490,7 @@ const Wizard = {
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error(result.message || 'Failed to change profile');
+                throw new Error(serverText(result.message) || t('cards.profile_failed'));
             }
 
             // Update local state
@@ -507,7 +504,7 @@ const Wizard = {
             }
 
             if (messageDiv) {
-                messageDiv.innerHTML = '<i class="fas fa-check text-success me-1"></i>Profile changed successfully';
+                messageDiv.innerHTML = '<i class="fas fa-check text-success me-1"></i>' + th('cards.profile_changed') + '';
                 messageDiv.className = 'small text-success';
                 setTimeout(() => { messageDiv.innerHTML = ''; }, 3000);
             }
@@ -534,18 +531,17 @@ const Wizard = {
         if (this.devices.length === 0) {
             return `
                 <div>
-                    <h4><i class="fas fa-headphones me-2"></i>Identify Your Speakers</h4>
+                    <h4><i class="fas fa-headphones me-2"></i>${th('wizard.identify_title')}</h4>
                     <p class="text-muted">
-                        Click "Test" to hear a sound from each device, then give it a name.
-                        Use "Hide" to exclude outputs you won't use (like HDMI).
+                        ${th('wizard.identify_text')}
                     </p>
 
                     <div id="wizardIdentifyList" class="list-group mb-3">
                         <div class="text-center py-4">
                             <div class="spinner-border text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
+                                <span class="visually-hidden">${th('common.loading')}</span>
                             </div>
-                            <p class="text-muted mt-2">Discovering devices...</p>
+                            <p class="text-muted mt-2">${th('wizard.discovering')}</p>
                         </div>
                     </div>
                 </div>
@@ -571,13 +567,13 @@ const Wizard = {
                         <div class="flex-grow-1 me-3">
                             <h6 class="mb-1">
                                 ${escapeHtml(displayName)}
-                                ${device.isDefault ? '<span class="badge bg-primary ms-2">Default</span>' : ''}
-                                ${isHidden ? '<span class="badge bg-secondary ms-2">Hidden</span>' : ''}
+                                ${device.isDefault ? '<span class="badge bg-primary ms-2">' + th('wizard.default') + '</span>' : ''}
+                                ${isHidden ? '<span class="badge bg-secondary ms-2">' + th('wizard.hidden') + '</span>' : ''}
                             </h6>
-                            <small class="text-muted d-block">${device.maxChannels}ch, ${formatSampleRate(device.defaultSampleRate)}${portHint ? ` · <i class="fab fa-usb"></i> ${portHint}` : ''}</small>
+                            <small class="text-muted d-block">${th('common.channels', { count: device.maxChannels })}, ${formatSampleRate(device.defaultSampleRate)}${portHint ? ` · <i class="fab fa-usb"></i> ${portHint}` : ''}</small>
                             <div class="input-group input-group-sm mt-2 alias-input-group">
                                 <input type="text" class="form-control"
-                                       placeholder="e.g., Kitchen Speaker" aria-label="Name for ${escapeAttr(device.alias || device.name)}"
+                                       placeholder="${th('wizard.name_example')}" aria-label="${th('wizard.name_for', { name: device.alias || device.name })}"
                                        id="alias-${escapeHtml(device.id)}"
                                        value="${escapeHtml(alias)}"
                                        ${isHidden ? 'disabled' : ''}
@@ -590,12 +586,12 @@ const Wizard = {
                                     onclick="Wizard.playTestTone('${escapeJsString(device.id)}')"
                                     id="tone-btn-${escapeHtml(device.id)}"
                                     ${isHidden ? 'disabled' : ''}>
-                                <i class="fas fa-volume-up me-1"></i>Test
+                                <i class="fas fa-volume-up me-1"></i>${th('wizard.test')}
                             </button>
                             <button class="btn ${isHidden ? 'btn-secondary' : 'btn-outline-secondary'} btn-sm"
                                     onclick="Wizard.toggleHidden('${escapeJsString(device.id)}')"
                                     id="hide-btn-${escapeHtml(device.id)}">
-                                <i class="fas fa-${isHidden ? 'eye' : 'eye-slash'} me-1"></i>${isHidden ? 'Show' : 'Hide'}
+                                <i class="fas fa-${isHidden ? 'eye' : 'eye-slash'} me-1"></i>${isHidden ? th('wizard.show') : th('wizard.hide')}
                             </button>
                         </div>
                     </div>
@@ -607,10 +603,9 @@ const Wizard = {
 
         return `
             <div>
-                <h4><i class="fas fa-headphones me-2"></i>Identify Your Speakers</h4>
+                <h4><i class="fas fa-headphones me-2"></i>${th('wizard.identify_title')}</h4>
                 <p class="text-muted">
-                    Click "Test" to hear a sound from each device, then give it a name.
-                    Use "Hide" to exclude outputs you won't use (like HDMI).
+                    ${th('wizard.identify_text')}
                 </p>
 
                 <div id="wizardIdentifyList" class="list-group mb-3">
@@ -618,14 +613,13 @@ const Wizard = {
                 </div>
 
                 <button class="btn btn-outline-secondary btn-sm mb-3" onclick="Wizard.refreshDevicesForIdentify()">
-                    <i class="fas fa-sync-alt me-1"></i>Refresh Devices
+                    <i class="fas fa-sync-alt me-1"></i>${th('wizard.refresh')}
                 </button>
 
                 ${hiddenCount > 0 ? `
                     <div class="alert alert-info mb-0">
                         <i class="fas fa-info-circle me-2"></i>
-                        ${hiddenCount} output(s) hidden. Hidden outputs won't appear as players by default,
-                        but you can still access them in player settings if needed.
+                        ${th('wizard.hidden_note', { count: hiddenCount })}
                     </div>
                 ` : ''}
             </div>
@@ -704,7 +698,7 @@ const Wizard = {
         const deviceOptions = multiChannelDevices.map(d => `
             <option value="${escapeHtml(d.id)}" data-channels="${d.maxChannels}"
                     data-label="${escapeHtml(sinkDeviceLabel(d))}">
-                ${escapeHtml(sinkDeviceLabel(d))} (${d.maxChannels}ch)
+                ${th('common.with_channels', { name: sinkDeviceLabel(d), count: d.maxChannels })}
             </option>
         `).join('');
 
@@ -715,7 +709,7 @@ const Wizard = {
                     <div>
                         <strong>${escapeHtml(sink.name)}</strong>
                         <span class="badge bg-${sink.type === 'combine' ? 'info' : 'secondary'} ms-2">
-                            ${sink.type}
+                            ${th(`zones.type.${sink.type}`)}
                         </span>
                         <small class="text-muted d-block">${escapeHtml(sink.description || '')}</small>
                     </div>
@@ -723,24 +717,23 @@ const Wizard = {
                         <button class="btn btn-outline-primary"
                                 id="sink-tone-btn-${escapeHtml(sink.name)}"
                                 onclick="Wizard.playTestToneForSink('${escapeJsString(sink.name)}')"
-                                title="Play test tone">
+                                title="${th('common.test_tone')}">
                             <i class="fas fa-volume-up"></i>
                         </button>
-                        <button class="btn btn-outline-danger" title="Remove this sink"
+                        <button class="btn btn-outline-danger" title="${th('wizard.zone_remove_title')}"
                                 onclick="Wizard.removeCustomSink('${escapeJsString(sink.id)}')">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
                 </div>
             `).join('')
-            : '<div class="list-group-item text-center text-muted py-3">No custom sinks created yet</div>';
+            : '<div class="list-group-item text-center text-muted py-3">' + th('wizard.zones_none') + '</div>';
 
         return `
             <div>
-                <h4><i class="fas fa-layer-group me-2"></i>Custom Audio Sinks</h4>
+                <h4><i class="fas fa-layer-group me-2"></i>${th('wizard.zones_title')}</h4>
                 <p class="text-muted">
-                    Create virtual audio outputs for advanced setups. <strong>This step is optional</strong> —
-                    most users can skip directly to creating players.
+                    ${th('wizard.zones_text')} <strong>${th('wizard.zones_optional')}</strong> ${th('wizard.zones_skip')}
                 </p>
 
                 <!-- Combine Sink Section -->
@@ -749,38 +742,36 @@ const Wizard = {
                          style="cursor: pointer;"
                          data-bs-toggle="collapse"
                          data-bs-target="#combineSinkSection">
-                        <span><i class="fas fa-layer-group text-info me-2"></i><strong>Combine Sink</strong></span>
+                        <span><i class="fas fa-layer-group text-info me-2"></i><strong>${th('zones.combine')}</strong></span>
                         <i class="fas fa-chevron-down"></i>
                     </div>
                     <div class="collapse" id="combineSinkSection">
                         <div class="card-body">
                             <div class="alert alert-light border mb-3">
                                 <i class="fas fa-lightbulb text-warning me-2"></i>
-                                <strong>What is this?</strong> A combine sink plays audio to multiple speakers
-                                simultaneously. Perfect for whole-home audio or synchronized outputs like
-                                "Kitchen + Dining Room".
+                                <strong>${th('wizard.what_is_this')}</strong> ${th('wizard.combine_text')}
                             </div>
 
                             <div class="row">
                                 <div class="col-md-6">
                                     <div class="mb-3">
-                                        <label class="form-label" for="wizardCombineName">Sink Name <span class="text-danger">*</span></label>
+                                        <label class="form-label" for="wizardCombineName">${th('zones.name')} <span class="text-danger">*</span></label>
                                         <input type="text" class="form-control" id="wizardCombineName"
                                                placeholder="kitchen_dining">
-                                        <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
+                                        <small class="text-muted">${th('zones.name_hint')}</small>
                                     </div>
                                     <div class="mb-3">
-                                        <label class="form-label" for="wizardCombineDesc">Description</label>
+                                        <label class="form-label" for="wizardCombineDesc">${th('zones.description')}</label>
                                         <input type="text" class="form-control" id="wizardCombineDesc"
-                                               placeholder="Kitchen + Dining Room">
+                                               placeholder="${th('zones.combine_example')}">
                                     </div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Select Devices to Combine <span class="text-danger">*</span></label>
+                                    <label class="form-label">${th('zones.select_outputs')} <span class="text-danger">*</span></label>
                                     <div class="border rounded p-2" style="max-height: 150px; overflow-y: auto;">
-                                        ${deviceCheckboxes || '<div class="text-muted">No devices available</div>'}
+                                        ${deviceCheckboxes || '<div class="text-muted">' + th('zones.no_outputs') + '</div>'}
                                     </div>
-                                    <small class="text-muted">Select at least 2 devices</small>
+                                    <small class="text-muted">${th('zones.at_least_two')}</small>
                                 </div>
                             </div>
 
@@ -788,7 +779,7 @@ const Wizard = {
                             <div id="wizardCombineSuccess" class="alert alert-success d-none mb-3"></div>
 
                             <button class="btn btn-info" onclick="Wizard.createCombineSink()">
-                                <i class="fas fa-plus me-1"></i>Create Combine Sink
+                                <i class="fas fa-plus me-1"></i>${th('zones.combine_create')}
                             </button>
                         </div>
                     </div>
@@ -800,57 +791,54 @@ const Wizard = {
                          style="cursor: pointer;"
                          data-bs-toggle="collapse"
                          data-bs-target="#remapSinkSection">
-                        <span><i class="fas fa-random text-secondary me-2"></i><strong>Remap Sink</strong></span>
+                        <span><i class="fas fa-random text-secondary me-2"></i><strong>${th('zones.remap')}</strong></span>
                         <i class="fas fa-chevron-down"></i>
                     </div>
                     <div class="collapse" id="remapSinkSection">
                         <div class="card-body">
                             <div class="alert alert-light border mb-3">
                                 <i class="fas fa-lightbulb text-warning me-2"></i>
-                                <strong>What is this?</strong> A remap sink extracts specific channels from a
-                                multi-channel audio device. Useful if you have a 5.1 or 7.1 surround card and
-                                want to use individual channel pairs as separate stereo outputs.
+                                <strong>${th('wizard.what_is_this')}</strong> ${th('wizard.remap_text')}
                             </div>
 
                             ${multiChannelDevices.length === 0 ? `
                                 <div class="alert alert-secondary">
                                     <i class="fas fa-info-circle me-2"></i>
-                                    No multi-channel devices (4+ channels) detected. Remap sinks require
-                                    devices with more than 2 channels.
+                                    ${th('wizard.remap_none')}
                                 </div>
                             ` : `
                                 <div class="row">
                                     <div class="col-md-6">
                                         <div class="mb-3">
-                                            <label class="form-label" for="wizardRemapName">Sink Name <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="wizardRemapName">${th('zones.name')} <span class="text-danger">*</span></label>
                                             <input type="text" class="form-control" id="wizardRemapName"
                                                    placeholder="surround_rear"
                                                    oninput="Wizard.markRemapFieldEdited('name')">
-                                            <small class="text-muted">Letters, numbers, underscores, hyphens only</small>
+                                            <small class="text-muted">${th('zones.name_hint')}</small>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label" for="wizardRemapDesc">Description</label>
+                                            <label class="form-label" for="wizardRemapDesc">${th('zones.description')}</label>
                                             <input type="text" class="form-control" id="wizardRemapDesc"
-                                                   placeholder="Surround Card - Rear Speakers"
+                                                   placeholder="${th('zones.remap_example')}"
                                                    oninput="Wizard.markRemapFieldEdited('desc')">
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label" for="wizardRemapMaster">Master Device <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="wizardRemapMaster">${th('zones.master')} <span class="text-danger">*</span></label>
                                             <select class="form-select" id="wizardRemapMaster"
                                                     onchange="Wizard.updateRemapChannels(); Wizard.updateBasicRemaps()">
-                                                <option value="">Select a device...</option>
+                                                <option value="">${th('common.select_device')}</option>
                                                 ${deviceOptions}
                                             </select>
                                         </div>
                                     </div>
                                     <div class="col-md-6">
                                         <div class="mb-3">
-                                            <label class="form-label">Output Mode</label>
+                                            <label class="form-label">${th('zones.output_mode')}</label>
                                             <div class="btn-group w-100 mb-3" role="group">
                                                 <input type="radio" class="btn-check" name="wizardOutputMode" id="wizardOutputModeMono" value="mono" onchange="Wizard.updateRemapChannels()">
-                                                <label class="btn btn-outline-primary" for="wizardOutputModeMono">Mono</label>
+                                                <label class="btn btn-outline-primary" for="wizardOutputModeMono">${th('zones.mono')}</label>
                                                 <input type="radio" class="btn-check" name="wizardOutputMode" id="wizardOutputModeStereo" value="stereo" checked onchange="Wizard.updateRemapChannels()">
-                                                <label class="btn btn-outline-primary" for="wizardOutputModeStereo">Stereo</label>
+                                                <label class="btn btn-outline-primary" for="wizardOutputModeStereo">${th('zones.stereo')}</label>
                                             </div>
                                         </div>
                                         <div id="wizardChannelPicker">
@@ -864,7 +852,7 @@ const Wizard = {
                                 <div id="wizardRemapSuccess" class="alert alert-success d-none mb-3"></div>
 
                                 <button class="btn btn-secondary" onclick="Wizard.createRemapSink()">
-                                    <i class="fas fa-plus me-1"></i>Create Remap Sink
+                                    <i class="fas fa-plus me-1"></i>${th('zones.remap_create')}
                                 </button>
                             `}
                         </div>
@@ -872,7 +860,7 @@ const Wizard = {
                 </div>
 
                 <!-- Created Sinks -->
-                <h5 class="mt-4"><i class="fas fa-check-circle text-success me-2"></i>Created Sinks</h5>
+                <h5 class="mt-4"><i class="fas fa-check-circle text-success me-2"></i>${th('wizard.zones_created')}</h5>
                 <div id="wizardSinksList" class="list-group">
                     ${sinksListHtml}
                 </div>
@@ -910,30 +898,30 @@ const Wizard = {
         let channelOptions = [];
         if (channelCount >= 8) {
             channelOptions = [
-                { value: 'front-left', label: 'Front Left' },
-                { value: 'front-right', label: 'Front Right' },
-                { value: 'front-center', label: 'Front Center' },
-                { value: 'lfe', label: 'LFE (Subwoofer)' },
-                { value: 'rear-left', label: 'Rear Left' },
-                { value: 'rear-right', label: 'Rear Right' },
-                { value: 'side-left', label: 'Side Left' },
-                { value: 'side-right', label: 'Side Right' }
+                { value: 'front-left', label: t('channels.front_left') },
+                { value: 'front-right', label: t('channels.front_right') },
+                { value: 'front-center', label: t('channels.front_center') },
+                { value: 'lfe', label: t('channels.subwoofer') },
+                { value: 'rear-left', label: t('channels.rear_left') },
+                { value: 'rear-right', label: t('channels.rear_right') },
+                { value: 'side-left', label: t('channels.side_left') },
+                { value: 'side-right', label: t('channels.side_right') }
             ];
         } else if (channelCount >= 6) {
             channelOptions = [
-                { value: 'front-left', label: 'Front Left' },
-                { value: 'front-right', label: 'Front Right' },
-                { value: 'front-center', label: 'Front Center' },
-                { value: 'lfe', label: 'LFE (Subwoofer)' },
-                { value: 'rear-left', label: 'Rear Left' },
-                { value: 'rear-right', label: 'Rear Right' }
+                { value: 'front-left', label: t('channels.front_left') },
+                { value: 'front-right', label: t('channels.front_right') },
+                { value: 'front-center', label: t('channels.front_center') },
+                { value: 'lfe', label: t('channels.subwoofer') },
+                { value: 'rear-left', label: t('channels.rear_left') },
+                { value: 'rear-right', label: t('channels.rear_right') }
             ];
         } else {
             channelOptions = [
-                { value: 'front-left', label: 'Front Left' },
-                { value: 'front-right', label: 'Front Right' },
-                { value: 'rear-left', label: 'Rear Left' },
-                { value: 'rear-right', label: 'Rear Right' }
+                { value: 'front-left', label: t('channels.front_left') },
+                { value: 'front-right', label: t('channels.front_right') },
+                { value: 'rear-left', label: t('channels.rear_left') },
+                { value: 'rear-right', label: t('channels.rear_right') }
             ];
         }
 
@@ -944,7 +932,7 @@ const Wizard = {
         if (isMono) {
             channelPicker.innerHTML = `
                 <div class="mb-3">
-                    <label class="form-label" for="wizardRemapMono">Source Channel</label>
+                    <label class="form-label" for="wizardRemapMono">${th('zones.source_channel')}</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapMono"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -953,7 +941,7 @@ const Wizard = {
                         <button class="btn btn-outline-primary btn-sm ms-2"
                                 id="wizardRemapMonoTestBtn"
                                 onclick="Wizard.playRemapChannelTestTone('mono')"
-                                title="Play test tone">
+                                title="${th('common.test_tone')}">
                             <i class="fas fa-volume-up"></i>
                         </button>
                     </div>
@@ -963,7 +951,7 @@ const Wizard = {
         } else {
             channelPicker.innerHTML = `
                 <div class="mb-3">
-                    <label class="form-label" for="wizardRemapLeft">Left Channel</label>
+                    <label class="form-label" for="wizardRemapLeft">${th('zones.left_channel')}</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapLeft"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -972,13 +960,13 @@ const Wizard = {
                         <button class="btn btn-outline-primary btn-sm ms-2"
                                 id="wizardRemapLeftTestBtn"
                                 onclick="Wizard.playRemapChannelTestTone('left')"
-                                title="Play test tone">
+                                title="${th('common.test_tone')}">
                             <i class="fas fa-volume-up"></i>
                         </button>
                     </div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label" for="wizardRemapRight">Right Channel</label>
+                    <label class="form-label" for="wizardRemapRight">${th('zones.right_channel')}</label>
                     <div class="d-flex align-items-center">
                         <select class="form-select" id="wizardRemapRight"
                                 onchange="Wizard.autofillRemapNaming()">
@@ -987,7 +975,7 @@ const Wizard = {
                         <button class="btn btn-outline-primary btn-sm ms-2"
                                 id="wizardRemapRightTestBtn"
                                 onclick="Wizard.playRemapChannelTestTone('right')"
-                                title="Play test tone">
+                                title="${th('common.test_tone')}">
                             <i class="fas fa-volume-up"></i>
                         </button>
                     </div>
@@ -1020,21 +1008,21 @@ const Wizard = {
 
         // Validation
         if (!name) {
-            errorDiv.textContent = 'Please enter a sink name.';
+            errorDiv.textContent = t('zones.enter_name');
             errorDiv.classList.remove('d-none');
             nameInput.focus();
             return;
         }
 
         if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-            errorDiv.textContent = 'Sink name can only contain letters, numbers, underscores, and hyphens.';
+            errorDiv.textContent = t('zones.name_invalid');
             errorDiv.classList.remove('d-none');
             nameInput.focus();
             return;
         }
 
         if (slaves.length < 2) {
-            errorDiv.textContent = 'Please select at least 2 devices to combine.';
+            errorDiv.textContent = t('zones.select_two');
             errorDiv.classList.remove('d-none');
             return;
         }
@@ -1049,7 +1037,7 @@ const Wizard = {
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error(result.message || result.detail || 'Failed to create combine sink');
+                throw new Error(serverText(result.message || result.detail) || t('zones.combine_failed'));
             }
 
             // Add to custom sinks list (include slaves for filtering)
@@ -1065,7 +1053,7 @@ const Wizard = {
             });
 
             // Show success and clear form
-            successDiv.innerHTML = `<i class="fas fa-check me-2"></i>Combine sink "<strong>${escapeHtml(name)}</strong>" created successfully!`;
+            successDiv.innerHTML = `<i class="fas fa-check me-2"></i>${th('zones.created', { name })}`;
             successDiv.classList.remove('d-none');
             nameInput.value = '';
             descInput.value = '';
@@ -1099,21 +1087,21 @@ const Wizard = {
 
         // Validation
         if (!name) {
-            errorDiv.textContent = 'Please enter a sink name.';
+            errorDiv.textContent = t('zones.enter_name');
             errorDiv.classList.remove('d-none');
             nameInput.focus();
             return;
         }
 
         if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-            errorDiv.textContent = 'Sink name can only contain letters, numbers, underscores, and hyphens.';
+            errorDiv.textContent = t('zones.name_invalid');
             errorDiv.classList.remove('d-none');
             nameInput.focus();
             return;
         }
 
         if (!masterSink) {
-            errorDiv.textContent = 'Please select a master device.';
+            errorDiv.textContent = t('zones.select_master');
             errorDiv.classList.remove('d-none');
             return;
         }
@@ -1152,7 +1140,7 @@ const Wizard = {
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error(result.message || result.detail || 'Failed to create remap sink');
+                throw new Error(serverText(result.message || result.detail) || t('zones.remap_failed'));
             }
 
             // Add to custom sinks list (include masterSink for filtering)
@@ -1169,7 +1157,7 @@ const Wizard = {
             });
 
             // Show success and clear form
-            successDiv.innerHTML = `<i class="fas fa-check me-2"></i>Remap sink "<strong>${escapeHtml(name)}</strong>" created successfully!`;
+            successDiv.innerHTML = `<i class="fas fa-check me-2"></i>${th('zones.created', { name })}`;
             successDiv.classList.remove('d-none');
             nameInput.value = '';
             descInput.value = '';
@@ -1193,7 +1181,7 @@ const Wizard = {
         if (!listDiv) return;
 
         if (this.customSinks.length === 0) {
-            listDiv.innerHTML = '<div class="list-group-item text-center text-muted py-3">No custom sinks created yet</div>';
+            listDiv.innerHTML = '<div class="list-group-item text-center text-muted py-3">' + th('wizard.zones_none') + '</div>';
             return;
         }
 
@@ -1202,13 +1190,13 @@ const Wizard = {
                 <div>
                     <strong>${escapeHtml(sink.name)}</strong>
                     <span class="badge bg-${sink.type === 'combine' ? 'info' : 'secondary'} ms-2">
-                        ${sink.type}
+                        ${th(`zones.type.${sink.type}`)}
                     </span>
                     <small class="text-muted d-block">${escapeHtml(sink.description || '')}</small>
                 </div>
                 <button class="btn btn-outline-danger btn-sm"
                         onclick="Wizard.removeCustomSink('${escapeJsString(sink.id)}')"
-                        title="Remove this sink">
+                        title="${th('wizard.zone_remove_title')}">
                     <i class="fas fa-trash"></i>
                 </button>
             </div>
@@ -1217,7 +1205,7 @@ const Wizard = {
 
     // Remove a custom sink
     async removeCustomSink(sinkId) {
-        if (!await showConfirm('Remove Sink', `Remove sink "${sinkId}"? This will unload it from PulseAudio.`, 'Remove', 'btn-danger')) {
+        if (!await showConfirm(t('wizard.zone_remove'), t('wizard.zone_remove_confirm', { name: sinkId }), t('common.remove'), 'btn-danger')) {
             return;
         }
 
@@ -1281,8 +1269,8 @@ const Wizard = {
                                 <small class="text-muted d-block text-truncate">${escapeHtml(device.id)}</small>
                             </div>
                             <div class="d-flex align-items-center">
-                                <label class="me-2 text-muted small">Vol:</label>
-                                <input type="range" class="form-range wizard-volume-slider" aria-label="Volume of ${escapeAttr(alias)}"
+                                <label class="me-2 text-muted small">${th('wizard.volume')}</label>
+                                <input type="range" class="form-range wizard-volume-slider" aria-label="${th('common.volume_of', { name: alias })}"
                                        min="0" max="100" value="75"
                                        id="volume-${escapeHtml(device.id)}"
                                        oninput="document.getElementById('volume-label-${escapeHtml(device.id)}').textContent = this.value + '%'">
@@ -1298,11 +1286,9 @@ const Wizard = {
 
         return `
             <div>
-                <h4><i class="fas fa-play me-2"></i>Create Audio Players</h4>
+                <h4><i class="fas fa-play me-2"></i>${th('wizard.players_title')}</h4>
                 <p class="text-muted">
-                    Select which devices you want to create players for.
-                    Players connect your audio outputs to your music server.
-                    Players default to FLAC at 48 kHz. Click Audio format on a player to change it.
+                    ${th('wizard.players_text')}
                 </p>
 
                 <div id="playerCreationList">
@@ -1312,12 +1298,12 @@ const Wizard = {
                 ${hiddenCount > 0 ? `
                     <div class="alert alert-secondary mt-3 mb-0">
                         <i class="fas fa-eye-slash me-2"></i>
-                        ${hiddenCount} hidden output(s) not shown. You can access them in player settings if needed.
+                        ${th('wizard.players_hidden', { count: hiddenCount })}
                     </div>
                 ` : `
                     <div class="alert alert-info mt-3 mb-0">
                         <i class="fas fa-info-circle me-2"></i>
-                        Players will auto-discover your Music Assistant server via mDNS.
+                        ${th('wizard.players_note')}
                     </div>
                 `}
             </div>
@@ -1335,20 +1321,20 @@ const Wizard = {
         return `
             <div class="text-center py-4">
                 <i class="fas fa-check-circle fa-4x text-success mb-4"></i>
-                <h2>Setup Complete!</h2>
+                <h2>${th('wizard.done_title')}</h2>
                 <p class="text-muted lead">
-                    Your multi-room audio system is ready to use.
+                    ${th('wizard.done_text')}
                 </p>
 
                 <div class="card mx-auto" style="max-width: 400px;">
                     <div class="card-body">
-                        <h5 class="card-title">Summary</h5>
+                        <h5 class="card-title">${th('wizard.summary')}</h5>
                         <ul class="list-unstyled text-start mb-0">
-                            <li class="mb-2"><i class="fas fa-speaker text-primary me-2"></i>${deviceCount} device(s) discovered</li>
-                            <li class="mb-2"><i class="fas fa-tag text-primary me-2"></i>${aliasCount} output(s) named</li>
-                            ${hiddenCount > 0 ? `<li class="mb-2"><i class="fas fa-eye-slash text-secondary me-2"></i>${hiddenCount} output(s) hidden</li>` : ''}
-                            <li class="mb-2"><i class="fas fa-layer-group text-primary me-2"></i>${sinkCount} custom sink(s)</li>
-                            <li><i class="fas fa-play text-primary me-2"></i>${playerCount} player(s) created</li>
+                            <li class="mb-2"><i class="fas fa-speaker text-primary me-2"></i>${th('wizard.summary_devices', { count: deviceCount })}</li>
+                            <li class="mb-2"><i class="fas fa-tag text-primary me-2"></i>${th('wizard.summary_named', { count: aliasCount })}</li>
+                            ${hiddenCount > 0 ? `<li class="mb-2"><i class="fas fa-eye-slash text-secondary me-2"></i>${th('wizard.summary_hidden', { count: hiddenCount })}</li>` : ''}
+                            <li class="mb-2"><i class="fas fa-layer-group text-primary me-2"></i>${th('wizard.summary_zones', { count: sinkCount })}</li>
+                            <li><i class="fas fa-play text-primary me-2"></i>${th('wizard.summary_players', { count: playerCount })}</li>
                         </ul>
                     </div>
                 </div>
@@ -1385,7 +1371,7 @@ const Wizard = {
                 container.innerHTML = `
                     <div class="alert alert-danger">
                         <i class="fas fa-exclamation-triangle me-2"></i>
-                        Failed to load devices. Please try again.
+                        ${th('wizard.devices_failed')}
                     </div>
                 `;
             }
@@ -1399,9 +1385,9 @@ const Wizard = {
             container.innerHTML = `
                 <div class="text-center py-4">
                     <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">Loading...</span>
+                        <span class="visually-hidden">${th('common.loading')}</span>
                     </div>
-                    <p class="text-muted mt-2">Refreshing devices...</p>
+                    <p class="text-muted mt-2">${th('wizard.refreshing')}</p>
                 </div>
             `;
         }
@@ -1421,7 +1407,7 @@ const Wizard = {
         if (!btn) return;
 
         const originalContent = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Playing...';
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>' + th('wizard.playing') + '';
         btn.disabled = true;
         btn.classList.add('playing');
 
@@ -1434,11 +1420,11 @@ const Wizard = {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.message || 'Failed to play test tone');
+                throw new Error(serverText(error.message) || t('common.tone_failed'));
             }
         } catch (error) {
             console.error('Failed to play test tone:', error);
-            showAlert(`Test tone failed: ${error.message}`, 'danger');
+            showAlert(t('common.tone_failed_because', { error: error.message }), 'danger');
         } finally {
             btn.innerHTML = originalContent;
             btn.disabled = false;
@@ -1464,11 +1450,11 @@ const Wizard = {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.message || 'Failed to play test tone');
+                throw new Error(serverText(error.message) || t('common.tone_failed'));
             }
         } catch (error) {
             console.error('Failed to play test tone for sink:', error);
-            showAlert(`Test tone failed: ${error.message}`, 'danger');
+            showAlert(t('common.tone_failed_because', { error: error.message }), 'danger');
         } finally {
             btn.innerHTML = originalContent;
             btn.disabled = false;
@@ -1488,7 +1474,7 @@ const Wizard = {
         }
 
         if (!masterSelect.value) {
-            showAlert('Please select a master device first', 'warning');
+            showAlert(t('zones.master_first'), 'warning');
             return;
         }
 
@@ -1512,11 +1498,11 @@ const Wizard = {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.message || 'Failed to play test tone');
+                throw new Error(serverText(error.message) || t('common.tone_failed'));
             }
         } catch (error) {
             console.error('Failed to play channel test tone:', error);
-            showAlert(`Test tone failed: ${error.message}`, 'danger');
+            showAlert(t('common.tone_failed_because', { error: error.message }), 'danger');
         } finally {
             btn.innerHTML = originalContent;
             btn.disabled = false;
@@ -1673,59 +1659,57 @@ const Wizard = {
 
         const sinkList = this.customSinks.map(s => ({ name: s.name, description: s.description || s.name }));
         const boardsHtml = this.triggerBoards.map(board => {
-            const rows = (board.triggers || []).map(t => `
+            const rows = (board.triggers || []).map(trigger => `
                 <tr>
-                    <td><span class="badge bg-primary">CH ${parseInt(t.channel, 10)}</span></td>
+                    <td><span class="badge bg-primary">${th('relays.channel', { number: parseInt(trigger.channel, 10) })}</span></td>
                     <td>
-                        <div id="wizard-trigger-sink-${board.boardId.replace(/[^a-zA-Z0-9]/g, '_')}-${t.channel}">
-                            ${renderSinkChips(board.boardId, t.channel, t.customSinkNames, sinkList, false)}
+                        <div id="wizard-trigger-sink-${board.boardId.replace(/[^a-zA-Z0-9]/g, '_')}-${trigger.channel}">
+                            ${renderSinkChips(board.boardId, trigger.channel, trigger.customSinkNames, sinkList, false)}
                         </div>
                     </td>
                 </tr>`).join('');
             return `
                 <h6 class="mt-3">${escapeHtml(board.displayName || board.boardId)}</h6>
                 <table class="table table-sm align-middle">
-                    <thead><tr><th style="width:6rem">Channel</th><th>Zones</th></tr></thead>
+                    <thead><tr><th style="width:6rem">${th('relays.channel_heading')}</th><th>${th('wizard.zones_heading')}</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>`;
         }).join('');
 
         return `
             <div class="py-2">
-                <h4>Amplifier Triggers</h4>
-                <p class="text-muted">Assign one or more zones to each relay channel. The relay
-                   switches on when any assigned zone plays and off when all of them stop —
-                   ideal for powering a multi-zone amplifier from a single trigger.</p>
+                <h4>${th('wizard.relays_title')}</h4>
+                <p class="text-muted">${th('wizard.relays_text')}</p>
                 ${boardsHtml}
             </div>`;
     },
 
     wizardGetTrigger(boardId, channel) {
         const board = this.triggerBoards.find(b => b.boardId === boardId);
-        return board?.triggers?.find(t => t.channel === channel);
+        return board?.triggers?.find(trigger => trigger.channel === channel);
     },
 
     async wizardAddTriggerSink(boardId, channel, sinkName) {
         if (!sinkName) return;
-        const t = this.wizardGetTrigger(boardId, channel);
-        if (!t) return;
-        t.customSinkNames = t.customSinkNames || [];
-        if (!t.customSinkNames.includes(sinkName)) t.customSinkNames.push(sinkName);
+        const trigger = this.wizardGetTrigger(boardId, channel);
+        if (!trigger) return;
+        trigger.customSinkNames = trigger.customSinkNames || [];
+        if (!trigger.customSinkNames.includes(sinkName)) trigger.customSinkNames.push(sinkName);
         await this.wizardSaveTriggerSinks(boardId, channel);
     },
 
     async wizardRemoveTriggerSink(boardId, channel, sinkName) {
-        const t = this.wizardGetTrigger(boardId, channel);
-        if (!t) return;
-        t.customSinkNames = (t.customSinkNames || []).filter(n => n !== sinkName);
+        const trigger = this.wizardGetTrigger(boardId, channel);
+        if (!trigger) return;
+        trigger.customSinkNames = (trigger.customSinkNames || []).filter(n => n !== sinkName);
         await this.wizardSaveTriggerSinks(boardId, channel);
     },
 
     async wizardSaveTriggerSinks(boardId, channel) {
-        const t = this.wizardGetTrigger(boardId, channel);
-        const names = t ? (t.customSinkNames || []) : [];
+        const trigger = this.wizardGetTrigger(boardId, channel);
+        const names = trigger ? (trigger.customSinkNames || []) : [];
         // Round-trip the zone name (set via API/MQTT, no UI field) so this save doesn't drop it.
-        const zoneName = t ? (t.zoneName ?? null) : null;
+        const zoneName = trigger ? (trigger.zoneName ?? null) : null;
 
         try {
             // Ensure the feature is enabled before the first assignment.
@@ -1745,16 +1729,16 @@ const Wizard = {
             });
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.message || 'Failed to update trigger');
+                throw new Error(serverText(error.message) || t('relays.update_failed'));
             }
             const safe = boardId.replace(/[^a-zA-Z0-9]/g, '_');
             const container = document.getElementById(`wizard-trigger-sink-${safe}-${channel}`);
             const sinkList = this.customSinks.map(s => ({ name: s.name, description: s.description || s.name }));
             if (container) container.innerHTML = renderSinkChips(boardId, channel, names, sinkList, false);
-            showAlert('Trigger updated', 'success', 2000);
+            showAlert(t('relays.updated'), 'success', 2000);
         } catch (error) {
             console.error('Failed to save trigger assignment:', error);
-            showAlert('Failed to update trigger: ' + error.message, 'danger');
+            showAlert(t('relays.update_failed_because', { error: error.message }), 'danger');
         }
     },
 
@@ -1795,16 +1779,17 @@ const Wizard = {
                 await refreshDevices();
             }
 
-            showAlert(`Setup complete! Created ${this.playersToCreate.length} player(s).`, 'success');
+            showAlert(t('wizard.completed', { count: this.playersToCreate.length }), 'success');
         } catch (error) {
             console.error('Failed to complete onboarding:', error);
-            showAlert('Failed to complete setup. Please try again.', 'danger');
+            showAlert(t('wizard.failed'), 'danger');
         }
     }
 };
 
 // Initialize wizard when DOM is ready
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    await textsReady;
     Wizard.init();
 });
 

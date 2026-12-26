@@ -103,14 +103,14 @@ function showPrompt(title, label, defaultValue = '', placeholder = '') {
 
 // PulseAudio channel value -> friendly label / short name-suffix abbreviation
 const REMAP_CHANNEL_INFO = {
-    'front-left': { label: 'Front Left', abbrev: 'fl' },
-    'front-right': { label: 'Front Right', abbrev: 'fr' },
-    'front-center': { label: 'Front Center', abbrev: 'fc' },
-    'lfe': { label: 'LFE', abbrev: 'lfe' },
-    'rear-left': { label: 'Rear Left', abbrev: 'rl' },
-    'rear-right': { label: 'Rear Right', abbrev: 'rr' },
-    'side-left': { label: 'Side Left', abbrev: 'sl' },
-    'side-right': { label: 'Side Right', abbrev: 'sr' }
+    'front-left': { label: 'channels.front_left', abbrev: 'fl' },
+    'front-right': { label: 'channels.front_right', abbrev: 'fr' },
+    'front-center': { label: 'channels.front_center', abbrev: 'fc' },
+    'lfe': { label: 'channels.lfe', abbrev: 'lfe' },
+    'rear-left': { label: 'channels.rear_left', abbrev: 'rl' },
+    'rear-right': { label: 'channels.rear_right', abbrev: 'rr' },
+    'side-left': { label: 'channels.side_left', abbrev: 'sl' },
+    'side-right': { label: 'channels.side_right', abbrev: 'sr' }
 };
 
 // Longest name and description RemapSinkCreateRequest will accept
@@ -134,7 +134,7 @@ function buildRemapSinkDefaults(masterLabel, channels, existingNames = []) {
         return { name: '', description: '' };
     }
 
-    const labels = picked.map(ch => REMAP_CHANNEL_INFO[ch]?.label || ch);
+    const labels = picked.map(ch => REMAP_CHANNEL_INFO[ch] ? t(REMAP_CHANNEL_INFO[ch].label) : ch);
     const description = `${masterLabel} ${labels.join(' ')}`.slice(0, REMAP_SINK_DESC_MAX).trim();
 
     const channelSuffix = picked.map(ch => REMAP_CHANNEL_INFO[ch]?.abbrev || slugifySinkName(ch)).join('_');
@@ -196,13 +196,13 @@ function renderBasicRemaps(container, pairs, onCreated) {
     group.className = 'border rounded p-3 my-3';
     const legend = document.createElement('legend');
     legend.className = 'fs-6';
-    legend.textContent = 'Quick setup: one stereo sink per pair';
+    legend.textContent = t('zones.pairs');
     group.append(legend);
 
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn btn-outline-primary mt-2';
-    button.textContent = 'Create selected pairs';
+    button.textContent = t('zones.pairs_create');
     const status = document.createElement('div');
     status.setAttribute('role', 'status');
     status.className = 'text-break mt-2';
@@ -214,10 +214,12 @@ function renderBasicRemaps(container, pairs, onCreated) {
         input.className = 'form-check-input me-2';
         input.checked = !existing;
         input.disabled = !!existing;
-        const channels = request.channelMappings.map(m => REMAP_CHANNEL_INFO[m.masterChannel].label);
-        row.append(input, `${channels.join(' / ')}: `, existing ? `${existing.name} (already set up)` : request.name);
+        const channels = request.channelMappings.map(m => t(REMAP_CHANNEL_INFO[m.masterChannel].label));
+        const name = document.createElement('span');
+        name.textContent = existing ? t('zones.pair_exists', { name: existing.name }) : request.name;
+        row.append(input, `${channels.join(' / ')}: `, name);
         group.append(row);
-        return { input, request, row };
+        return { input, request, name };
     });
     const selected = () => rows.filter(r => r.input.checked && !r.input.disabled);
     const updateButton = () => { button.disabled = !selected().length; };
@@ -225,10 +227,10 @@ function renderBasicRemaps(container, pairs, onCreated) {
     updateButton();
     button.onclick = async () => {
         group.disabled = true;
-        status.textContent = 'Creating sinks...';
+        status.textContent = t('zones.pairs_creating');
         const created = [];
         const failed = [];
-        for (const { input, request, row } of selected()) {
+        for (const { input, request, name } of selected()) {
             try {
                 const response = await fetch('./api/sinks/remap', {
                     method: 'POST',
@@ -237,18 +239,21 @@ function renderBasicRemaps(container, pairs, onCreated) {
                 });
                 if (!response.ok) {
                     const error = await response.json();
-                    throw new Error(error.message || error.detail || response.statusText);
+                    throw new Error(serverText(error.message || error.detail || response.statusText));
                 }
                 created.push(request);
                 input.checked = false;
                 input.disabled = true;
-                row.append(' (already set up)');
+                name.textContent = t('zones.pair_exists', { name: request.name });
             } catch (error) {
                 failed.push(`${request.name}: ${error.message}`);
             }
         }
         status.classList.toggle('text-danger', failed.length > 0);
-        status.textContent = `Created ${created.length} sinks.` + (failed.length ? ` Failed: ${failed.join('; ')}` : '');
+        status.textContent = [
+            t('zones.pairs_created', { count: created.length }),
+            failed.length && t('zones.pairs_failed', { errors: failed.join('; ') })
+        ].filter(Boolean).join(' ');
         group.disabled = false;
         updateButton();
         if (created.length) await onCreated(created);
@@ -274,6 +279,6 @@ function makeCardDisambiguator(items, getLabel, getCardNumber) {
         if ((counts.get(label) || 0) < 2) return label;
         const cardNumber = getCardNumber(item);
         if (cardNumber === null || cardNumber === undefined || cardNumber === '') return label;
-        return `${label} (card ${cardNumber})`;
+        return t('common.card_number', { name: label, number: cardNumber });
     };
 }

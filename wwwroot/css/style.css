@@ -1,3 +1,6 @@
+/* i18n.js shows the page once its texts are there */
+.without-texts body { visibility: hidden; }
+
 /* Multi-Room Audio Controller - Refined Utility Theme */
 
 /* ============================================
