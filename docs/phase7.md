@@ -1,6 +1,6 @@
 # Phase 7: Neue Namen, neues Aussehen, Deutsch
 
-Stand: 26.12.2026, noch nicht veröffentlicht.
+Stand: 26.12.2026, Version 0.2.1.
 
 ## Namen
 
