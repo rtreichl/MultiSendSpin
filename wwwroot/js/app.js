@@ -5400,6 +5400,18 @@ async function reconnectTriggerBoard() {
 let _bufferPlayerCount = 0;
 let _bufferSeconds = 0;
 let _systemLoads = 0;
+let _mqttSaved = '';
+
+function mqttForm() {
+    const value = id => document.getElementById(id).value;
+    return {
+        enabled: document.getElementById('mqttEnabled').checked,
+        host: value('mqttHost'),
+        port: Number(value('mqttPort')),
+        username: value('mqttUsername'),
+        ...(value('mqttPassword') && { password: value('mqttPassword') })
+    };
+}
 
 // Each language is named in itself, so that everyone finds their own.
 function fillLanguages() {
@@ -5438,6 +5450,7 @@ async function loadSystemSettings() {
         document.getElementById('mqttUsername').value = mqtt.username;
         document.getElementById('mqttPassword').value = '';
         document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? t('system.password_unchanged') : '';
+        _mqttSaved = JSON.stringify(mqttForm());
         renderMqttStatus(mqtt);
         form.disabled = false;
     } catch (err) {
@@ -5503,7 +5516,6 @@ async function showMqttStatus() {
 async function saveSystemSettings() {
     if (document.getElementById('systemForm').disabled) return;
     const message = document.getElementById('systemSaveMessage');
-    const value = id => document.getElementById(id).value;
     const save = async (url, settings) => {
         const response = await fetch(url, {
             method: 'PUT',
@@ -5515,19 +5527,18 @@ async function saveSystemSettings() {
         return data;
     };
     try {
-        const bufferSeconds = parseInt(value('bufferSlider'), 10);
+        const bufferSeconds = parseInt(document.getElementById('bufferSlider').value, 10);
         let text = t('system.saved');
         if (bufferSeconds !== _bufferSeconds) {
             text = serverText((await save('./api/settings/buffer', { bufferSeconds })).message);
             _bufferSeconds = bufferSeconds;
         }
-        await save('./api/mqtt', {
-            enabled: document.getElementById('mqttEnabled').checked,
-            host: value('mqttHost'),
-            port: Number(value('mqttPort')),
-            username: value('mqttUsername'),
-            ...(value('mqttPassword') && { password: value('mqttPassword') })
-        });
+        // Only what was changed here. Another page may have changed the broker since this one was loaded.
+        const mqtt = mqttForm();
+        if (JSON.stringify(mqtt) !== _mqttSaved) {
+            await save('./api/mqtt', mqtt);
+            _mqttSaved = JSON.stringify(mqtt);
+        }
         message.className = 'small text-success';
         message.textContent = text;
         // The connection needs a moment.

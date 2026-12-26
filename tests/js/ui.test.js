@@ -743,14 +743,17 @@ test('the system settings show and save the connection to Home Assistant', async
     assert.match(field('mqttStatus').textContent, /password is wrong/);
     assert.deepEqual(nameless(field('settingsView')), []);
 
+    field('mqttHost').value = '10.0.0.3';
     await ui.eval('saveSystemSettings()');
     const saved = () => sent.filter(([url]) => url === './api/mqtt').at(-1)[1];
-    assert.deepEqual(saved(), { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss' }, 'an untouched password is left out');
+    assert.deepEqual(saved(), { enabled: true, host: '10.0.0.3', port: 1883, username: 'mss' }, 'an untouched password is left out');
     const message = field('systemSaveMessage');
     assert.equal(message.textContent, 'Saved.');
     assert.ok(!sent.some(([url]) => url === './api/settings/buffer'), 'nobody has to restart players for MQTT');
     field('bufferSlider').value = 20;
+    sent.length = 0;
     await ui.eval('saveSystemSettings()');
+    assert.ok(!sent.some(([url]) => url === './api/mqtt'), 'the broker may have been changed elsewhere since this page was loaded');
     assert.deepEqual(sent.find(([url]) => url === './api/settings/buffer')[1], { bufferSeconds: 20 }, 'one button saves both');
     assert.equal(message.textContent, 'Restart players.');
     await ui.eval('saveSystemSettings()');
@@ -770,6 +773,7 @@ test('the system settings show why saving failed', async t => {
         ? { ok: false, json: async () => ({ success: false, message: 'Enter the address of the MQTT broker.' }) }
         : { ok: true, json: async () => ({ success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1, enabled: false, host: '', port: 1883, username: '' }) };
     await ui.eval('loadSystemSettings()');
+    ui.document.getElementById('mqttEnabled').checked = true;
     await ui.eval('saveSystemSettings()');
     const message = ui.document.getElementById('systemSaveMessage');
     assert.equal(message.textContent, 'Enter the address of the MQTT broker.');

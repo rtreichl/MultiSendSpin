@@ -789,8 +789,8 @@ impl Triggers {
         let mut unassigned = false;
         self.saved.update(|config| {
             if let Some(board) = config.boards.iter_mut().find(|b| b.board_id == id) {
-                let old = board.triggers.iter().position(|t| t.channel == channel);
-                let mut trigger = old.map(|at| board.triggers.remove(at)).unwrap_or_default();
+                let mut trigger = board.trigger(channel);
+                board.triggers.retain(|trigger| trigger.channel != channel);
                 change(&mut trigger);
                 trigger.channel = channel;
                 unassigned = trigger.custom_sink_names.is_empty();
@@ -1300,6 +1300,33 @@ mod tests {
         triggers.apply().await;
         assert_eq!(triggers.links.lock()["MOCK001"].plugged, "2");
         assert_eq!(written(&triggers), Some(0b100));
+    }
+
+    #[tokio::test]
+    async fn a_relay_that_a_file_lists_twice_can_be_changed() {
+        let (dir, triggers) = with_board("twice").await;
+        let twice = |config: &mut Saved| {
+            for off_delay_seconds in [11, 22] {
+                config.boards[0].triggers.push(TriggerConfig {
+                    channel: 1,
+                    off_delay_seconds,
+                    ..TriggerConfig::default()
+                });
+            }
+        };
+        triggers.saved.update(twice).unwrap();
+        let change = |trigger: &mut TriggerConfig| trigger.on_delay_seconds = 5.0;
+        triggers.configure("MOCK001", 1, change).await.unwrap();
+        let saved = triggers
+            .saved
+            .read(|config| config.boards[0].triggers.clone());
+        assert_eq!(saved.len(), 1);
+        // The first one is the one that counts everywhere else.
+        assert_eq!(
+            (saved[0].off_delay_seconds, saved[0].on_delay_seconds),
+            (11, 5.0)
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

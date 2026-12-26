@@ -699,7 +699,7 @@ mod tests {
             own_address("localhost", 1883).await
         );
         let own = own_address("127.0.0.1", 1883).await;
-        assert!(own.is_none_or(|address| !address.is_loopback()), "{own:?}");
+        assert!(own.is_some_and(|address| !address.is_loopback()), "{own:?}");
     }
 
     #[test]
