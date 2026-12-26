@@ -20,7 +20,8 @@ of one. The wizard leads through all of this on the first visit. You can start i
 
 1. Open **Players → Add Player**.
 2. Enter the name of the room, choose the output and a low **Volume at startup**.
-3. The player appears in Music Assistant within a minute. Start the music there.
+3. Switch on **Play on when the sound card is back**, if the music should go on by itself after the card was away.
+4. The player appears in Music Assistant within a minute. Start the music there.
 
 ### Several rooms on one 5.1 or 7.1 card
 
@@ -83,7 +84,7 @@ be Music Assistant and listen. Afterwards the input only accepts that same serve
 |---|---|---|
 | The player plays, but there is no sound | The amplifier has no power, or it is connected to another jack | Look at **Relays** whether its relay is on, then play the test tone of each zone |
 | There is no sound from a card that accepts everything | Some cards stay silent until they are reset | Leave `RESET_SINKS` on, it is by default. Restart the program |
-| **Sound card missing** | It is unplugged or has no power | Plug it into the same USB port. The player continues by itself |
+| **Sound card missing** | It is unplugged or has no power | Plug it into the same USB port. The player comes back by itself, and the music, too, if **Play on when the sound card is back** is on for this player |
 | The sound card has power and is still missing | Docker does not pass it on | Compare your compose file with [the current one](../docker/docker-compose.yml): `/dev/snd` and the rule for sound cards |
 | A zone shows **Error** | The card has a profile without these channels | Choose the surround profile again, then **Reload** in the menu of the zone |
 | **Looking for Music Assistant** | It is not running or in another network | Both need the same network, and Docker needs `network_mode: host`. Or enter **Server URL** in the player: `ws://ADDRESS:8927/sendspin` |
@@ -95,7 +96,8 @@ be Music Assistant and listen. Afterwards the input only accepts that same serve
 | Nothing appears in Home Assistant | Its MQTT integration uses another broker | Enter the same address under **Settings → Home Assistant (MQTT)**, as an IP address |
 
 Still stuck? **Help → Diagnostics** downloads a report, and **Help → Logs** shows what happens right now. With Docker,
-`docker logs multisendspin` has the same. Read a report before you share it: it names your devices and addresses.
+`docker logs multisendspin` has the same. Read both before you share them: the report leaves out IP addresses but names your
+rooms and devices, and the logs contain addresses, too.
 Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/issues).
 
 ## Back up and restore
@@ -108,15 +110,16 @@ Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/i
 sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
 ```
 
-To restore, stop the program first, because it would overwrite the files. This replaces the current settings:
+To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup:
 
 ```bash
 docker compose down
-sudo rm -r mss-config
+sudo mv mss-config mss-config.old
 sudo tar xzf mss-backup.tar.gz
 docker compose up -d
 ```
 
+- Delete `mss-config.old` once everything works. On a new computer it does not exist, so leave out the line with `mv`.
 - **Keep the backup private.** `mqtt.yaml` contains the password of the broker as plain text, and the compose file that of
   the web interface.
 - On a new computer, use the same USB ports if you can. Sound cards and boards without a serial number are recognized by

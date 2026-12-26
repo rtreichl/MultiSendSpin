@@ -5238,10 +5238,7 @@ async function removeTriggerSink(boardId, channel, sinkName) {
 const appAddTriggerSink = addTriggerSink;
 const appRemoveTriggerSink = removeTriggerSink;
 
-// Resolve an off-delay to a value the API will accept. An empty or non-numeric input
-// parses to NaN, which JSON.stringify writes as null - the API then rejects the whole
-// request because offDelaySeconds is a non-nullable int, so the sink assignment is lost
-// too. Fall back to the last saved delay instead of failing the save.
+// Resolves what was typed to a delay the API accepts. An empty field means the last saved one.
 function coerceOffDelay(rawValue, fallback) {
     const parsed = parseInt(rawValue, 10);
     if (Number.isFinite(parsed)) {

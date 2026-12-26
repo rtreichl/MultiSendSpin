@@ -33,7 +33,7 @@ These settings go under `environment` in the compose file. Everything else is se
 | `WEB_PASSWORD` | none | Password for the web interface, with any user name |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 | `RESET_SINKS` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. `false` switches it off |
-| `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds. Only counts until you change the buffer in the web interface |
+| `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds in steps of 5. Only counts until you change the buffer in the web interface |
 
 GPIO needs another line in the compose file, see the comments there.
 
