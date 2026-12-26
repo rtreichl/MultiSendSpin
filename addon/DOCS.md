@@ -10,7 +10,7 @@ Needs Music Assistant 2.11.2 or later.
 3. The players appear in Music Assistant within a minute. Group them there to play in several rooms.
 
 A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround profile under
-**Settings → Sound Cards**, then create one zone per room under **Settings → Custom Sinks**.
+**Settings → Sound cards**, then create one zone per room with **Zones → Split sound card**.
 
 ## Options
 
@@ -23,7 +23,7 @@ A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround prof
 ## Relay boards
 
 Amplifiers can be switched with USB relay boards (FTDI, HID, Modbus and LCUS) or the GPIO of a Raspberry Pi, see
-**Settings → 12V Triggers**. All relays are off when the add-on starts and ends, unless you choose otherwise there.
+**Relays**. All relays are off when the add-on starts and ends, unless you choose otherwise there.
 Adding a board switches all of its relays off. Never connect 12 V to a GPIO pin.
 After a crash, the relays go off when the add-on starts again. Switch on **Watchdog** so that this happens by itself.
 
@@ -41,7 +41,7 @@ Assistant again, choose **Trust new server**. Do not add a microphone.
 
 ## MQTT
 
-Enter your MQTT broker under **Settings → System**, `localhost` for the Mosquitto add-on, with a Home Assistant user that
+Enter your MQTT broker under **Settings → Home Assistant (MQTT)**, `localhost` for the Mosquitto add-on, with a Home Assistant user that
 you create only for this. Home Assistant then
 finds a device "MultiSendSpin" with a restart button, the version, every relay and what is wrong with players and relay
 boards. Everybody who can write to the broker can switch relays, too. The connection is not encrypted.
@@ -52,4 +52,5 @@ boards. Everybody who can write to the broker can switch relays, too. The connec
   at the same time, they would use the same outputs.
 - Only Home Assistant can open the web interface, unless you set a `password`. That one travels unencrypted, so choose
   one that you use nowhere else.
+- The web interface follows the language of your browser. **Settings → Language** changes it.
 - Volume buttons on USB devices are not supported.

@@ -11,6 +11,7 @@ interface.
 - Finds sound cards again after unplugging and continues the music
 - Shows on one page which sound card, output, relay and amplifier belong together
 - Tells Home Assistant over MQTT about relays and faults, and can be restarted and updated from there
+- Speaks English and German, on the phone and on the computer, light or dark
 
 Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 
@@ -33,16 +34,16 @@ To update by hand, run `docker compose pull && docker compose up -d`.
 Add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store and install MultiSendSpin. Its
 documentation is in [addon/DOCS.md](addon/DOCS.md).
 
-## Setup page
+## Overview page
 
-**Setup** in the header shows how everything is connected: the program, sound cards and relay boards, outputs with their
+**Overview** shows how everything is connected: the program, sound cards and relay boards, outputs with their
 channels and players, relays or GPIO pins, and the amplifiers. Green is in use, dashed red is missing. Select a box to
 change it. `http://HOST:8096/#setup` opens the page directly.
 
 ## Home Assistant over MQTT
 
-Enter the IP address of your MQTT broker under **Settings → System**; names that end in `.local` do not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its
-MQTT integration uses the same broker:
+Enter the IP address of your MQTT broker under **Settings → Home Assistant (MQTT)**; names that end in `.local` do
+not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its MQTT integration uses the same broker:
 
 | Entity | Meaning |
 |---|---|
@@ -64,6 +65,18 @@ without music. If the new version does not work, the old one comes back and **Up
 Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
 not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text. Use a user of its own for it. If the
 address or port of the broker changes, the password has to be entered again, so that nobody can have it sent elsewhere.
+
+## Languages
+
+The web interface follows the language of the browser. **Settings → Language** changes it for this browser. The logs and
+the names in Home Assistant are English.
+
+To add a language:
+
+1. Copy `wwwroot/translations/en.json` to a file named after the language, such as `fr.json`, and translate the values.
+   Leave the keys and everything in braces, such as `{name}`, as they are. The `server` part has the messages of the program.
+2. Add the language to `LANGUAGES` at the top of `wwwroot/js/i18n.js`.
+3. Run `bash tests/check.sh`. It names every text that is missing or has other placeholders.
 
 ## Known limits
 

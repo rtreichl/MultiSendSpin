@@ -1,0 +1,18 @@
+configuration:
+  log_level:
+    name: Umfang der Logs
+    description: >-
+      Wie ausführlich das Add-on mitschreibt. Mit „debug“ steht am meisten
+      darin, das hilft bei der Fehlersuche.
+  reset_sinks:
+    name: Soundkarten beim Start zurücksetzen
+    description: >-
+      Hält jede Soundkarte beim Start des Add-ons einmal kurz an. Manche Karten
+      nehmen sonst Ton an, bleiben aber stumm. Verstummt eine Karte später,
+      hilft ein Neustart des Add-ons. Lass das an, solange es nicht stört.
+  password:
+    name: Passwort
+    description: >-
+      Damit öffnen andere Geräte in deinem Netz die Oberfläche ohne Home
+      Assistant. Sie brauchen dieses Passwort, der Benutzername ist beliebig.
+      Bleibt das Feld leer, geht es nur über Home Assistant.
