@@ -12,6 +12,9 @@ Needs Music Assistant 2.11.2 or later.
 A card with 5.1 or 7.1 outputs can serve several rooms: choose its surround profile under
 **Settings → Sound cards**, then create one zone per room with **Zones → Split sound card**.
 
+[The guide](https://github.com/rtreichl/MultiSendSpin/blob/main/docs/guide.md) explains rooms, relays and line-in in detail,
+and helps when something does not work.
+
 ## Options
 
 | Option | Default | Meaning |

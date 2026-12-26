@@ -41,7 +41,7 @@ WORKDIR /app
 COPY docker/pulse-system.pa /etc/pulse/system.pa
 COPY docker/pulse-daemon.conf /etc/pulse/daemon.conf
 COPY --chmod=755 docker/entrypoint.sh /entrypoint.sh
-COPY LICENSES.md /app/
+COPY LICENSE LICENSES.md /app/
 COPY wwwroot /app/wwwroot
 COPY --from=build /out/multisendspin /usr/local/bin/
 ARG BUILD_SHA=unknown

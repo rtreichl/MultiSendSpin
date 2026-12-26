@@ -2,8 +2,10 @@
 
 Turns one Linux computer with several sound card outputs into several [Sendspin](https://www.sendspin-audio.com) players for
 [Music Assistant](https://www.music-assistant.io), one per room, all in sync. A Rust rewrite of
-[Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container) with the same web
-interface.
+[Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container), with a web interface
+based on the one from there.
+
+![Players page with three rooms](docs/images/players.png)
 
 - One player per sound card, or per zone of a 5.1 or 7.1 card
 - Switches amplifiers with relay boards when a room plays
@@ -15,11 +17,23 @@ interface.
 
 Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 
+**[The guide](docs/guide.md)** explains rooms, relays and line-in, and helps when something does not work.
+
 ## Set up with Docker
 
 Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its own and run `docker compose up -d`.
 Then open `http://HOST:8096` and follow the wizard. The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
+
+These settings go under `environment` in the compose file. Everything else is set in the web interface.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `WEB_PORT` | `8096` | Port of the web interface |
+| `WEB_PASSWORD` | none | Password for the web interface, with any user name |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `RESET_SINKS` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. `false` switches it off |
+| `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds. Only counts until you change the buffer in the web interface |
 
 GPIO needs another line in the compose file, see the comments there.
 
@@ -40,6 +54,8 @@ documentation is in [addon/DOCS.md](addon/DOCS.md).
 channels and players, relays or GPIO pins, and the amplifiers. Green is in use, dashed red is missing. Select a box to
 change it. `http://HOST:8096/#setup` opens the page directly.
 
+![Overview page with sound cards, zones, relays and amplifiers](docs/images/overview.png)
+
 ## Home Assistant over MQTT
 
 Enter the IP address of your MQTT broker under **Settings → Home Assistant (MQTT)**; names that end in `.local` do
@@ -47,6 +63,7 @@ not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its M
 
 | Entity | Meaning |
 |---|---|
+| Link on the device page | Opens this web interface. Not for the add-on, which is in the sidebar |
 | Running, Version | Whether the program runs, and which version |
 | Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
 | Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
@@ -130,4 +147,4 @@ To update one, in a clone of the fork with the original project as the remote `u
 
 ## License
 
-MIT, see [LICENSES.md](LICENSES.md) for the parts from other projects.
+[MIT](LICENSE). [LICENSES.md](LICENSES.md) lists the parts from other projects.

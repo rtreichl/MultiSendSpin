@@ -1,0 +1,124 @@
+# Using MultiSendSpin
+
+For everybody who has MultiSendSpin running and wants music in several rooms. To install it, see the
+[README](../README.md) or, for the Home Assistant add-on, its [documentation](../addon/DOCS.md).
+
+- [Set up the rooms](#set-up-the-rooms)
+- [Switch amplifiers](#switch-amplifiers)
+- [Play a turntable or another line-in](#play-a-turntable-or-another-line-in)
+- [When something does not work](#when-something-does-not-work)
+- [Back up and restore](#back-up-and-restore)
+
+## Set up the rooms
+
+A **player** is a room in Music Assistant. It plays on an **output**: a whole sound card, or a **zone**, which is a part
+of one. The wizard leads through all of this on the first visit. You can start it again under **Settings → Setup wizard**.
+
+![Players page with three rooms](images/players.png)
+
+### One room per sound card
+
+1. Open **Players → Add Player**.
+2. Enter the name of the room, choose the output and a low **Volume at startup**.
+3. The player appears in Music Assistant within a minute. Start the music there.
+
+### Several rooms on one 5.1 or 7.1 card
+
+A 7.1 card has four stereo jacks, so it can serve four stereo rooms, or up to eight in mono.
+
+1. **Turn the amplifiers down.** After the next step, a player that uses the whole card may play from every jack.
+2. Under **Settings → Sound cards**, open the card and choose a profile such as "Analog Surround 7.1 Output".
+   Another profile replaces the outputs of the card, so players that use it stop until you choose a new output.
+3. Under **Zones → Split sound card**, choose the card and one pair of channels per room. **Quick setup** creates the
+   stereo pairs in one go. For a room with a single speaker, choose **Mono**: it gets left and right mixed.
+4. Find out which jack belongs to which zone: select the loudspeaker symbol of a zone and listen.
+   **The test tone ignores the volume of the player**, so start with the amplifier turned down.
+5. Add a player for each zone, as above.
+
+Choose the LFE channel last. Some cards send only the bass to it.
+
+### All rooms in sync
+
+Group the players in Music Assistant. If one room is late because its amplifier or its speakers take time, such as a TV
+or a soundbar, open **Player Details** of that player and raise **Delay of the amp** until it fits.
+
+## Switch amplifiers
+
+A relay can turn on an amplifier when music starts in its room, and off again afterwards.
+
+![Relays page with an amplifier board](images/relays.png)
+
+1. Under **Relays**, switch on **Relay control** and choose **Add Relay Board**. **This switches all relays of the board
+   off.** For the 4-relay board from Denkovi choose exactly that model, otherwise the wrong relays switch.
+2. Find the right relay with **On** and **Off**.
+3. Choose the zones it powers. It goes on when the first of them plays, and off after the last one stops.
+
+| Setting | Meaning |
+|---|---|
+| Turn on after | Waits before the relay goes on. Leave it at 0, unless the amplifier must not go on for short sounds |
+| Turn off after | Keeps the amplifier on during pauses, 60 seconds by default |
+| Always on | Holds the relay on, whatever plays. Afterwards it goes off again after the time above, if nothing plays. It is forgotten when the program stops |
+| When the program starts, When it stops | What all relays of the board do then. GPIO relays always start off |
+
+- **Never assign the relay that powers the sound card itself.** Without power there is no sound card, so its player never
+  plays and the relay never goes on. Choose **All on** for the start of the program instead, or keep the card powered.
+- Never connect 12 V to a GPIO pin.
+
+## Play a turntable or another line-in
+
+1. On the **Players** page, open **Line-in sources** and add the input. If it is missing, choose a profile with an input
+   under **Settings → Sound cards**.
+2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
+
+**Do not add a microphone.** Nobody checks who answers when you add an input, so somebody in your network could pretend to
+be Music Assistant and listen. Afterwards the input only accepts that same server.
+
+## When something does not work
+
+**Overview** shows at a glance what is missing: dashed red boxes are unplugged or do not answer.
+
+![Overview page with sound cards, zones, relays and amplifiers](images/overview.png)
+
+| Problem | Likely cause | What to do |
+|---|---|---|
+| The player plays, but there is no sound | The amplifier has no power, or it is connected to another jack | Look at **Relays** whether its relay is on, then play the test tone of each zone |
+| There is no sound from a card that accepts everything | Some cards stay silent until they are reset | Leave `RESET_SINKS` on, it is by default. Restart the program |
+| **Sound card missing** | It is unplugged or has no power | Plug it into the same USB port. The player continues by itself |
+| The sound card has power and is still missing | Docker does not pass it on | Compare your compose file with [the current one](../docker/docker-compose.yml): `/dev/snd` and the rule for sound cards |
+| A zone shows **Error** | The card has a profile without these channels | Choose the surround profile again, then **Reload** in the menu of the zone |
+| **Looking for Music Assistant** | It is not running or in another network | Both need the same network, and Docker needs `network_mode: host`. Or enter **Server URL** in the player: `ws://ADDRESS:8927/sendspin` |
+| The first second of the music is missing | The amplifier needs a moment after it gets power | Raise **Turn off after**, so that it stays on during pauses. **Always on** avoids it completely |
+| The amplifier stays on after the music | **Turn off after** has not passed, or **Always on** is set | Wait for that time, then look at **Relays** |
+| The relay board is not found | Another program or container uses it, or Docker does not pass it on | Stop the other program, for example the C# version. Then compare your compose file with the current one |
+| One room is late | Its amplifier or speakers take time | Raise **Delay of the amp** for it |
+| The sound stutters | The computer or the Wi-Fi is too slow | Choose FLAC with 48 kHz as the audio format |
+| Nothing appears in Home Assistant | Its MQTT integration uses another broker | Enter the same address under **Settings → Home Assistant (MQTT)**, as an IP address |
+
+Still stuck? **Help → Diagnostics** downloads a report, and **Help → Logs** shows what happens right now. With Docker,
+`docker logs multisendspin` has the same. Read a report before you share it: it names your devices and addresses.
+Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/issues).
+
+## Back up and restore
+
+**Add-on:** the backups of Home Assistant contain all settings.
+
+**Docker:** all settings are in the folder `mss-config` next to the compose file. In that folder's parent:
+
+```bash
+sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
+```
+
+To restore, stop the program first, because it would overwrite the files. This replaces the current settings:
+
+```bash
+docker compose down
+sudo rm -r mss-config
+sudo tar xzf mss-backup.tar.gz
+docker compose up -d
+```
+
+- **Keep the backup private.** `mqtt.yaml` contains the password of the broker as plain text, and the compose file that of
+  the web interface.
+- On a new computer, use the same USB ports if you can. Sound cards and boards without a serial number are recognized by
+  their port.
+- Do not run the same settings on two computers at once. Music Assistant and Home Assistant would take them for one.
