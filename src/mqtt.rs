@@ -237,10 +237,7 @@ impl Mqtt {
                     match reaction {
                         Reaction::Nothing => {}
                         Reaction::Clear => clear(message.topic).await?,
-                        // Not here, so that a slow relay board does not hold up everything else.
-                        reaction => {
-                            tokio::spawn(obey(app.clone(), reaction));
-                        }
+                        reaction => obey(app, reaction),
                     }
                     continue;
                 }
@@ -298,18 +295,23 @@ fn explain(error: &rumqttc::ConnectionError) -> String {
     }
 }
 
-async fn obey(app: Arc<App>, reaction: Reaction) {
+/// Only starts what takes time, so that a slow relay board does not hold up everything else.
+fn obey(app: &Arc<App>, reaction: Reaction) {
+    let app = app.clone();
     match reaction {
         Reaction::Restart => {
             tracing::info!("Home Assistant asks for a restart");
-            app.restart().await;
+            tokio::spawn(async move { app.restart().await });
         }
-        Reaction::Update => app.updates.install(&app.env).await,
-        Reaction::Hold { board, channel, on } => {
-            if let Err(error) = app.triggers.hold(&board, channel, on).await {
-                tracing::warn!("Relay {channel} of board '{board}': {error}");
+        Reaction::Update => {
+            tokio::spawn(async move { app.updates.install(&app.env).await });
+        }
+        Reaction::Hold { board, channel, on } => match app.triggers.hold(&board, channel, on) {
+            Ok(switched) => {
+                tokio::spawn(switched);
             }
-        }
+            Err(error) => tracing::warn!("Relay {channel} of board '{board}': {error}"),
+        },
         Reaction::Clear | Reaction::Nothing => {}
     }
 }
@@ -912,6 +914,34 @@ mod tests {
             Reaction::Nothing
         );
         assert_eq!(command("button", "restart", ""), Reaction::Nothing);
+    }
+
+    // One worker, because it starts the newest task first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_last_relay_command_counts() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        app.triggers.set_enabled(true).await.unwrap();
+        let (id, kind) = ("MOCK001".to_string(), crate::config::BoardType::Ftdi);
+        app.triggers
+            .add(Some(id), None, kind, 8, None)
+            .await
+            .unwrap();
+        for commands in [[true, false], [false, true]] {
+            let commanded = app.clone();
+            tokio::spawn(async move {
+                for on in commands {
+                    let (board, channel) = ("MOCK001".into(), 1);
+                    obey(&commanded, Reaction::Hold { board, channel, on });
+                }
+            })
+            .await
+            .unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let status = app.triggers.status(|_| String::new());
+            let relay = &status["boards"][0]["triggers"][0];
+            assert_eq!(relay["isOverridden"], commands[1], "{commands:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

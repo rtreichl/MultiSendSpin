@@ -255,7 +255,7 @@ async fn hold(
     Path((id, channel)): Path<(String, u8)>,
     Body(body): Body<Switch>,
 ) -> Result<Json<Value>> {
-    app.triggers.hold(&id, channel, body.on).await?;
+    app.triggers.hold(&id, channel, body.on)?.await;
     let state = if body.on { "engaged" } else { "released" };
     Ok(Json(json!({
         "success": true,

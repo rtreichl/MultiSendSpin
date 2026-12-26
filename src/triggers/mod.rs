@@ -830,8 +830,14 @@ impl Triggers {
         Ok(())
     }
 
-    /// Holds a relay on, whatever plays.
-    pub async fn hold(self: &Arc<Self>, id: &str, channel: u8, on: bool) -> Result<()> {
+    /// Holds a relay on, whatever plays. The last call counts, in whatever order the results are
+    /// awaited. They only switch the relay.
+    pub fn hold(
+        self: &Arc<Self>,
+        id: &str,
+        channel: u8,
+        on: bool,
+    ) -> Result<impl std::future::Future<Output = ()>> {
         let trigger = self.board(id)?.trigger(channel);
         self.connected_channel(id, channel, |state| {
             if on {
@@ -849,8 +855,8 @@ impl Triggers {
             "Relay {channel} of board '{id}' is {}",
             if on { "held on" } else { "released" }
         );
-        self.changed().await;
-        Ok(())
+        let this = self.clone();
+        Ok(async move { this.changed().await })
     }
 
     fn connected_channel(
@@ -1236,8 +1242,8 @@ mod tests {
 
         let again = Arc::new(Triggers::new(&dir, true));
         again.apply().await;
-        again.hold(&id, 3, true).await.unwrap();
-        assert!(again.hold(&id, 4, true).await.is_err());
+        again.hold(&id, 3, true).unwrap().await;
+        assert!(again.hold(&id, 4, true).is_err());
         let status = again.board_status(&id, |sink| sink.into()).unwrap();
         assert_eq!(status["isConnected"], true);
         assert_eq!(status["channelCount"], 3);
@@ -1267,7 +1273,7 @@ mod tests {
     #[tokio::test]
     async fn a_board_that_returns_gets_its_relays_back() {
         let (_, triggers) = with_board("replug").await;
-        triggers.hold("MOCK001", 3, true).await.unwrap();
+        triggers.hold("MOCK001", 3, true).unwrap().await;
         assert_eq!(written(&triggers), Some(0b100));
 
         plug(&triggers, Vec::new());
@@ -1308,11 +1314,11 @@ mod tests {
         triggers.apply().await;
         assert_eq!(written(&triggers), Some(1));
         // Held on: the end of playback does not matter until it is released.
-        triggers.hold("MOCK001", 1, true).await.unwrap();
+        triggers.hold("MOCK001", 1, true).unwrap().await;
         triggers.sync(play(&[]));
         triggers.apply().await;
         assert_eq!(written(&triggers), Some(1));
-        triggers.hold("MOCK001", 1, false).await.unwrap();
+        triggers.hold("MOCK001", 1, false).unwrap().await;
         assert_eq!(written(&triggers), Some(0));
 
         triggers.test("MOCK001", 8, true).await.unwrap();
