@@ -2,6 +2,7 @@
 //! finds everything by itself (MQTT discovery).
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use rumqttc::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 
 use crate::app::App;
@@ -201,7 +203,10 @@ impl Mqtt {
             }
         };
         let talk = async {
-            if let Err(error) = self.talk(app, &id, &client, connected, commands).await {
+            if let Err(error) = self
+                .talk(app, settings, &id, &client, connected, commands)
+                .await
+            {
                 tracing::error!("MQTT stopped: {error}");
             }
         };
@@ -219,6 +224,7 @@ impl Mqtt {
     async fn talk(
         &self,
         app: &Arc<App>,
+        settings: &Settings,
         id: &str,
         client: &AsyncClient,
         connected: watch::Receiver<u32>,
@@ -226,6 +232,7 @@ impl Mqtt {
     ) -> std::result::Result<(), ClientError> {
         let mut sent = Messages::new();
         let mut greeted = 0;
+        let mut url = None;
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let clear = |topic: String| client.publish(topic, QoS::AtLeastOnce, true, "");
@@ -249,10 +256,17 @@ impl Mqtt {
             let connection = *connected.borrow();
             if connection != greeted {
                 sent.clear();
+                // As an add-on, only Home Assistant itself can open the web interface.
+                if !app.env.haos {
+                    url = own_address(&settings.host, settings.port)
+                        .await
+                        .map(|ip| format!("http://{ip}:{}", app.env.port));
+                }
             }
             let now = messages(
                 id,
                 &app.env.version,
+                url.as_deref(),
                 app.updates.status().as_ref(),
                 &app.players.views(app),
                 &app.triggers.status(|sink| app.devices.label(sink)),
@@ -280,6 +294,23 @@ impl Mqtt {
             }
         }
     }
+}
+
+/// The address of this computer in the network of the broker. Nothing is sent to find it out.
+/// shortcut: in a Docker network of its own, it is the address of the container. Offer a setting for
+/// it when somebody runs it without `network_mode: host`.
+async fn own_address(broker: &str, port: u16) -> Option<IpAddr> {
+    // A broker on this computer does not tell. The other address is one that nobody has.
+    for (host, port) in [(broker, port), ("192.0.2.1", 9)] {
+        let socket = UdpSocket::bind("0.0.0.0:0").await.ok()?;
+        if socket.connect((host, port)).await.is_ok() {
+            let own = socket.local_addr().ok()?.ip();
+            if !own.is_loopback() {
+                return Some(own);
+            }
+        }
+    }
+    None
 }
 
 fn explain(error: &rumqttc::ConnectionError) -> String {
@@ -341,24 +372,29 @@ fn relay_object(board: &Value, channel: &Value) -> String {
 fn messages(
     id: &str,
     version: &str,
+    url: Option<&str>,
     update: Option<&update::Status>,
     players: &[Value],
     triggers: &Value,
 ) -> Messages {
     let base = base(id);
     let mut messages = Messages::from([(availability(id), "online".to_string())]);
+    let mut device = json!({
+        "identifiers": [id],
+        "name": "MultiSendSpin",
+        "model": "Multi-Room Audio",
+        "sw_version": version,
+    });
+    if let Some(url) = url {
+        device["configuration_url"] = url.into();
+    }
     // `part` tells the entities apart that belong to the same thing.
     let mut entity = |component: &str, object: &str, part: &str, name: &str, more: Value| {
         let mut config = json!({
             "name": name,
             "unique_id": format!("{id}_{object}{part}"),
             "availability_topic": availability(id),
-            "device": {
-                "identifiers": [id],
-                "name": "MultiSendSpin",
-                "model": "Multi-Room Audio",
-                "sw_version": version,
-            },
+            "device": device,
             "origin": { "name": "MultiSendSpin", "sw_version": version },
         });
         for (key, value) in more.as_object().into_iter().flatten() {
@@ -611,6 +647,7 @@ mod tests {
         messages(
             ID,
             "1.2.0",
+            None,
             Some(&update::Status::default()),
             &players,
             &triggers(),
@@ -641,6 +678,28 @@ mod tests {
             .unwrap()
             .to_string();
         serde_json::from_str(&messages[&topic]).unwrap()
+    }
+
+    #[test]
+    fn the_device_links_to_the_web_interface() {
+        let link = |url| {
+            let messages = messages(ID, "1.2.0", url, None, &[], &json!({ "boards": [] }));
+            config(&messages, "button", "restart")["device"].clone()
+        };
+        let url = "http://192.0.2.7:8096";
+        assert_eq!(link(Some(url))["configuration_url"], url);
+        // Home Assistant refuses the whole message if there is no address in it.
+        assert!(link(None).get("configuration_url").is_none());
+    }
+
+    #[tokio::test]
+    async fn the_own_address_is_one_that_others_can_open() {
+        assert_eq!(
+            own_address("127.0.0.1", 1883).await,
+            own_address("localhost", 1883).await
+        );
+        let own = own_address("127.0.0.1", 1883).await;
+        assert!(own.is_none_or(|address| !address.is_loopback()), "{own:?}");
     }
 
     #[test]
@@ -783,6 +842,7 @@ mod tests {
                 ID,
                 "1",
                 None,
+                None,
                 &[player("bad", state_name, error)],
                 &triggers(),
             );
@@ -834,7 +894,7 @@ mod tests {
     fn an_update_can_only_be_installed_where_that_works() {
         let mut status = update::Status::default();
         let of = |status: Option<&update::Status>| {
-            messages(ID, "1.2.0", status, &[], &json!({ "boards": [] }))
+            messages(ID, "1.2.0", None, status, &[], &json!({ "boards": [] }))
         };
         let messages = of(Some(&status));
         assert!(config(&messages, "update", "update")["command_topic"].is_null());
@@ -876,6 +936,7 @@ mod tests {
         let messages = messages(
             ID,
             "1",
+            None,
             Some(&update::Status {
                 installable: true,
                 ..Default::default()

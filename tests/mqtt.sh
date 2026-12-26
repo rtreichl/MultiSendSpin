@@ -54,6 +54,8 @@ device=$(kept | grep -o 'multisendspin_[0-9a-f]*' | head -1)
 base=multisendspin/$device
 check "announces itself" topic "$base/availability" online
 check "announces a restart button" topic "homeassistant/button/$device/restart/config" "$base/restart/set"
+own=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $program)
+check "links to the web interface" topic "homeassistant/button/$device/restart/config" "\"configuration_url\":\"http://$own:8096\""
 check "reports a player without server" topic "/player_sendspin-" ON
 check "says why" topic "/attributes" "Cannot connect to Music Assistant at 127.0.0.1"
 check "reports the relay" topic "$base/relay_HID_QAAMZ_2 " OFF

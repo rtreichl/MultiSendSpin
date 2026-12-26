@@ -78,6 +78,7 @@ inside "$api/mqtt -X PUT -H 'Content-Type: application/json' -d '{\"enabled\":tr
 check "connects to Home Assistant over MQTT" within 10 inside "$api/mqtt | grep -q '\"connected\":true'"
 id=multisendspin/multisendspin_$(inside "sed -n 's/^instance_id: \(.\{8\}\).*/\1/p' /data/mqtt.yaml")
 check "leaves updates to Home Assistant" sh -c "docker exec $name-broker mosquitto_sub -t '#' -v -W 1 | grep restart/config && ! docker exec $name-broker mosquitto_sub -t 'homeassistant/update/#' -W 1 | grep ."
+check "gives no address, because only Home Assistant can open it" sh -c "! docker exec $name-broker mosquitto_sub -t '#' -v -W 1 | grep configuration_url"
 docker exec $name-broker mosquitto_pub -t $id/restart/set -m PRESS
 check "a restart is left to the Supervisor" within 10 host 'grep -q token /tmp/restart'
 check "and the program waits for it" inside "$api/health"
