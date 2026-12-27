@@ -281,6 +281,68 @@ test('player refresh keeps keyboard focus and the pending slider value on the sa
     assert.equal(document.activeElement.id, 'addPlayerButton');
 });
 
+test('player controls leave the tab order during an outage and are restored on recovery', async t => {
+    const ui = await showEverything(t);
+    const { document } = ui;
+    const cardControls = () => [...document.querySelectorAll('.player-card button, .player-card input')];
+    const slider = () => document.querySelector('.volume-slider');
+    const banner = document.getElementById('reconnect-banner-text');
+    ui.checkStartupAndRecover = async () => {};
+    ui.console.error = () => {};
+    let mutes = 0;
+    ui.togglePlayerMute = () => { mutes++; };
+
+    slider().focus();
+    // SignalR can already be retrying while the cards still work over HTTP.
+    ui.eval('startupComplete = true; serverAvailable = false');
+    ui.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await ui.refreshStatus();
+    assert.equal(document.activeElement, banner, 'an unavailable player hands focus to the reconnect message');
+    assert.ok(cardControls().every(control => control.matches(':disabled')));
+    slider().focus();
+    assert.equal(document.activeElement, banner);
+
+    ui.renderPlayers();
+    assert.ok(cardControls().every(control => control.matches(':disabled')), 'a refresh cannot bring back offline controls');
+    document.querySelector('.card-mute-toggle').click();
+    assert.equal(mutes, 0);
+    assert.equal(document.getElementById('addPlayerButton').disabled, false, 'unrelated toolbar controls are unchanged');
+
+    ui.fetch = async () => ({ ok: true, json: async () => ({ players: [player] }) });
+    await ui.refreshStatus();
+    assert.ok(cardControls().every(control => !control.disabled));
+    assert.equal(document.activeElement.id, 'connection-status');
+    slider().focus();
+    assert.equal(document.activeElement, slider());
+    document.querySelector('.card-mute-toggle').click();
+    assert.equal(mutes, 1);
+});
+
+test('dismissing Add Player returns focus to the button that opened it', async t => {
+    const ui = await loadUI(t);
+    const { document } = ui;
+    ui.eval(read('lib/bootstrap/bootstrap.bundle.min.js'));
+    ui.fetch = async path => ({ ok: true, json: async () => path.endsWith('/devices') ? { devices: [] } : {} });
+    const trigger = document.getElementById('addPlayerButton');
+    const modal = document.getElementById('playerModal');
+    const event = name => new Promise(resolve => modal.addEventListener(name, resolve, { once: true }));
+
+    for (const dismiss of [
+        () => modal.dispatchEvent(new ui.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+        () => modal.querySelector('.modal-footer [data-bs-dismiss="modal"]').click()
+    ]) {
+        trigger.focus();
+        const shown = event('shown.bs.modal');
+        trigger.click();
+        await shown;
+        assert.ok(modal.contains(document.activeElement));
+        const hidden = event('hidden.bs.modal');
+        dismiss();
+        await hidden;
+        assert.equal(document.activeElement, trigger);
+    }
+});
+
 test('an unplugged player output stays assigned when editing other settings', async t => {
     const ui = await showEverything(t);
     const { document } = ui;
@@ -374,6 +436,35 @@ test('every relay row says which relay it is and whether it is on', async t => {
     ui.updateChannelState('HID:X', 1, true);
     assert.match(row().querySelector('.relay-state').textContent, /^On$/);
     assert.equal(ui.document.activeElement.id, button.id, 'the keyboard stays where it was');
+});
+
+test('a disconnected relay disables both manual switching controls and keeps its configuration editable', async t => {
+    const ui = await showEverything(t);
+    const { document } = ui;
+    const override = () => document.getElementById('trigger-override-HID_X-1');
+    const switchButtons = () => [...document.querySelectorAll('.relay-switch button')];
+    const requests = [];
+    ui.showAlert = () => {};
+    ui.fetch = async (path, options) => {
+        requests.push([path, JSON.parse(options.body)]);
+        return { ok: true };
+    };
+
+    ui.eval('triggersData.boards[0].isConnected = false; renderTriggers()');
+    assert.ok(switchButtons().every(control => control.disabled));
+    assert.equal(override().disabled, true);
+    override().click();
+    assert.deepEqual(requests, []);
+    assert.equal(document.getElementById('trigger-delay-HID_X-1').disabled, false);
+
+    ui.eval('triggersData.boards[0].isConnected = true; renderTriggers()');
+    assert.ok(switchButtons().every(control => !control.disabled));
+    assert.equal(override().disabled, false);
+    override().click();
+    assert.deepEqual(requests, [['./api/triggers/boards/HID%3AX/1/override', { on: true }]]);
+
+    ui.eval('triggersData.enabled = false; renderTriggers()');
+    assert.equal(override().disabled, true, 'the master relay switch still controls availability');
 });
 
 test('line-in status survives player refresh, warns about microphones and is removed when collapsed', async t => {
@@ -1263,11 +1354,35 @@ test('a failure says why, in the chosen language', async t => {
     assert.match(ui.t('relays.load_failed_because', { error: 'Failed to fetch' }), /MultiSendSpin antwortet nicht/);
 });
 
+test('the wizard exposes the current step and focuses its heading when moving forward and back', async t => {
+    const ui = await loadUI(t);
+    const { document } = ui;
+    const dialog = document.getElementById('onboardingWizard');
+    ui.bootstrap.Modal = class { show() { dialog.dispatchEvent(new ui.Event('shown.bs.modal')); } };
+    ui.fetch = async () => ({ ok: true, json: async () => ({ cards: [], devices: [], sinks: [] }) });
+    const check = (step, heading) => {
+        const current = document.querySelectorAll('#wizardProgress [aria-current="step"]');
+        assert.equal(current.length, 1);
+        assert.equal(current[0].querySelector('.wizard-step-label').textContent, ui.t(step));
+        assert.equal(document.activeElement.textContent.trim(), ui.t(heading));
+        assert.equal(document.activeElement.tabIndex, -1, 'step headings are focusable without adding a tab stop');
+    };
+
+    await ui.eval('Wizard.init()');
+    await ui.eval('Wizard.show()');
+    check('wizard.step_welcome', 'wizard.welcome');
+    await ui.eval('Wizard.nextStep()');
+    check('wizard.step_identify', 'wizard.identify_title');
+    await ui.eval('Wizard.prevStep()');
+    check('wizard.step_welcome', 'wizard.welcome');
+});
+
 test('the assistant marks the relay step once it knows the boards', async t => {
     const ui = await loadUI(t);
     ui.fetch = async () => ({ ok: true, json: async () => ({ boards: [board] }) });
     await ui.eval('Wizard.currentStep = Wizard.STEPS.findIndex(step => step.id === "triggers"); Wizard.renderProgress(); Wizard.renderStep()');
-    assert.match(ui.document.querySelector('.wizard-step.active').textContent, /Relays/);
+    assert.match(ui.document.querySelector('.wizard-step[aria-current="step"]').textContent, /Relays/);
+    assert.equal(ui.document.activeElement.textContent, ui.t('wizard.relays_title'));
 });
 
 // These never reach the web UI: logs, the report, Home Assistant, PulseAudio's own answers and names of things.

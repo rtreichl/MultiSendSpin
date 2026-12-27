@@ -137,7 +137,8 @@ const Wizard = {
         await this.loadExistingCustomSinks();
 
         this.renderProgress();
-        this.renderStep();
+        await this.renderStep(false);
+        document.getElementById('onboardingWizard').addEventListener('shown.bs.modal', () => this.focusStep(), { once: true });
         this.modal.show();
     },
 
@@ -206,7 +207,7 @@ const Wizard = {
                 this.currentStep--;
             }
             this.renderProgress();
-            this.renderStep();
+            return this.renderStep();
         }
     },
 
@@ -219,7 +220,7 @@ const Wizard = {
         if (this.currentStep < this.STEPS.length - 1) {
             this.currentStep++;
             this.renderProgress();
-            this.renderStep();
+            await this.renderStep();
         } else {
             // Complete wizard
             await this.complete();
@@ -268,18 +269,18 @@ const Wizard = {
             else if (actualIndex === this.currentStep) stateClass = 'active';
 
             return `
-                <div class="wizard-step ${stateClass}">
-                    <div class="wizard-step-indicator">
+                <li class="wizard-step ${stateClass}" ${stateClass === 'active' ? 'aria-current="step"' : ''}>
+                    <div class="wizard-step-indicator" aria-hidden="true">
                         ${actualIndex < this.currentStep ? '<i class="fas fa-check"></i>' : displayIndex + 1}
                     </div>
                     <div class="wizard-step-label">${th(step.title)}</div>
-                </div>
+                </li>
             `;
         }).join('');
     },
 
     // Render current step content
-    async renderStep() {
+    async renderStep(focus = true) {
         const step = this.STEPS[this.currentStep];
         const content = document.getElementById('wizardContent');
         const prevBtn = document.getElementById('wizardPrev');
@@ -309,11 +310,12 @@ const Wizard = {
                 if (this.cards.length === 0) {
                     await this.loadCards();
                 }
+                if (step !== this.STEPS[this.currentStep]) return;
                 // Skip cards step if no multi-profile cards
                 if (!this.hasMultiProfileCards()) {
                     this.currentStep++;
                     this.renderProgress();
-                    await this.renderStep();
+                    await this.renderStep(focus);
                     return;
                 }
                 content.innerHTML = this.renderCards();
@@ -333,11 +335,12 @@ const Wizard = {
                 break;
             case 'triggers':
                 await this.loadTriggerBoards();
+                if (step !== this.STEPS[this.currentStep]) return;
                 if (this.triggerBoards.length === 0) {
                     // No relay boards configured — skip this step entirely.
                     this.currentStep++;
                     this.renderProgress();
-                    await this.renderStep();
+                    await this.renderStep(focus);
                     return;
                 }
                 this.renderProgress(); // Only now it is known that there are boards.
@@ -346,6 +349,17 @@ const Wizard = {
             case 'complete':
                 content.innerHTML = this.renderComplete();
                 break;
+        }
+        if (focus && step === this.STEPS[this.currentStep]) this.focusStep();
+    },
+
+    focusStep() {
+        const content = document.getElementById('wizardContent');
+        const heading = content.querySelector('h2, h3, h4');
+        if (heading) {
+            content.scrollTop = 0;
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
         }
     },
 

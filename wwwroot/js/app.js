@@ -124,13 +124,14 @@ async function checkVersionAndReload() {
  * @param {boolean} available - Whether the server is reachable
  */
 function setServerAvailable(available) {
-    if (serverAvailable === available) return; // No change
+    const playersContainer = document.getElementById('players-container');
+    if (serverAvailable === available && playersContainer.classList.contains('server-unavailable') === !available) return;
     serverAvailable = available;
 
-    const playersContainer = document.getElementById('players-container');
     const banner = document.getElementById('reconnect-banner');
     const bannerText = document.getElementById('reconnect-banner-text');
     const elapsedEl = document.getElementById('reconnect-elapsed');
+    const focusWasInBanner = document.activeElement === bannerText;
 
     if (!available) {
         // Server went away — reset startup tracking so restart shows progress
@@ -142,7 +143,12 @@ function setServerAvailable(available) {
             bannerText.textContent = gracefulShutdown
                 ? t('server_state.stopping')
                 : t('server_state.unavailable');
+            if (playersContainer.contains(document.activeElement)) bannerText.focus({ preventScroll: true });
         }
+        for (const toggle of playersContainer.querySelectorAll('[data-bs-toggle="dropdown"].show')) {
+            bootstrap.Dropdown.getInstance(toggle)?.hide();
+        }
+        updatePlayerControls(playersContainer);
         updateReconnectElapsed(); // Start elapsed timer
     } else {
         // Server is back
@@ -150,6 +156,7 @@ function setServerAvailable(available) {
         disconnectedSince = null;
         gracefulShutdown = false;
         playersContainer.classList.remove('server-unavailable');
+        updatePlayerControls(playersContainer);
         banner.classList.remove('visible');
         if (elapsedEl) elapsedEl.textContent = '';
 
@@ -158,6 +165,7 @@ function setServerAvailable(available) {
         if (statusBadge) {
             statusBadge.textContent = t('server_state.connected');
             statusBadge.className = 'badge bg-success me-2';
+            if (focusWasInBanner) statusBadge.focus({ preventScroll: true });
         }
 
         console.log(`Server reconnected after ${downtimeSec}s`);
@@ -853,7 +861,7 @@ async function refreshStatus(force = false, manual = false) {
         if (!startupComplete) return;
 
         // Mark server as unavailable (only on polling failures, not forced refresh)
-        if (!force && serverAvailable) {
+        if (!force) {
             setServerAvailable(false);
         }
     } finally {
@@ -1026,7 +1034,7 @@ async function refreshDevices(currentDeviceId = null) {
 }
 
 // Open the modal in Add mode
-async function openAddPlayerModal() {
+async function openAddPlayerModal(opener = document.getElementById('addPlayerButton')) {
     isModalOpen = true;
 
     // Reset form
@@ -1046,13 +1054,13 @@ async function openAddPlayerModal() {
     await refreshDevices();
     await refreshFormats(document.getElementById('audioDevice').value, '');
 
-    const modal = new bootstrap.Modal(document.getElementById('playerModal'));
-    modal.show();
-
-    // Reset flag when modal closes
-    document.getElementById('playerModal').addEventListener('hidden.bs.modal', () => {
+    const modalElement = document.getElementById('playerModal');
+    const modal = new bootstrap.Modal(modalElement);
+    modalElement.addEventListener('hidden.bs.modal', () => {
         isModalOpen = false;
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
     }, { once: true });
+    modal.show(opener);
 }
 
 // Open the modal in Edit mode with player data
@@ -1629,6 +1637,13 @@ async function showPlayerStats(name) {
     }
 }
 
+function updatePlayerControls(container) {
+    const disabled = container.classList.contains('server-unavailable');
+    for (const control of container.querySelectorAll('.player-card [data-player-control]')) {
+        control.disabled = disabled;
+    }
+}
+
 // Render players
 function renderPlayers() {
     const container = document.getElementById('players-container');
@@ -1696,6 +1711,7 @@ function renderPlayers() {
         `;
     }).join('');
 
+    updatePlayerControls(container);
     // Attach interaction tracking to all volume sliders
     attachSliderInteractionHandlers();
 
@@ -4688,9 +4704,10 @@ function renderRelay(board, trigger, controlsDisabled) {
     const name = t('relays.channel', { number: channel });
     const isOn = trigger.relayState === 'On';
     const disabled = controlsDisabled ? 'disabled' : '';
+    const switchingDisabled = controlsDisabled || !board.isConnected ? 'disabled' : '';
     const switchTo = (on, text, label) => `
         <button type="button" class="btn btn-outline-secondary" id="relay-${on ? 'on' : 'off'}-${id}" aria-label="${th(label, { number: channel })}"
-                onclick="testTrigger('${boardId}', ${channel}, ${on})" ${controlsDisabled || !board.isConnected ? 'disabled' : ''}>${th(text)}</button>`;
+                onclick="testTrigger('${boardId}', ${channel}, ${on})" ${switchingDisabled}>${th(text)}</button>`;
 
     return `
         <div class="relay-row" role="group" aria-label="${escapeAttr(name)}">
@@ -4715,7 +4732,7 @@ function renderRelay(board, trigger, controlsDisabled) {
             </label>
             <label class="relay-hold form-switch" title="${th('relays.override_hint')}">
                 <input class="form-check-input" type="checkbox" role="switch" id="trigger-override-${id}" aria-label="${th('relays.override_label', { number: channel })}"
-                       ${trigger.isOverridden ? 'checked' : ''} ${disabled} onchange="setChannelOverride('${boardId}', ${channel}, this.checked)">
+                       ${trigger.isOverridden ? 'checked' : ''} ${switchingDisabled} onchange="setChannelOverride('${boardId}', ${channel}, this.checked)">
                 ${th('relays.override')}
             </label>
         </div>

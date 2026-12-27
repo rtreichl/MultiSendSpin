@@ -49,7 +49,7 @@
     <div class="container">
     <div id="reconnect-banner" class="reconnect-banner">
         <div class="spinner-border text-warning" role="status"></div>
-        <span id="reconnect-banner-text">[[server_state.unavailable]]</span>
+        <span id="reconnect-banner-text" tabindex="-1">[[server_state.unavailable]]</span>
         <span class="reconnect-time" id="reconnect-elapsed"></span>
     </div>
 
@@ -79,11 +79,11 @@
             <div class="col-12">
                 <div class="page-head">
                     <h1>[[players.heading]]</h1>
-                    <span id="connection-status" class="badge bg-secondary" role="status">[[server_state.connecting]]</span>
+                    <span id="connection-status" class="badge bg-secondary" role="status" tabindex="-1">[[server_state.connecting]]</span>
                     <button class="btn btn-outline-secondary" onclick="refreshStatus(true, true)">
                         <i class="fas fa-sync-alt me-1"></i>[[common.refresh]]
                     </button>
-                    <button class="btn btn-primary" id="addPlayerButton" onclick="openAddPlayerModal()">[[players.add]]</button>
+                    <button class="btn btn-primary" id="addPlayerButton" onclick="openAddPlayerModal(this)">[[players.add]]</button>
                 </div>
 
                 <div id="players-container" class="panel-grid">
@@ -633,7 +633,7 @@
             <div class="modal-content">
                 <div class="modal-header border-0 pb-0">
                     <h2 class="visually-hidden" id="wizardTitle">[[wizard.heading]]</h2>
-                    <div id="wizardProgress" class="wizard-progress w-100"></div>
+                    <ol id="wizardProgress" class="wizard-progress list-unstyled w-100 mb-0" role="list"></ol>
                 </div>
                 <div class="modal-body py-4" id="wizardContent">
                     <!-- Dynamic content loaded per step -->
