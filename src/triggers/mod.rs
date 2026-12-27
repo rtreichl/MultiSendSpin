@@ -61,7 +61,7 @@ enum Port {
     Serial(PathBuf, BoardType),
     Gpio(GpioSettings),
     #[cfg(test)]
-    Test(Arc<Mutex<TestRelay>>),
+    Test(Arc<Mutex<tests::TestRelay>>),
 }
 
 impl Port {
@@ -88,30 +88,6 @@ trait Driver: Send {
         wanted: u16,
         changed: u16,
     ) -> std::result::Result<Option<String>, String>;
-}
-
-#[cfg(test)]
-#[derive(Default)]
-struct TestRelay {
-    written: u16,
-    fail_off: u32,
-    mismatch: bool,
-}
-
-#[cfg(test)]
-impl Driver for Arc<Mutex<TestRelay>> {
-    fn set(&mut self, _: u8, wanted: u16, _: u16) -> std::result::Result<Option<String>, String> {
-        let mut relay = self.lock();
-        if wanted == 0 && relay.fail_off != 0 {
-            relay.fail_off -= 1;
-            return Err("test write failed".into());
-        }
-        if relay.mismatch {
-            return Ok(Some("The relays may be wrong".into()));
-        }
-        relay.written = wanted;
-        Ok(None)
-    }
 }
 
 fn every_channel(count: u8) -> u16 {
@@ -1264,6 +1240,33 @@ fn mock_boards() -> Vec<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    pub(super) struct TestRelay {
+        written: u16,
+        fail_off: u32,
+        mismatch: bool,
+    }
+
+    impl Driver for Arc<Mutex<TestRelay>> {
+        fn set(
+            &mut self,
+            _: u8,
+            wanted: u16,
+            _: u16,
+        ) -> std::result::Result<Option<String>, String> {
+            let mut relay = self.lock();
+            if wanted == 0 && relay.fail_off != 0 {
+                relay.fail_off -= 1;
+                return Err("test write failed".into());
+            }
+            if relay.mismatch {
+                return Ok(Some("The relays may be wrong".into()));
+            }
+            relay.written = wanted;
+            Ok(None)
+        }
+    }
 
     fn players(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|name| name.to_string()).collect()
