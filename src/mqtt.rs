@@ -223,9 +223,12 @@ impl Mqtt {
                                 .iter()
                                 .all(|code| matches!(code, SubscribeReasonCode::Success(_)))
                         {
-                            return Ok(());
+                            return Ok(None);
                         }
-                        return Err("The MQTT broker rejected the subscriptions.".to_string());
+                        // The states can still be sent, only nothing can be switched.
+                        return Ok(Some(
+                            "The MQTT broker rejected the subscriptions.".to_string(),
+                        ));
                     }
                     Event::Incoming(Packet::Publish(message)) => {
                         let _ = inbox.send(message);
@@ -234,16 +237,16 @@ impl Mqtt {
                 }
             }
         };
-        match tokio::time::timeout(SUBSCRIBE_TIMEOUT, subscribed).await {
+        let rejected = match tokio::time::timeout(SUBSCRIBE_TIMEOUT, subscribed).await {
             Err(_) => return "The MQTT broker did not acknowledge the subscriptions.".into(),
             Ok(Err(error)) => return error,
-            Ok(Ok(())) => {}
+            Ok(Ok(rejected)) => rejected,
+        };
+        tracing::info!("Connected to the MQTT broker {}", settings.host);
+        if let Some(error) = &rejected {
+            tracing::warn!("MQTT broker {}: {error}", settings.host);
         }
-        tracing::info!(
-            "Connected and subscribed to the MQTT broker {}",
-            settings.host
-        );
-        self.set_status(true, None);
+        self.set_status(true, rejected);
 
         let listen = async {
             loop {
@@ -703,6 +706,23 @@ mod tests {
         (socket, packet_id)
     }
 
+    /// Everything is announced before "online".
+    async fn until_online(socket: &mut TcpStream) {
+        let mut discovered = false;
+        loop {
+            let (header, packet) = frame(socket).await;
+            assert_eq!(header, 0x33);
+            let len = usize::from(u16::from_be_bytes([packet[0], packet[1]]));
+            let topic = std::str::from_utf8(&packet[2..2 + len]).unwrap();
+            if topic == availability(ID) {
+                assert!(discovered);
+                assert_eq!(&packet[len + 4..], b"online");
+                break;
+            }
+            discovered |= topic.starts_with("homeassistant/");
+        }
+    }
+
     #[tokio::test]
     async fn reconnect_waits_for_both_subscriptions_before_publishing_online() {
         let (dir, app) = crate::line_in::tests::mock_app();
@@ -721,12 +741,14 @@ mod tests {
             let (mut socket, [hi, lo]) = connect_and_subscribe(&broker).await;
             assert_eq!(app.mqtt.view()["connected"], false);
             socket.write_all(&[0x90, 4, hi, lo, 1, 0x80]).await.unwrap();
-            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
-            assert_eq!(app.mqtt.view()["connected"], false);
+            // Home Assistant still sees everything, it only cannot switch anything.
+            until_online(&mut socket).await;
+            assert_eq!(app.mqtt.view()["connected"], true);
             assert!(app.mqtt.view()["errorMessage"]
                 .as_str()
                 .unwrap()
                 .contains("rejected"));
+            drop(socket);
 
             let (mut socket, [hi, lo]) = connect_and_subscribe(&broker).await;
             assert_eq!(app.mqtt.view()["connected"], false);
@@ -736,19 +758,7 @@ mod tests {
                     .is_err()
             );
             socket.write_all(&[0x90, 4, hi, lo, 1, 1]).await.unwrap();
-            let mut discovered = false;
-            loop {
-                let (header, packet) = frame(&mut socket).await;
-                assert_eq!(header, 0x33);
-                let len = usize::from(u16::from_be_bytes([packet[0], packet[1]]));
-                let topic = std::str::from_utf8(&packet[2..2 + len]).unwrap();
-                if topic == availability(ID) {
-                    assert!(discovered);
-                    assert_eq!(&packet[len + 4..], b"online");
-                    break;
-                }
-                discovered |= topic.starts_with("homeassistant/");
-            }
+            until_online(&mut socket).await;
             assert_eq!(app.mqtt.view()["connected"], true);
             assert!(app.mqtt.view()["errorMessage"].is_null());
         })

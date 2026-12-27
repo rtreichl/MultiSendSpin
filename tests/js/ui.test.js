@@ -1136,6 +1136,11 @@ test('the system settings show and save the connection to Home Assistant', async
     assert.equal(saved().password, 'new');
     await ui.eval('showMqttStatus()');
     assert.match(field('mqttStatus').textContent, /^Connected/);
+    assert.match(field('mqttStatus').className, /text-success/);
+    mqtt = { ...mqtt, errorMessage: 'The MQTT broker rejected the subscriptions.' };
+    await ui.eval('showMqttStatus()');
+    assert.match(field('mqttStatus').textContent, /^Connected.*rejected the subscriptions/);
+    assert.doesNotMatch(field('mqttStatus').className, /text-success/);
 });
 
 test('the system settings show why saving failed', async t => {

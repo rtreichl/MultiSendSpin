@@ -5,7 +5,7 @@ set -uo pipefail
 if [ $# = 0 ]; then
     export MSYS_NO_PATHCONV=1
     root=$(cd "$(dirname "$0")/../.." && (pwd -W 2>/dev/null || pwd)); failed=0; pids=()
-    for scenario in channels replug swap restart combine profile; do
+    for scenario in channels replug swap restart combine profile group moved; do
         timeout 120 docker run --rm --init -v "$root/tests/audio:/tests:ro" mss-test bash /tests/zones.sh $scenario & pids+=($!)
     done
     for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
@@ -32,6 +32,8 @@ rear='[{"outputChannel":"front-left","masterChannel":"rear-left"},{"outputChanne
 state() { api GET /sinks/$1/status | grep -q "\"state\":\"$2\""; }
 modules() { [ "$(pactl list short modules | grep -c "sink_name=$1 ")" = "$2" ]; }
 volume() { pactl get-sink-volume $1 | grep -o '[0-9]*%' | head -1; }
+# SINK: it carries any sound.
+audible() { (timeout 1 parec -d "$1.monitor" --latency-msec=50 --format=s16le --channels=2 --rate=48000 2>/dev/null; true) | python3 -c 'import sys; sys.exit(not any(sys.stdin.buffer.read()))'; }
 # SINK CHANNEL...: exactly these channels of the 7.1 sink carry sound.
 heard() { local sink=$1; shift; (timeout 1.5 parec -d $sink.monitor --latency-msec=50 --format=s16le --channels=8 --rate=48000 --channel-map=$all 2>/dev/null; true) | python3 -c '
 import array, sys
@@ -48,7 +50,7 @@ if [ $scenario = profile ]; then
     install -m 755 /tests/fake_card.sh /usr/local/bin/pactl; hash -r; pactl plug 2
 else
     card 2
-    if [ "$scenario" = swap ]; then card 1 3-2; fi
+    if [ "$scenario" = swap ] || [ "$scenario" = group ]; then card 1 3-2; fi
 fi
 start
 case $scenario in
@@ -90,7 +92,6 @@ replug)
     done
     modules z 1 || fail "more than one module" ;;
 swap)
-    audible() { (timeout 1 parec -d "$1.monitor" --latency-msec=50 --format=s16le --channels=2 --rate=48000 2>/dev/null; true) | python3 -c 'import sys; sys.exit(not any(sys.stdin.buffer.read()))'; }
     confirmed_hidden() { python3 -c '
 import json, sys
 reply = json.load(sys.stdin)
@@ -112,6 +113,29 @@ sys.exit(reply.get("message") != "Device list refreshed" or not isinstance(devic
     wait_for 20 "sound on the same USB port after renumbering" audible card_1
     audible card_2 && fail "sound reached the other card"
     api GET /players/P | grep -q '"device":"card_1"' || fail "player did not follow its card" ;;
+group)
+    pactl load-module module-null-sink sink_name=other rate=48000 channels=8 channel_map=$all >/dev/null
+    until api GET /devices | grep -q '"other"'; do sleep 0.2; done
+    api POST /sinks/combine '{"name":"both","slaves":["card_2","other"]}' | grep -q Loaded || fail "not created"
+    music both
+    wait_for 25 "sound on both outputs" audible card_2
+    unplug card_1; unplug card_2
+    card 2 3-2 # The other card, under the name that belongs to the group.
+    left_out() { pactl list short modules | grep -q 'sink_name=both slaves=other[[:space:]]*$'; }
+    wait_for 5 "group without the wrong card" left_out
+    wait_for 15 "sound on the remaining output" audible other
+    audible card_2 && fail "sound reached the wrong card"
+    card 1
+    wait_for 20 "sound on the returned card" audible card_1
+    audible other || fail "the other output is missing"
+    audible card_2 && fail "sound reached the wrong card"
+    modules both 1 || fail "more than one module" ;;
+moved)
+    music card_2
+    wait_for 25 "sound" audible card_2
+    unplug card_2; sleep 1; card 2 3-3
+    sleep 5; audible card_2 && fail "the card did not wait for the one that had its name"
+    wait_for 50 "sound on another USB port" audible card_2 ;;
 restart)
     zone z card_2 2 "$rear" >/dev/null; zone inner z 1 '[{"outputChannel":"mono","masterChannel":"front-left"}]' >/dev/null
     before=$(pactl list short modules | grep remap)

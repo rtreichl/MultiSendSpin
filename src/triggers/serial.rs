@@ -761,9 +761,11 @@ mod tests {
         ] {
             let last = 1 << (count - 1);
             let port = Port::Serial(path, kind);
-            let mut link = triggers::Link::open(&port, "1", count, last | 0b01).unwrap();
+            let now = tokio::time::Instant::now();
+            let open = triggers::Link::open(&port, "1", count, last | 0b01, now);
+            let mut link = open.ok().unwrap();
             wait(&relays, last | 0b01);
-            link.set(2, 0b10).unwrap();
+            link.set(2, 0b10, now, false).unwrap();
             wait(&relays, 0b10);
         }
     }

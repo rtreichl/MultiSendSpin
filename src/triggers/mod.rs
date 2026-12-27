@@ -30,6 +30,9 @@ use crate::signalr::Hub;
 /// How often boards are looked for. USB events do not reach a container.
 const INTERVAL: Duration = Duration::from_secs(2);
 
+/// Between two attempts to correct a relay that reads back wrongly. Each one can take a second.
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+
 /// A relay board that is plugged in.
 #[derive(Clone)]
 struct Found {
@@ -148,6 +151,29 @@ impl Hardware {
     }
 }
 
+/// Why a board did not take a command.
+struct Failure {
+    message: String,
+    /// Whether the relays may have switched anyway.
+    reached: bool,
+}
+
+impl Failure {
+    fn before(message: String) -> Self {
+        Self {
+            message,
+            reached: false,
+        }
+    }
+
+    fn during(message: String) -> Self {
+        Self {
+            message,
+            reached: true,
+        }
+    }
+}
+
 /// An open board.
 struct Link {
     /// None for virtual and simulated boards.
@@ -157,6 +183,10 @@ struct Link {
     written: u16,
     /// The board took the last command but reads back something else.
     warning: Option<String>,
+    /// What was asked for last. While there is a warning it is tried again, less and less often.
+    requested: (u8, u16),
+    retry_at: Instant,
+    pause: Duration,
 }
 
 impl Link {
@@ -165,19 +195,40 @@ impl Link {
         plugged: &str,
         channel_count: u8,
         wanted: u16,
-    ) -> std::result::Result<Self, String> {
+        now: Instant,
+    ) -> std::result::Result<Self, Failure> {
         let mut link = Self {
-            driver: port.open()?,
+            driver: port.open().map_err(Failure::before)?,
             plugged: plugged.into(),
             channel_count,
             written: wanted,
             warning: None,
+            requested: (channel_count, wanted),
+            retry_at: now + INTERVAL,
+            pause: INTERVAL,
         };
-        link.write(channel_count, wanted, every_channel(channel_count))?;
+        link.write(channel_count, wanted, every_channel(channel_count))
+            .map_err(Failure::during)?;
         Ok(link)
     }
 
-    fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
+    fn set(
+        &mut self,
+        channel_count: u8,
+        wanted: u16,
+        now: Instant,
+        closing: bool,
+    ) -> std::result::Result<(), String> {
+        if self.requested == (channel_count, wanted) {
+            if self.warning.is_none() || (now < self.retry_at && !closing) {
+                return Ok(());
+            }
+            self.pause = (self.pause * 2).min(LONGEST_PAUSE);
+        } else {
+            self.requested = (channel_count, wanted);
+            self.pause = INTERVAL;
+        }
+        self.retry_at = now + self.pause;
         if channel_count != self.channel_count {
             // Include dropped channels until readback confirms that they are off.
             let covered = self.channel_count.max(channel_count);
@@ -208,6 +259,7 @@ impl Link {
     }
 
     fn turn_off(&mut self) -> std::result::Result<(), String> {
+        self.requested = (self.channel_count, 0);
         self.write(self.channel_count, 0, every_channel(self.channel_count))?;
         self.warning.clone().map_or(Ok(()), Err)
     }
@@ -429,9 +481,13 @@ impl Triggers {
         } else {
             Vec::new()
         };
-        for state in self.state.lock().boards.values_mut() {
-            state.channels.iter_mut().for_each(|c| c.expire(now));
-        }
+        let closing = {
+            let mut state = self.state.lock();
+            for board in state.boards.values_mut() {
+                board.channels.iter_mut().for_each(|c| c.expire(now));
+            }
+            state.closing
+        };
         if boards.is_empty() {
             return Vec::new();
         }
@@ -470,10 +526,13 @@ impl Triggers {
                 }),
             };
             let switch = move || {
-                let (port, plugged) = port?;
+                let (port, plugged) = port.map_err(Failure::before)?;
                 match link.filter(|link| link.plugged == plugged) {
-                    Some(mut link) => link.set(board.channel_count, wanted).map(|()| link),
-                    None => Link::open(&port, plugged, board.channel_count, wanted),
+                    Some(mut link) => link
+                        .set(board.channel_count, wanted, now, closing)
+                        .map(|()| link)
+                        .map_err(Failure::during),
+                    None => Link::open(&port, plugged, board.channel_count, wanted, now),
                 }
             };
             jobs.push((board, device, lasting, wanted, switch));
@@ -486,7 +545,7 @@ impl Triggers {
             let started: Vec<_> = jobs.into_iter().map(start).collect();
             let finish = |(board, device, lasting, wanted, thread)| {
                 let thread: std::thread::ScopedJoinHandle<_> = thread;
-                let failed = |_| Err("Switching the relays failed.".into());
+                let failed = |_| Err(Failure::during("Switching the relays failed.".into()));
                 (
                     board,
                     device,
@@ -535,15 +594,17 @@ impl Triggers {
                     state.error.clone_from(&link.warning);
                     links.insert(id.clone(), link);
                 }
-                Err(error) => {
+                Err(Failure {
+                    message: error,
+                    reached,
+                }) => {
                     // It is tried again every few seconds, one message is enough.
                     if state.error.as_ref() != Some(&error) {
                         tracing::warn!("Relay board '{name}': {error}");
                     }
                     state.connected = false;
                     state.confirmed = None;
-                    state.may_be_on |= device.is_some()
-                        || (board.board_type == BoardType::Gpio && board.gpio.is_some());
+                    state.may_be_on |= reached;
                     state.error = Some(error);
                     state.stranger = lasting.and(device.map(|device| device.plugged.clone()));
                 }
@@ -778,7 +839,8 @@ impl Triggers {
         Ok(())
     }
 
-    /// Confirm all-off before forgetting the board or persisting that relays are disabled.
+    /// Switches everything off before a board is forgotten or the relays are disabled. A board that
+    /// is missing or cannot confirm it does not stand in the way, one that refuses it does.
     async fn deactivate(self: &Arc<Self>, id: Option<String>) -> Result<()> {
         let this = self.clone();
         let result = tokio::task::spawn_blocking(move || {
@@ -805,18 +867,26 @@ impl Triggers {
                 if !may_be_on {
                     continue;
                 }
-                if let Err(error) = this.turn_off(board, &config.boards, &mut links) {
-                    if let Some(state) = this.state.lock().boards.get_mut(id) {
+                let result = this.turn_off(board, &config.boards, &mut links);
+                if let Some(state) = this.state.lock().boards.get_mut(id) {
+                    let confirmed = matches!(result, Ok(None));
+                    state.confirmed = confirmed.then_some(0);
+                    state.may_be_on = !confirmed;
+                    if let Err(error) = &result {
                         state.connected = false;
-                        state.confirmed = None;
                         state.error = Some(error.clone());
                     }
-                    return Err(Error::internal(format!(
-                        "Relay board '{id}' could not be switched off: {error}"
-                    )));
-                } else if let Some(state) = this.state.lock().boards.get_mut(id) {
-                    state.confirmed = Some(0);
-                    state.may_be_on = false;
+                }
+                match result {
+                    Ok(None) => {}
+                    Ok(Some(warning)) => {
+                        tracing::warn!("Relay board '{id}' may still have relays on: {warning}");
+                    }
+                    Err(error) => {
+                        return Err(Error::internal(format!(
+                            "Relay board '{id}' could not be switched off: {error}"
+                        )))
+                    }
                 }
             }
             this.saved.update(|config| match &id {
@@ -838,17 +908,19 @@ impl Triggers {
         result.map_err(|error| Error::internal(error.to_string()))?
     }
 
+    /// A warning means that the board is missing, or that it took the command but reads back
+    /// something else.
     fn turn_off(
         &self,
         board: &BoardConfig,
         boards: &[BoardConfig],
         links: &mut HashMap<String, Link>,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<Option<String>, String> {
         let id = &board.board_id;
         let mut channel_count = board.channel_count;
         if let Some(link) = links.get_mut(id) {
             match link.turn_off() {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(None),
                 Err(error) => {
                     tracing::warn!("Relay board '{id}': {error}. Reopening to switch it off.")
                 }
@@ -861,20 +933,19 @@ impl Triggers {
                 (Port::None, String::new())
             }
             (_, BoardType::Gpio, Some(gpio)) => (Port::Gpio(gpio.clone()), String::new()),
-            _ => self
-                .hardware
-                .list(boards, false)?
-                .into_iter()
-                .find(|device| device.id == *id)
-                .map(|device| (device.port, device.plugged))
-                .ok_or_else(|| "The relay board is not plugged in.".to_string())?,
+            _ => {
+                let mut found = self.hardware.list(boards, false)?.into_iter();
+                let Some(device) = found.find(|device| device.id == *id) else {
+                    return Ok(Some("The relay board is not plugged in.".into()));
+                };
+                (device.port, device.plugged)
+            }
         };
-        let link = Link::open(&port, &plugged, channel_count, 0)?;
-        if let Some(error) = &link.warning {
-            return Err(error.clone());
-        }
+        let link = Link::open(&port, &plugged, channel_count, 0, Instant::now())
+            .map_err(|failure| failure.message)?;
+        let warning = link.warning.clone();
         links.insert(id.clone(), link);
-        Ok(())
+        Ok(warning)
     }
 
     /// Opens the board again and gives it the relays it had.
@@ -1240,6 +1311,7 @@ mod tests {
     #[derive(Default)]
     pub(super) struct TestRelay {
         written: u16,
+        writes: u32,
         fail_off: u32,
         mismatch: bool,
     }
@@ -1252,6 +1324,7 @@ mod tests {
             changed: u16,
         ) -> std::result::Result<Option<String>, String> {
             let mut relay = self.lock();
+            relay.writes += 1;
             if wanted == 0 && relay.fail_off != 0 {
                 relay.fail_off -= 1;
                 return Err("test write failed".into());
@@ -1472,7 +1545,7 @@ mod tests {
         assert!(status["errorMessage"].is_string());
 
         relay.lock().mismatch = false;
-        triggers.apply().await;
+        triggers.apply_now(Instant::now() + INTERVAL);
         let status = triggers
             .board_status("MOCK001", |name| name.into())
             .unwrap();
@@ -1485,16 +1558,25 @@ mod tests {
     #[test]
     fn shrinking_a_board_retries_the_full_mask_until_dropped_relays_are_off() {
         let relay = Arc::new(Mutex::new(TestRelay::default()));
-        let mut link = Link::open(&Port::Test(relay.clone()), "test", 8, 0b1000_0001).unwrap();
+        let mut link = Link::open(
+            &Port::Test(relay.clone()),
+            "test",
+            8,
+            0b1000_0001,
+            Instant::now(),
+        )
+        .ok()
+        .unwrap();
         relay.lock().mismatch = true;
-        link.set(4, 1).unwrap();
+        let now = Instant::now();
+        link.set(4, 1, now, false).unwrap();
         assert!(link.warning.is_some());
         assert_eq!(relay.lock().written, 0b1000_0001);
 
         // The next readback also needs to correct a retained relay that changed.
         relay.lock().mismatch = false;
         relay.lock().written = 0b1000_0000;
-        link.set(4, 1).unwrap();
+        link.set(4, 1, now + INTERVAL, false).unwrap();
         assert!(link.warning.is_none());
         assert_eq!(link.channel_count, 4);
         assert_eq!(relay.lock().written, 1);
@@ -1514,6 +1596,84 @@ mod tests {
 
         assert_eq!(relay.lock().written, 0);
         assert!(Triggers::new(&dir, true).board("MOCK001").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_board_that_never_opened_can_be_removed() {
+        let (dir, triggers) = with_board("remove-never-opened").await;
+        let mut boards = mock_boards();
+        boards[0].plugged = "other".into();
+        boards[0].port = Port::Serial("/dev/does-not-exist".into(), BoardType::Modbus);
+        plug(&triggers, boards);
+        triggers.hold("MOCK001", 1, true).unwrap().await;
+        triggers.remove("MOCK001").await.unwrap();
+        assert!(Triggers::new(&dir, true).board("MOCK001").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unplugged_board_can_be_removed_while_its_relay_was_on() {
+        let (dir, triggers) = with_board("remove-unplugged").await;
+        faulty_relay(&triggers).await;
+        plug(&triggers, Vec::new());
+        triggers.apply().await;
+        triggers.remove("MOCK001").await.unwrap();
+        assert!(Triggers::new(&dir, true).board("MOCK001").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_board_that_reads_back_wrongly_can_be_disabled_and_removed() {
+        let (dir, triggers) = with_board("remove-mismatch").await;
+        let relay = faulty_relay(&triggers).await;
+        relay.lock().mismatch = true;
+        let before = relay.lock().writes;
+        triggers.set_enabled(false).await.unwrap();
+        assert_eq!(
+            relay.lock().writes,
+            before + 2,
+            "tried again with a new link"
+        );
+        triggers.set_enabled(true).await.unwrap();
+        triggers.remove("MOCK001").await.unwrap();
+        assert!(Triggers::new(&dir, true).board("MOCK001").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_relay_that_reads_back_wrongly_is_retried_less_and_less_often() {
+        let (dir, triggers) = with_board("retry-pause").await;
+        let relay = faulty_relay(&triggers).await;
+        relay.lock().mismatch = true;
+        let start = Instant::now();
+        triggers
+            .state
+            .lock()
+            .boards
+            .get_mut("MOCK001")
+            .unwrap()
+            .channels[0]
+            .on = false;
+        let writes_until = |seconds: u64| {
+            triggers.apply_now(start + Duration::from_secs(seconds));
+            relay.lock().writes
+        };
+        let first = writes_until(0);
+        let later = [1, 2, 4, 6, 10, 14].map(|seconds| writes_until(seconds) - first);
+        assert_eq!(later, [0, 1, 1, 2, 2, 3]);
+        // A new request and the end of the program do not wait.
+        triggers
+            .state
+            .lock()
+            .boards
+            .get_mut("MOCK001")
+            .unwrap()
+            .channels[1]
+            .on = true;
+        assert_eq!(writes_until(15) - first, 4);
+        triggers.state.lock().closing = true;
+        assert_eq!(writes_until(15) - first, 5);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

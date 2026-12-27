@@ -1,9 +1,10 @@
 //! The audio outputs: who they are, what they can do and what the user set for them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
@@ -15,6 +16,10 @@ use crate::cards;
 use crate::config::{DeviceConfig, Devices as Saved, IdentifiersConfig};
 use crate::error::{Error, Result};
 use crate::sinks;
+
+/// How long a card has to wait for a name that belongs to a missing one. Cards that change their
+/// numbers come back one after the other.
+const NAME_WAIT: Duration = Duration::from_secs(30);
 
 /// Leaves headroom on sound cards that clip at full volume.
 const DEFAULT_HARDWARE_VOLUME: i32 = 80;
@@ -143,6 +148,8 @@ pub struct Devices {
     list: watch::Sender<Vec<Device>>,
     /// One refresh at a time, they change saved files.
     pub(crate) refreshing: tokio::sync::Mutex<()>,
+    /// Name and key of the outputs that wait for their name, and since when.
+    waiting: Mutex<HashMap<(String, String), Instant>>,
 }
 
 impl Default for Devices {
@@ -150,6 +157,7 @@ impl Default for Devices {
         Self {
             list: watch::channel(Vec::new()).0,
             refreshing: Default::default(),
+            waiting: Default::default(),
         }
     }
 }
@@ -212,8 +220,9 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
         before.len() != found.len() || !found.iter().all(known)
     };
     let blocked = if differs(&found) {
-        remember(app, &found)
+        remember(app, &found, Instant::now())
     } else {
+        app.devices.waiting.lock().clear();
         HashSet::new()
     };
     sinks::load(app, &mut found, blocked)
@@ -297,12 +306,36 @@ fn make_keys_unique(devices: &mut [Device]) {
     }
 }
 
-/// Updates devices.yaml and lets players follow their sound card.
-fn remember(app: &App, found: &[Device]) -> HashSet<String> {
+/// Updates devices.yaml and lets players follow their sound card. Returns the outputs that have to
+/// wait, because their name belongs to another card.
+fn remember(app: &App, found: &[Device], at: Instant) -> HashSet<String> {
+    let mut waiting = app.devices.waiting.lock();
+    let taken = waiting
+        .iter()
+        .filter(|(_, since)| at.duration_since(**since) >= NAME_WAIT)
+        .map(|((name, _), _)| name.clone())
+        .collect();
+    let blocked = match_saved(app, found, &taken);
+    let before = std::mem::take(&mut *waiting);
+    for device in found.iter().filter(|device| blocked.contains(&device.id)) {
+        let output = (device.id.clone(), device.key());
+        let since = before.get(&output).copied().unwrap_or_else(|| {
+            tracing::info!(
+                "Audio output {} waits, its name belongs to a sound card that is missing",
+                device.id
+            );
+            at
+        });
+        waiting.insert(output, since);
+    }
+    blocked
+}
+
+fn match_saved(app: &App, found: &[Device], taken: &HashSet<String>) -> HashSet<String> {
     let now = jiff::Timestamp::now().to_string();
     let (renamed, blocked) = match app
         .saved_devices
-        .update(|saved| rematch(saved, found, &now))
+        .update(|saved| rematch(saved, found, &now, taken))
     {
         Ok(renamed) => renamed,
         Err(error) => {
@@ -350,10 +383,12 @@ pub fn port(bus_path: Option<&String>) -> Option<&str> {
 }
 
 /// Matches hardware before updating any names, so two outputs can exchange names in one refresh.
+/// Missing cards lose the names in `taken`.
 fn rematch(
     saved: &mut Saved,
     found: &[Device],
     now: &str,
+    taken: &HashSet<String>,
 ) -> (Vec<(String, String)>, HashSet<String>) {
     let identified: Vec<_> = found
         .iter()
@@ -401,6 +436,35 @@ fn rematch(
         }
     }
 
+    // Whether a card that had another name took it. Then the rooms of the missing card wait, else
+    // they would play on that one. An unknown card can be the missing one on another port.
+    let mut taken: HashMap<_, _> = taken.iter().map(|name| (name.clone(), false)).collect();
+    for device in &identified {
+        let entry = saved.get(&device.key());
+        if let Some(known) = entry.and_then(|entry| entry.last_known_sink_name.as_ref()) {
+            if *known == device.id {
+                // It keeps its name, whatever old entries say.
+                taken.insert(device.id.clone(), false);
+            } else if let Some(other) = taken.get_mut(&device.id) {
+                *other = true;
+            }
+        }
+    }
+    let mut renamed = Vec::new();
+    for (key, entry) in saved.iter_mut().filter(|(key, _)| !keys.contains(*key)) {
+        let Some(name) = entry.last_known_sink_name.clone() else {
+            continue;
+        };
+        if let Some(other) = taken.get_mut(&name) {
+            entry.last_known_sink_name = std::mem::take(other).then(|| {
+                let key = key.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+                let nowhere = format!("missing_{key}");
+                renamed.push((name, nowhere.clone()));
+                nowhere
+            });
+        }
+    }
+
     // Keep an absent card's name reserved during a staggered replug. A chain of moves can only
     // go ahead once all the displaced outputs are present or its final name is free.
     let mut reserved: HashSet<_> = saved
@@ -429,7 +493,6 @@ fn rematch(
         .filter(|device| reserved.contains(&device.id))
         .map(|device| device.id.clone())
         .collect();
-    let mut renamed = Vec::new();
     for device in identified {
         if reserved.contains(&device.id) {
             continue;
@@ -519,9 +582,12 @@ pub async fn watch(app: Arc<App>) {
     loop {
         let refreshing = async {
             loop {
-                changed.notified().await;
-                // One card brings several events.
-                tokio::time::sleep(Duration::from_millis(200)).await;
+                let waiting = !app.devices.waiting.lock().is_empty();
+                tokio::select! {
+                    // One card brings several events.
+                    () = changed.notified() => tokio::time::sleep(Duration::from_millis(200)).await,
+                    () = tokio::time::sleep(Duration::from_secs(5)), if waiting => {}
+                }
                 if let Err(error) = refresh(&app).await {
                     tracing::warn!("{error}");
                 }
@@ -533,6 +599,7 @@ pub async fn watch(app: Arc<App>) {
         };
         // Without PulseAudio there are no outputs. Players wait until it is back.
         app.cards.forget().await;
+        app.devices.waiting.lock().clear();
         if !app.devices.list.send_replace(Vec::new()).is_empty() {
             tracing::warn!("{reason}");
             app.status.send("DeviceListChanged", &[]);
@@ -654,19 +721,32 @@ mod tests {
     #[test]
     fn settings_follow_the_device() {
         let mut saved = Saved::new();
-        assert!(
-            rematch(&mut saved, &[device("dac.analog", "usb1", "S1")], "1")
-                .0
-                .is_empty()
-        );
+        assert!(rematch(
+            &mut saved,
+            &[device("dac.analog", "usb1", "S1")],
+            "1",
+            &HashSet::new()
+        )
+        .0
+        .is_empty());
         saved.get_mut("path_usb1").unwrap().alias = Some("Küche".into());
 
         // Another profile on the same port.
-        let (renamed, _) = rematch(&mut saved, &[device("dac.surround", "usb1", "S1")], "2");
+        let (renamed, _) = rematch(
+            &mut saved,
+            &[device("dac.surround", "usb1", "S1")],
+            "2",
+            &HashSet::new(),
+        );
         assert_eq!(renamed, [("dac.analog".into(), "dac.surround".into())]);
 
         // Plugged into another port.
-        let (renamed, _) = rematch(&mut saved, &[device("dac.2", "usb2", "S1")], "3");
+        let (renamed, _) = rematch(
+            &mut saved,
+            &[device("dac.2", "usb2", "S1")],
+            "3",
+            &HashSet::new(),
+        );
         assert_eq!(renamed, [("dac.surround".into(), "dac.2".into())]);
         assert_eq!(saved.len(), 1);
         assert_eq!(saved["path_usb2"].alias.as_deref(), Some("Küche"));
@@ -680,6 +760,7 @@ mod tests {
             &mut saved,
             &[device("card_2", "usb3/3-1/sound/card2", "")],
             "1",
+            &HashSet::new(),
         );
         let (renamed, _) = rematch(
             &mut saved,
@@ -688,6 +769,7 @@ mod tests {
                 device("card_3", "usb3/3-1/sound/card3", ""),
             ],
             "2",
+            &HashSet::new(),
         );
         assert_eq!(renamed, [("card_2".into(), "card_3".into())]);
         assert_eq!(saved.len(), 2);
@@ -700,10 +782,16 @@ mod tests {
             &mut saved,
             &[device("a", "usb1", "0001"), device("b", "usb2", "0001")],
             "1",
+            &HashSet::new(),
         );
-        assert!(rematch(&mut saved, &[device("c", "usb3", "0001")], "2")
-            .0
-            .is_empty());
+        assert!(rematch(
+            &mut saved,
+            &[device("c", "usb3", "0001")],
+            "2",
+            &HashSet::new()
+        )
+        .0
+        .is_empty());
         assert_eq!(
             saved["path_usb1"].last_known_sink_name.as_deref(),
             Some("a")
@@ -721,16 +809,16 @@ mod tests {
             device("card_2", "usb1/sound/card2", ""),
         ];
         let mut saved = Saved::new();
-        rematch(&mut saved, &before, "1");
+        rematch(&mut saved, &before, "1", &HashSet::new());
         saved.get_mut(&before[0].key()).unwrap().alias = Some("Kitchen".into());
         assert!(!before[0].same_output(&after[0]));
 
         // The first card back gets a name assigned to a different room. Wait for the other card.
-        let (renamed, blocked) = rematch(&mut saved, &after[..1], "2");
+        let (renamed, blocked) = rematch(&mut saved, &after[..1], "2", &HashSet::new());
         assert!(renamed.is_empty());
         assert_eq!(blocked, HashSet::from(["card_1".into()]));
 
-        let (renamed, blocked) = rematch(&mut saved, &after, "3");
+        let (renamed, blocked) = rematch(&mut saved, &after, "3", &HashSet::new());
         assert!(blocked.is_empty());
         assert_eq!(
             renamed,
@@ -740,7 +828,9 @@ mod tests {
             ]
         );
         assert_eq!(saved[&after[1].key()].alias.as_deref(), Some("Kitchen"));
-        assert!(rematch(&mut saved, &after, "4").0.is_empty());
+        assert!(rematch(&mut saved, &after, "4", &HashSet::new())
+            .0
+            .is_empty());
     }
 
     #[test]
@@ -750,7 +840,8 @@ mod tests {
             device("card_1", "usb1/sound/card1", ""),
             device("card_2", "usb2/sound/card2", ""),
         ];
-        assert!(remember(&app, &before).is_empty());
+        let now = Instant::now();
+        assert!(remember(&app, &before, now).is_empty());
         let staging = dir.join("devices.yaml.tmp");
         std::fs::create_dir(&staging).unwrap();
 
@@ -758,14 +849,117 @@ mod tests {
             device("card_1", "usb2/sound/card1", ""),
             device("card_2", "usb1/sound/card2", ""),
         ];
-        let staggered = remember(&app, &after[..1]);
-        let both = remember(&app, &after);
+        let staggered = remember(&app, &after[..1], now);
+        let both = remember(&app, &after, now);
         std::fs::remove_dir(&staging).unwrap();
-        let recovered = remember(&app, &after);
+        let recovered = remember(&app, &after, now);
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(staggered, HashSet::from(["card_1".into()]));
         assert_eq!(both, HashSet::from(["card_1".into(), "card_2".into()]));
         assert!(recovered.is_empty());
+    }
+
+    #[test]
+    fn a_card_on_another_port_gets_its_reused_name_after_a_while() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let card = |id, port: u8| device(id, &format!("usb{port}/sound/{id}"), "");
+        let blocked = HashSet::from(["card_1".to_string()]);
+        assert!(remember(&app, &[card("card_1", 1)], start).is_empty());
+        let moved = [card("card_1", 2)];
+        assert_eq!(remember(&app, &moved, at(10)), blocked);
+        // Away again, so the wait starts from the beginning.
+        assert!(remember(&app, &[], at(20)).is_empty());
+        assert_eq!(remember(&app, &moved, at(100)), blocked);
+        assert_eq!(remember(&app, &moved, at(129)), blocked);
+        assert!(remember(&app, &moved, at(130)).is_empty());
+        assert!(remember(&app, &moved, at(131)).is_empty());
+
+        // The other card comes back later, and does not take the rooms of the first one along.
+        let both = [card("card_1", 2), card("card_2", 1)];
+        let (renamed, blocked) = app
+            .saved_devices
+            .update(|saved| rematch(saved, &both, "2", &HashSet::new()))
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(renamed.is_empty(), "{renamed:?}");
+        assert!(blocked.is_empty());
+    }
+
+    #[test]
+    fn swapped_cards_are_recognized_after_a_long_absence() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let start = Instant::now();
+        let later = start + Duration::from_secs(3600);
+        let card = |id, port: u8| device(id, &format!("usb{port}/sound/{id}"), "");
+        remember(&app, &[card("card_1", 1), card("card_2", 2)], start);
+        remember(&app, &[], start);
+        let after = [card("card_1", 2), card("card_2", 1)];
+        let first = remember(&app, &after[..1], later);
+        let both = remember(&app, &after, later + Duration::from_secs(5));
+        let saved = app.saved_devices.read(Clone::clone);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(first, HashSet::from(["card_1".into()]));
+        assert!(both.is_empty());
+        for card in &after {
+            assert_eq!(
+                saved[&card.key()].last_known_sink_name,
+                Some(card.id.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn a_room_waits_while_a_known_card_has_the_name_of_its_missing_one() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let card = |id, port: u8| device(id, &format!("usb{port}/sound/{id}"), "");
+        app.saved_players
+            .update(|players| {
+                for (name, device) in [("Kitchen", "card_1"), ("Bath", "card_2")] {
+                    let player = players.entry(name.into()).or_default();
+                    (player.name, player.device) = (name.into(), device.into());
+                }
+            })
+            .unwrap();
+        let rooms = || {
+            let device = |name| {
+                app.saved_players
+                    .read(|players| players[name].device.clone())
+            };
+            (device("Kitchen"), device("Bath"))
+        };
+        remember(&app, &[card("card_1", 1), card("card_2", 2)], start);
+        let swapped = [card("card_1", 2), card("card_2", 1)];
+        remember(&app, &swapped[..1], start);
+        let early = rooms();
+        remember(&app, &swapped[..1], at(30));
+        let alone = rooms();
+        remember(&app, &swapped, at(3600));
+        let complete = rooms();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(early, ("card_1".into(), "card_2".into()));
+        assert_eq!(alone.1, "card_1");
+        assert!(alone.0.starts_with("missing_"), "{}", alone.0);
+        assert_eq!(complete, ("card_2".into(), "card_1".into()));
+    }
+
+    #[test]
+    fn an_old_entry_with_the_same_name_does_not_block_a_card_that_stayed() {
+        let mut saved = Saved::new();
+        for port in ["usb1/sound/card1", "usb2/sound/card1"] {
+            let card = device("card_1", port, "");
+            let entry = DeviceConfig {
+                last_known_sink_name: Some(card.id.clone()),
+                ..DeviceConfig::default()
+            };
+            saved.insert(card.key(), entry);
+        }
+        let stayed = [device("card_1", "usb2/sound/card1", "")];
+        let (renamed, blocked) = rematch(&mut saved, &stayed, "2", &HashSet::new());
+        assert!(renamed.is_empty() && blocked.is_empty(), "{blocked:?}");
     }
 
     #[test]

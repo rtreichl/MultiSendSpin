@@ -91,19 +91,18 @@ async fn recover(
     }
     // Same playback endpoints, names, rates and timer scheduling as the Docker entrypoint.
     let prefix = format!("pcmC{card}D");
-    let playback = std::fs::read_dir(dev)
+    let mut files: Vec<_> = std::fs::read_dir(dev)
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|entry| {
-            entry
-                .file_name()
-                .to_str()?
-                .strip_prefix(&prefix)?
-                .strip_suffix('p')?
-                .parse::<u32>()
-                .ok()
-        });
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    // The first one becomes the default output, there it is the first name.
+    files.sort();
+    let playback = files.iter().filter_map(|file| {
+        let number = file.strip_prefix(&prefix)?.strip_suffix('p')?;
+        number.parse::<u32>().ok()
+    });
     for pcm in playback {
         if loaded.contains(&pcm) {
             tried.playback.remove(&pcm);
@@ -178,7 +177,14 @@ mod tests {
     async fn replug_falls_back_to_direct_playback_sinks() {
         let dev = std::env::temp_dir().join(format!("mss-direct-playback-{}", std::process::id()));
         std::fs::create_dir_all(&dev).unwrap();
-        for file in ["pcmC3D0p", "pcmC3D2p", "pcmC3D1c", "pcmC30D0p"] {
+        for file in [
+            "pcmC3D2p",
+            "pcmC3D0p",
+            "pcmC3D1p",
+            "pcmC3D10p",
+            "pcmC3D1c",
+            "pcmC30D0p",
+        ] {
             std::fs::write(dev.join(file), "").unwrap();
         }
         let mut tried = Attempts {
@@ -199,8 +205,8 @@ mod tests {
             calls.remove(0),
             "load-module module-alsa-card device_id=3 name=alsa_card_3"
         );
-        calls.sort();
-        let expected = [0, 2].into_iter().flat_map(|pcm| [192000, 96000].map(move |rate| {
+        // The same order as the names of the files, like in the entrypoint.
+        let expected = [0, 10, 1, 2].into_iter().flat_map(|pcm| [192000, 96000].map(move |rate| {
             format!("load-module module-alsa-sink device=hw:3,{pcm} sink_name=alsa_output_hw_3_{pcm} rate={rate} tsched=0")
         })).collect::<Vec<_>>();
         assert_eq!(calls, expected);
@@ -210,11 +216,13 @@ mod tests {
             name: "module-alsa-sink".into(),
             args: "device=\"hw:3,0\" sink_name=alsa_output_hw_3_0".into(),
         }];
+        let mut added = Vec::new();
         recover(3, &dev, &modules, &mut tried, async |args| {
-            assert!(args.contains(&"device=hw:3,2"));
+            added.push(args[2].to_string());
             Ok("13".into())
         })
         .await;
+        assert_eq!(added, ["device=hw:3,10", "device=hw:3,1", "device=hw:3,2"]);
         std::fs::remove_dir_all(dev).unwrap();
     }
 

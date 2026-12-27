@@ -5545,8 +5545,9 @@ function updateBufferMemoryTable() {
 
 function renderMqttStatus({ enabled, connected, errorMessage }) {
     const status = document.getElementById('mqttStatus');
-    status.textContent = !enabled ? '' : connected ? t('system.mqtt_connected') : serverText(errorMessage) || t('system.mqtt_connecting');
-    status.className = `small mt-2 ${connected ? 'text-success' : errorMessage ? 'text-danger' : 'text-muted'}`;
+    const problem = serverText(errorMessage);
+    status.textContent = !enabled ? '' : connected ? [t('system.mqtt_connected'), problem].filter(Boolean).join(' ') : problem || t('system.mqtt_connecting');
+    status.className = `small mt-2 ${errorMessage ? 'text-danger' : connected ? 'text-success' : 'text-muted'}`;
 }
 
 async function showMqttStatus() {

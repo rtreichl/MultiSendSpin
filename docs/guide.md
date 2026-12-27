@@ -85,6 +85,7 @@ be Music Assistant and listen. Afterwards the input only accepts that same serve
 | The player plays, but there is no sound | The amplifier has no power, or it is connected to another jack | Look at **Relays** whether its relay is on, then play the test tone of each zone |
 | There is no sound from a card that accepts everything | Some cards stay silent until they are reset | Leave `RESET_SINKS` on, it is by default. Restart the program |
 | **Sound card missing** | It is unplugged or has no power | Plug it into the same USB port. The player comes back by itself, and the music, too, if **Play on when the sound card is back** is on for this player |
+| A sound card appears only after half a minute | It has the name of another card that is missing, and could be mixed up with it | Wait, or plug in the other card, too |
 | The sound card has power and is still missing | Docker does not pass it on | Compare your compose file with [the current one](../docker/docker-compose.yml): `/dev/snd` and the rule for sound cards |
 | A zone shows **Error** | The card has a profile without these channels | Choose the surround profile again, then **Reload** in the menu of the zone |
 | **Looking for Music Assistant** | It is not running or in another network | Both need the same network, and Docker needs `network_mode: host`. Or enter **Server URL** in the player: `ws://ADDRESS:8927/sendspin` |

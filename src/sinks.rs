@@ -202,17 +202,32 @@ fn obstacle(sink: &SinkConfig, circular: bool, found: &[Device]) -> Option<Strin
     ))
 }
 
+/// A combined output without the cards that wait for their name, None if nothing is left of it.
+fn remaining(sink: &SinkConfig, waiting: &HashSet<String>, found: &[Device]) -> Option<SinkConfig> {
+    let mut sink = sink.clone();
+    if sink.kind == SinkType::Combine && sink.inputs().iter().any(|id| waiting.contains(*id)) {
+        let slaves = sink.slaves.get_or_insert_default();
+        slaves.retain(|id| found.iter().any(|device| device.id == *id));
+        if slaves.is_empty() {
+            return None;
+        }
+    }
+    Some(sink)
+}
+
 /// Loads what is missing and updates `found`. The caller makes sure that it runs only once at a time.
 pub async fn load(
     app: &App,
     found: &mut Vec<Device>,
-    mut blocked: HashSet<String>,
+    waiting: HashSet<String>,
 ) -> std::result::Result<(), String> {
     let sinks = &app.sinks;
     let wanted = sinks.saved.read(Clone::clone);
     let order = in_order(&wanted);
+    let mut blocked = waiting.clone();
     for (sink, _) in &order {
-        if sink.inputs().iter().any(|input| blocked.contains(*input)) {
+        // A combined output plays on with the others.
+        if sink.kind == SinkType::Remap && sink.inputs().iter().any(|id| blocked.contains(*id)) {
             blocked.insert(sink.name.clone());
         }
     }
@@ -248,16 +263,28 @@ pub async fn load(
     }
     for (sink, circular) in order {
         let name = &sink.name;
-        if blocked.contains(name) {
-            unload_all(&modules, name).await;
+        let loaded: Vec<_> = modules.iter().filter(|m| belongs_to(m, name)).collect();
+        // Only one that plays already has to let go of the wrong card.
+        let rest = if loaded.is_empty() {
+            Some(sink.clone())
+        } else {
+            remaining(sink, &waiting, found)
+        };
+        let Some(sink) = rest.as_ref().filter(|_| !blocked.contains(name)) else {
+            if !loaded.is_empty() {
+                unload_all(&modules, name).await;
+                // Zones that used it are gone now.
+                modules = pactl::modules().await?;
+                *found = pactl::sinks().await?;
+                found.retain(available);
+            }
             sinks.set_state(name, |state| {
                 state.module = None;
                 state.error = Some("Waiting for the sound cards to return".into());
             });
             continue;
-        }
+        };
         let (kind, args) = module(sink);
-        let loaded: Vec<_> = modules.iter().filter(|m| belongs_to(m, name)).collect();
         let obstacle = {
             // A sink that is about to be replaced is not in the way.
             let others: Vec<_> = found
@@ -651,6 +678,29 @@ mod tests {
         ])];
         assert_eq!(obstacle(&sink, false, &quad), None);
         assert!(obstacle(&zone("card", "card", &REAR), false, &quad).is_some());
+    }
+
+    #[test]
+    fn a_combined_output_leaves_out_a_card_that_waits_for_its_name() {
+        let found = ["b", "c"].map(|id| Device {
+            id: id.into(),
+            ..Device::default()
+        });
+        let left = |slaves: &[&str], waiting: &[&str]| {
+            let waiting = waiting.iter().map(|id| id.to_string()).collect();
+            remaining(&both("all", slaves), &waiting, &found).map(|sink| sink.inputs().join(","))
+        };
+        assert_eq!(left(&["a", "b", "x", "c"], &["a"]).unwrap(), "b,c");
+        assert_eq!(left(&["a", "x"], &["a"]), None);
+        // PulseAudio itself brings back everything else that is missing.
+        assert_eq!(left(&["b", "x"], &["a"]).unwrap(), "b,x");
+        let zone = zone("z", "a", &REAR);
+        assert_eq!(
+            remaining(&zone, &["a".into()].into(), &found)
+                .unwrap()
+                .inputs(),
+            ["a"]
+        );
     }
 
     #[test]
