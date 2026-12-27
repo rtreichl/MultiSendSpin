@@ -259,6 +259,10 @@ def main():
         expected, compare = INTENDED.get(name, (want["status"], True))
         problems = differences(want["answer"], answer) if compare else []
         problems = [problem for problem in problems if problem not in DROPPED | NEW]
+        if method == "POST" and path == "/onboarding/create-players" and body["players"]:
+            problems = [problem for problem in problems if problem != "$.createdIndices is new"]
+            if not isinstance(answer, dict) or answer.get("createdIndices") != [0]:
+                problems.append("expected the batch to identify the first request entry as created")
         if expected != status:
             problems.insert(0, f"status {expected} became {status}: {answer}")
         failed += bool(problems)

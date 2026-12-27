@@ -105,14 +105,22 @@ async fn create(
     State(app): Shared,
     Body(request): Body<Create>,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let player = app.players.create(&app, request.check()?).await?;
+    let player = app.players.create(&app, request.check()?, None).await?;
     Ok((StatusCode::CREATED, Json(player)))
 }
 
 #[derive(Deserialize)]
 struct CreateMany {
     #[serde(default)]
-    players: Vec<Create>,
+    players: Vec<OnboardingPlayer>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OnboardingPlayer {
+    #[serde(flatten)]
+    player: Create,
+    request_id: Option<[u32; 4]>,
 }
 
 async fn create_many(State(app): Shared, Body(request): Body<CreateMany>) -> Result<Json<Value>> {
@@ -121,14 +129,19 @@ async fn create_many(State(app): Shared, Body(request): Body<CreateMany>) -> Res
     }
     let total = request.players.len();
     let (mut created, mut failed) = (Vec::new(), Vec::new());
-    for player in request.players {
+    let mut created_indices = Vec::new();
+    for (index, entry) in request.players.into_iter().enumerate() {
+        let OnboardingPlayer { player, request_id } = entry;
         let name = player.name.clone();
         let result = match player.check() {
-            Ok(player) => app.players.create(&app, player).await,
+            Ok(player) => app.players.create(&app, player, request_id).await,
             Err(error) => Err(error),
         };
         match result {
-            Ok(_) => created.push(name),
+            Ok(_) => {
+                created.push(name);
+                created_indices.push(index);
+            }
             Err(error) => failed.push(json!({ "name": name, "error": error.message })),
         }
     }
@@ -140,6 +153,7 @@ async fn create_many(State(app): Shared, Body(request): Body<CreateMany>) -> Res
         "failedCount": failed.len(),
         "started": created,
         "created": created,
+        "createdIndices": created_indices,
         "failed": failed,
     })))
 }
@@ -387,5 +401,40 @@ mod tests {
         assert_eq!(after_success["playerName"], "Kitchen");
         assert_eq!(kitchen["volume"], 55);
         assert_eq!(kitchen["startupVolume"], 55);
+    }
+
+    #[tokio::test]
+    async fn onboarding_retries_acknowledge_saved_players_and_reject_other_duplicates() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let request =
+            |players| Body(serde_json::from_value(json!({ "players": players })).unwrap());
+        let room = json!({ "name": "Room", "requestId": [1, 2, 3, 4], "volume": 30 });
+        let Json(initial) = create_many(State(app.clone()), request(json!([room])))
+            .await
+            .unwrap();
+        assert_eq!(initial["createdIndices"], json!([0]));
+        app.players.stop("Room").await.unwrap();
+
+        let Json(result) = create_many(
+            State(app.clone()),
+            request(json!([
+                { "name": "Room" },
+                { "name": "Room", "requestId": [5, 6, 7, 8] },
+                room
+            ])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["createdIndices"], json!([2]));
+        assert_eq!(result["failedCount"], 2);
+        let views = app.players.views(&app);
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0]["state"], "Stopped");
+        let saved = crate::config::YamlFile::<crate::config::Players>::load(&dir, "players.yaml");
+        assert_eq!(
+            saved.read(|players| players["Room"].onboarding_request_id),
+            Some([1, 2, 3, 4])
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

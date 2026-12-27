@@ -124,13 +124,14 @@ async function checkVersionAndReload() {
  * @param {boolean} available - Whether the server is reachable
  */
 function setServerAvailable(available) {
-    if (serverAvailable === available) return; // No change
+    const playersContainer = document.getElementById('players-container');
+    if (serverAvailable === available && playersContainer.classList.contains('server-unavailable') === !available) return;
     serverAvailable = available;
 
-    const playersContainer = document.getElementById('players-container');
     const banner = document.getElementById('reconnect-banner');
     const bannerText = document.getElementById('reconnect-banner-text');
     const elapsedEl = document.getElementById('reconnect-elapsed');
+    const focusWasInBanner = document.activeElement === bannerText;
 
     if (!available) {
         // Server went away — reset startup tracking so restart shows progress
@@ -142,7 +143,12 @@ function setServerAvailable(available) {
             bannerText.textContent = gracefulShutdown
                 ? t('server_state.stopping')
                 : t('server_state.unavailable');
+            if (playersContainer.contains(document.activeElement)) bannerText.focus({ preventScroll: true });
         }
+        for (const toggle of playersContainer.querySelectorAll('[data-bs-toggle="dropdown"].show')) {
+            bootstrap.Dropdown.getInstance(toggle)?.hide();
+        }
+        updatePlayerControls(playersContainer);
         updateReconnectElapsed(); // Start elapsed timer
     } else {
         // Server is back
@@ -150,6 +156,7 @@ function setServerAvailable(available) {
         disconnectedSince = null;
         gracefulShutdown = false;
         playersContainer.classList.remove('server-unavailable');
+        updatePlayerControls(playersContainer);
         banner.classList.remove('visible');
         if (elapsedEl) elapsedEl.textContent = '';
 
@@ -158,6 +165,7 @@ function setServerAvailable(available) {
         if (statusBadge) {
             statusBadge.textContent = t('server_state.connected');
             statusBadge.className = 'badge bg-success me-2';
+            if (focusWasInBanner) statusBadge.focus({ preventScroll: true });
         }
 
         console.log(`Server reconnected after ${downtimeSec}s`);
@@ -853,7 +861,7 @@ async function refreshStatus(force = false, manual = false) {
         if (!startupComplete) return;
 
         // Mark server as unavailable (only on polling failures, not forced refresh)
-        if (!force && serverAvailable) {
+        if (!force) {
             setServerAvailable(false);
         }
     } finally {
@@ -924,6 +932,7 @@ async function refreshFormats(deviceId = null, desiredValue = null) {
 }
 
 async function refreshDevices(currentDeviceId = null) {
+    currentDeviceId ??= document.getElementById('playerForm').dataset.originalDevice;
     try {
         // Fetch devices, cards, and sinks in parallel
         const [devicesResponse, cardsResponse, sinksResponse] = await Promise.all([
@@ -1012,7 +1021,12 @@ async function refreshDevices(currentDeviceId = null) {
                 option.textContent = displayName;
                 select.appendChild(option);
             });
-            if (currentValue) select.value = currentValue;
+            if (currentDeviceId && !visibleDevices.some(device => device.id === currentDeviceId)) {
+                select.add(new Option(t('players.device_gone', { name: currentDeviceId }), currentDeviceId), 1);
+            }
+            if ([...select.options].some(option => option.value === currentValue)) {
+                select.value = currentValue;
+            }
         });
     } catch (error) {
         console.error('Error refreshing devices:', error);
@@ -1020,11 +1034,12 @@ async function refreshDevices(currentDeviceId = null) {
 }
 
 // Open the modal in Add mode
-async function openAddPlayerModal() {
+async function openAddPlayerModal(opener = document.getElementById('addPlayerButton')) {
     isModalOpen = true;
 
     // Reset form
     document.getElementById('playerForm').reset();
+    delete document.getElementById('playerForm').dataset.originalDevice;
     document.getElementById('editingPlayerName').value = '';
     document.getElementById('initialVolumeValue').textContent = '75%';
     document.getElementById('autoResume').checked = false; // Default to off for new players
@@ -1039,13 +1054,13 @@ async function openAddPlayerModal() {
     await refreshDevices();
     await refreshFormats(document.getElementById('audioDevice').value, '');
 
-    const modal = new bootstrap.Modal(document.getElementById('playerModal'));
-    modal.show();
-
-    // Reset flag when modal closes
-    document.getElementById('playerModal').addEventListener('hidden.bs.modal', () => {
+    const modalElement = document.getElementById('playerModal');
+    const modal = new bootstrap.Modal(modalElement);
+    modalElement.addEventListener('hidden.bs.modal', () => {
         isModalOpen = false;
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
     }, { once: true });
+    modal.show(opener);
 }
 
 // Open the modal in Edit mode with player data
@@ -1061,7 +1076,9 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
         const player = await response.json();
 
         // Reset form first
-        document.getElementById('playerForm').reset();
+        const form = document.getElementById('playerForm');
+        form.reset();
+        form.dataset.originalDevice = player.device ?? '';
 
         // Store original name for update logic
         document.getElementById('editingPlayerName').value = playerName;
@@ -1078,10 +1095,6 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
         const audioDeviceSelect = document.getElementById('audioDevice');
         if (player.device) {
             audioDeviceSelect.value = player.device;
-            // Check if the device was actually found in the list
-            if (audioDeviceSelect.value !== player.device) {
-                showAlert(t('players.device_gone', { name: player.device }), 'warning');
-            }
         }
 
         // Populate the advertised format dropdown from this player's device.
@@ -1090,7 +1103,7 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
         // ("flac-48000", "all") does not read as a change and needlessly restart the player.
         const savedFormat = player.advertisedFormat || '';
         const selectedFormat = await refreshFormats(player.device, savedFormat);
-        document.getElementById('playerForm').dataset.originalFormat = selectedFormat ?? savedFormat;
+        form.dataset.originalFormat = selectedFormat ?? savedFormat;
 
         // Set modal to Edit mode
         document.getElementById('playerModalIcon').className = 'fas fa-edit me-2';
@@ -1109,6 +1122,7 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
         // Reset flag when modal closes
         document.getElementById('playerModal').addEventListener('hidden.bs.modal', () => {
             isModalOpen = false;
+            delete form.dataset.originalDevice;
         }, { once: true });
     } catch (error) {
         isModalOpen = false;
@@ -1119,6 +1133,7 @@ async function openEditPlayerModal(playerName, focusFormat = false) {
 
 // Save player (handles both add and edit)
 async function savePlayer() {
+    const form = document.getElementById('playerForm');
     const editingName = document.getElementById('editingPlayerName').value;
     const isEditing = editingName !== '';
 
@@ -1132,7 +1147,7 @@ async function savePlayer() {
         return;
     }
 
-    if (!device) {
+    if (!device && (!isEditing || form.dataset.originalDevice !== '')) {
         showAlert(t('players.select_device'), 'warning');
         return;
     }
@@ -1146,14 +1161,13 @@ async function savePlayer() {
             // Edit mode: Use PUT to update config, then restart if needed
             const updatePayload = {
                 name: name !== editingName ? name : undefined,  // Only include if changed
-                device: device,  // Device is required
+                device: device !== form.dataset.originalDevice ? device : undefined,
                 serverUrl: serverUrl || ''  // Empty string = mDNS discovery
                 // Note: volume is NOT included here - we update startup volume separately
                 // so it doesn't affect current playback
             };
 
             // Only send the format when the user actually changed it - it forces a restart
-            const form = document.getElementById('playerForm');
             const originalFormat = form.dataset.originalFormat || '';
             const currentFormat = document.getElementById('advertisedFormat').value || '';
             if (currentFormat !== originalFormat) {
@@ -1623,11 +1637,20 @@ async function showPlayerStats(name) {
     }
 }
 
+function updatePlayerControls(container) {
+    const disabled = container.classList.contains('server-unavailable');
+    for (const control of container.querySelectorAll('.player-card [data-player-control]')) {
+        control.disabled = disabled;
+    }
+}
+
 // Render players
 function renderPlayers() {
-
     const container = document.getElementById('players-container');
     const playerNames = Object.keys(players);
+    const focused = document.activeElement;
+    const focusedPlayer = focused?.closest('.player-card')?.dataset.player;
+    const focusedControl = focused?.dataset.playerControl;
 
     if (playerNames.length === 0) {
         container.innerHTML = `
@@ -1637,6 +1660,7 @@ function renderPlayers() {
                 <p>${th('players.none_text')}</p>
             </div>
         `;
+        if (focusedPlayer) document.getElementById('addPlayerButton')?.focus();
         return;
     }
 
@@ -1647,14 +1671,14 @@ function renderPlayers() {
         const place = getConnectionInfo(player.device);
         const trouble = STATES_WITH_TROUBLE.includes(player.state) || player.errorMessage;
         const note = player.state === 'WaitingForDevice' ? t('players.device_missing_hint') : serverText(player.errorMessage);
-        const action = (call, text) => `<li><button type="button" class="dropdown-item" onclick="${call}">${th(text)}</button></li>`;
+        const action = (call, text, danger = false) => `<li><button type="button" class="dropdown-item${danger ? ' text-danger' : ''}" data-player-control="${text}" onclick="${call}">${th(text)}</button></li>`;
 
         return `
             <article class="panel player-card ${player.state === 'Playing' ? 'is-playing' : trouble ? 'has-trouble' : ''}" data-player="${escapeAttr(name)}">
                 <div class="panel-head">
                     <h2 title="${escapeAttr(player.name)}">${escapeHtml(player.name)}</h2>
                     <div class="dropdown">
-                        <button type="button" class="icon-button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="${th('common.more_actions', { name })}">
+                        <button type="button" class="icon-button" data-player-control="menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="${th('common.more_actions', { name })}">
                             <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end">
@@ -1664,21 +1688,21 @@ function renderPlayers() {
                             ${action(`restartPlayer('${id}')`, 'players.restart')}
                             ${action(`stopPlayer('${id}')`, 'players.stop')}
                             <li><hr class="dropdown-divider"></li>
-                            <li><button type="button" class="dropdown-item text-danger" onclick="deletePlayer('${id}')">${th('common.delete')}</button></li>
+                            ${action(`deletePlayer('${id}')`, 'common.delete', true)}
                         </ul>
                     </div>
                 </div>
                 <div class="player-state"><i class="fas ${STATE_ICONS[player.state] ?? 'fa-circle'}" aria-hidden="true"></i>${escapeHtml(getStateDisplayName(player))}</div>
                 <div class="player-place">
                     <span title="${escapeAttr(place)}">${escapeHtml(place)}</span>
-                    <button type="button" class="btn btn-link" onclick="openEditPlayerModal('${id}', true)" title="${th('players.format_change')}">${escapeHtml(player.receivingFormatLabel || player.preferredFormatLabel || t('players.format_change'))}</button>
+                    <button type="button" class="btn btn-link" data-player-control="format" onclick="openEditPlayerModal('${id}', true)" title="${th('players.format_change')}">${escapeHtml(player.receivingFormatLabel || player.preferredFormatLabel || t('players.format_change'))}</button>
                 </div>
                 ${note ? `<div class="panel-note" title="${escapeAttr(note)}">${escapeHtml(note)}</div>` : ''}
                 <div class="player-volume" title="${th('players.volume_hint')}">
-                    <button type="button" class="icon-button card-mute-toggle" title="${escapeAttr(mute.label)}" aria-label="${escapeAttr(mute.labelFor(name))}" onclick="togglePlayerMute('${id}')">
+                    <button type="button" class="icon-button card-mute-toggle" data-player-control="mute" title="${escapeAttr(mute.label)}" aria-label="${escapeAttr(mute.labelFor(name))}" onclick="togglePlayerMute('${id}')">
                         <i class="fas ${mute.icon} ${mute.iconClass}" aria-hidden="true"></i>
                     </button>
-                    <input type="range" class="form-range volume-slider" min="0" max="100" value="${player.volume}" aria-label="${th('common.volume_of', { name })}"
+                    <input type="range" class="form-range volume-slider" data-player-control="volume" min="0" max="100" value="${player.volume}" aria-label="${th('common.volume_of', { name })}"
                         onchange="setVolume('${id}', this.value)"
                         oninput="this.nextElementSibling.textContent = this.value + '%'; setVolumeDebounced('${id}', this.value)">
                     <span class="volume-display">${player.volume}%</span>
@@ -1687,8 +1711,24 @@ function renderPlayers() {
         `;
     }).join('');
 
+    updatePlayerControls(container);
     // Attach interaction tracking to all volume sliders
     attachSliderInteractionHandlers();
+
+    if (focusedPlayer && focusedControl) {
+        const card = [...container.children].find(card => card.dataset.player === focusedPlayer);
+        const control = card && [...card.querySelectorAll('[data-player-control]')]
+            .find(control => control.dataset.playerControl === focusedControl);
+        if (control?.matches('.volume-slider') && Object.hasOwn(volumeDebounceTimers, focusedPlayer)) {
+            control.value = focused.value;
+            control.nextElementSibling.textContent = `${focused.value}%`;
+        }
+        control?.focus({ preventScroll: true });
+        if (!control || document.activeElement !== control) {
+            const fallback = card?.querySelector('[data-player-control="menu"]') ?? document.getElementById('addPlayerButton');
+            fallback?.focus({ preventScroll: true });
+        }
+    }
 }
 
 /**
@@ -4664,9 +4704,10 @@ function renderRelay(board, trigger, controlsDisabled) {
     const name = t('relays.channel', { number: channel });
     const isOn = trigger.relayState === 'On';
     const disabled = controlsDisabled ? 'disabled' : '';
+    const switchingDisabled = controlsDisabled || !board.isConnected ? 'disabled' : '';
     const switchTo = (on, text, label) => `
         <button type="button" class="btn btn-outline-secondary" id="relay-${on ? 'on' : 'off'}-${id}" aria-label="${th(label, { number: channel })}"
-                onclick="testTrigger('${boardId}', ${channel}, ${on})" ${controlsDisabled || !board.isConnected ? 'disabled' : ''}>${th(text)}</button>`;
+                onclick="testTrigger('${boardId}', ${channel}, ${on})" ${switchingDisabled}>${th(text)}</button>`;
 
     return `
         <div class="relay-row" role="group" aria-label="${escapeAttr(name)}">
@@ -4691,7 +4732,7 @@ function renderRelay(board, trigger, controlsDisabled) {
             </label>
             <label class="relay-hold form-switch" title="${th('relays.override_hint')}">
                 <input class="form-check-input" type="checkbox" role="switch" id="trigger-override-${id}" aria-label="${th('relays.override_label', { number: channel })}"
-                       ${trigger.isOverridden ? 'checked' : ''} ${disabled} onchange="setChannelOverride('${boardId}', ${channel}, this.checked)">
+                       ${trigger.isOverridden ? 'checked' : ''} ${switchingDisabled} onchange="setChannelOverride('${boardId}', ${channel}, this.checked)">
                 ${th('relays.override')}
             </label>
         </div>
