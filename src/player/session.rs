@@ -111,6 +111,7 @@ pub async fn run(
     let mut server_state = conn.server_state;
     let mut session = conn.player.attach_empty();
     let mut applied = session.controls();
+    let mut delivery = ControlDelivery::new(controls(&applied.borrow()));
     let mut playback = Playback {
         sink: job.sink.id.clone(),
         mock: job.mock,
@@ -145,14 +146,14 @@ pub async fn run(
             },
             // From the web UI. The library reports the change to the server.
             Ok(()) = wanted.changed() => {
-                if let Err(error) = send_controls(player, |update| session.update_controls(update)) {
+                delivery.observe(app, player, controls(&applied.borrow_and_update()));
+                if let Err(error) = delivery.send(player, |update| session.update_controls(update)) {
                     tracing::warn!("Player '{}': {error}", job.name);
                 }
             }
             // From the server, or the echo of the change above.
             Ok(()) = applied.changed() => {
-                let new = controls(&applied.borrow_and_update());
-                adopt(app, player, new);
+                delivery.observe(app, player, controls(&applied.borrow_and_update()));
             }
             Ok(()) = server_state.changed() => {
                 let track = server_state.borrow_and_update().metadata.as_ref().map(track);
@@ -166,6 +167,12 @@ pub async fn run(
                 }
             }
             _ = tick.tick() => {
+                if delivery.retry != ControlUpdate::default() {
+                    delivery.observe(app, player, controls(&applied.borrow_and_update()));
+                    if let Err(error) = delivery.send(player, |update| session.update_controls(update)) {
+                        tracing::warn!("Player '{}': {error}", job.name);
+                    }
+                }
                 if !conn.clock_sync.lock().is_stale() {
                     last_answer = Instant::now();
                 } else if last_answer.elapsed() > FROZEN_AFTER {
@@ -279,15 +286,53 @@ pub async fn connect_any(
     Err(last_error.into())
 }
 
-fn send_controls<E>(
-    player: &Player,
-    send: impl FnOnce(ControlUpdate) -> std::result::Result<(), E>,
-) -> std::result::Result<(), E> {
-    let update = std::mem::take(&mut *player.pending_controls.lock());
-    if update != ControlUpdate::default() {
-        send(update)?;
+struct ControlDelivery {
+    applied: Controls,
+    // Failed fields can be retried, but aren't overlaid on observed server values.
+    retry: ControlUpdate,
+}
+
+impl ControlDelivery {
+    fn new(applied: Controls) -> Self {
+        Self {
+            applied,
+            retry: ControlUpdate::default(),
+        }
     }
-    Ok(())
+
+    fn observe(&mut self, app: &App, player: &Player, new: Controls) {
+        let old = std::mem::replace(&mut self.applied, new);
+        if new.volume != old.volume {
+            self.retry.volume = None;
+        }
+        if new.muted != old.muted {
+            self.retry.muted = None;
+        }
+        if new.delay_ms != old.delay_ms {
+            self.retry.output_delay_ms = None;
+        }
+        if new != old {
+            adopt(app, player, new);
+        }
+    }
+
+    fn send<E>(
+        &mut self,
+        player: &Player,
+        send: impl FnOnce(ControlUpdate) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        let pending = std::mem::take(&mut *player.pending_controls.lock());
+        self.retry = ControlUpdate {
+            volume: pending.volume.or(self.retry.volume),
+            muted: pending.muted.or(self.retry.muted),
+            output_delay_ms: pending.output_delay_ms.or(self.retry.output_delay_ms),
+        };
+        if self.retry != ControlUpdate::default() {
+            send(self.retry)?;
+            self.retry = ControlUpdate::default();
+        }
+        Ok(())
+    }
 }
 
 fn controls(applied: &AppliedControls) -> Controls {
@@ -519,31 +564,67 @@ mod tests {
     use crate::config::PlayerConfig;
 
     #[test]
+    fn a_failed_control_update_is_retried_without_another_local_change() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let player = Player::new("Kitchen", &PlayerConfig::default(), Default::default());
+        let mut delivery = ControlDelivery::new(*player.controls.borrow());
+        let update = ControlUpdate {
+            volume: Some(40),
+            ..ControlUpdate::default()
+        };
+        player.request_controls(&app, update).unwrap();
+        assert!(delivery.send(&player, |_| Err(())).is_err());
+        let mut retried = None;
+        delivery
+            .send(&player, |update| {
+                retried = Some(update);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(retried, Some(update));
+        assert_eq!(delivery.retry, ControlUpdate::default());
+    }
+
+    #[test]
     fn a_failed_control_update_does_not_override_later_server_values() {
         let (dir, app) = crate::line_in::tests::mock_app();
         let player = Player::new("Kitchen", &PlayerConfig::default(), Default::default());
+        let mut delivery = ControlDelivery::new(*player.controls.borrow());
         player
             .request_controls(
                 &app,
                 ControlUpdate {
                     volume: Some(40),
+                    muted: Some(true),
                     ..ControlUpdate::default()
                 },
             )
             .unwrap();
         assert_eq!(
-            send_controls(&player, |_| Err("send failed")),
+            delivery.send(&player, |_| Err("send failed")),
             Err("send failed")
         );
-        let before = *player.controls.borrow();
-        adopt(
+        delivery.observe(
             &app,
             &player,
             Controls {
                 volume: 60,
-                ..before
+                ..delivery.applied
             },
         );
+        delivery
+            .send(&player, |retry| {
+                assert_eq!(
+                    retry,
+                    ControlUpdate {
+                        muted: Some(true),
+                        ..ControlUpdate::default()
+                    }
+                );
+                Ok::<_, ()>(())
+            })
+            .unwrap();
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(player.controls.borrow().volume, 60);
     }

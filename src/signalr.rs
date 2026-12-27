@@ -22,6 +22,11 @@ impl Default for Hub {
 }
 
 impl Hub {
+    #[cfg(test)]
+    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Arc<str>> {
+        self.0.subscribe()
+    }
+
     pub fn send(&self, target: &str, arguments: &[Value]) {
         if self.0.receiver_count() > 0 {
             let _ = self.0.send(invocation(target, arguments).into());

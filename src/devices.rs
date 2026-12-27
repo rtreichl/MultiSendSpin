@@ -220,7 +220,7 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
         .await
         .map_err(Error::internal)?;
     make_keys_unique(&mut found);
-    let changed = differs(&found);
+    let outputs_changed = differs(&found);
     app.saved_devices.read(|saved| {
         for device in &mut found {
             if let Some(settings) = saved.get(&device.key()) {
@@ -238,7 +238,7 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
             }
         }
     });
-    if changed {
+    if outputs_changed {
         for device in &found {
             if !before.iter().any(|old| old.same_output(device)) {
                 set_start_volume(app, device).await;
@@ -254,12 +254,12 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
             }
         );
     }
-    app.devices.list.send_if_modified(|list| {
+    let list_changed = app.devices.list.send_if_modified(|list| {
         let modified = *list != found;
         list.clone_from(&found);
         modified
     });
-    if changed {
+    if list_changed {
         app.status.send("DeviceListChanged", &[]);
         app.players.changed();
     }
@@ -780,6 +780,42 @@ mod tests {
         );
         after.identifiers.as_mut().unwrap().serial = Some("other speaker".into());
         assert!(!before.same_output(&after));
+    }
+
+    #[tokio::test]
+    async fn a_bluetooth_codec_change_notifies_the_web_interface() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let original = refresh(&app).await.unwrap();
+        let mut notifications = app.status.subscribe();
+        let player_updates = {
+            let app = app.clone();
+            tokio::spawn(async move { app.players.broadcast(&app).await })
+        };
+        let first = tokio::time::timeout(Duration::from_secs(2), notifications.recv());
+        assert!(first.await.unwrap().unwrap().contains("PlayerStatusUpdate"));
+        app.devices.list.send_modify(|devices| {
+            let ids = devices
+                .iter_mut()
+                .filter_map(|device| device.identifiers.as_mut())
+                .find(|ids| ids.bluetooth_codec.as_deref() == Some("sbc"))
+                .unwrap();
+            ids.bluetooth_codec = Some("aac".into());
+        });
+        let refreshed = refresh(&app).await.unwrap();
+        assert_eq!(refreshed, original);
+        let notice = notifications.try_recv().unwrap();
+        assert_eq!(
+            &*notice,
+            crate::signalr::invocation("DeviceListChanged", &[])
+        );
+        let update = tokio::time::timeout(Duration::from_secs(2), notifications.recv());
+        assert!(update
+            .await
+            .unwrap()
+            .unwrap()
+            .contains("PlayerStatusUpdate"));
+        player_updates.abort();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
