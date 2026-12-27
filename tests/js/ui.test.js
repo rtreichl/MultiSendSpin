@@ -1,7 +1,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, readdirSync, readFileSync } = require('node:fs');
+const { spawn } = require('node:child_process');
+const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { dirname, join } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { JSDOM } = require('jsdom');
 
 const read = file => readFileSync(join(__dirname, '../../wwwroot', file), 'utf8');
@@ -80,6 +84,236 @@ async function showEverything(t, special) {
     `);
     return ui;
 }
+
+test('the setup wizard and player editor have a localized dialog name', () => {
+    for (const language of ['en', 'de']) {
+        const words = Object.fromEntries(flat(texts(language)));
+        for (const [dialogId, textKey] of [['onboardingWizard', 'wizard.heading'], ['playerModal', 'players.add_title']]) {
+            const dialog = untranslated.getElementById(dialogId);
+            const label = untranslated.getElementById(dialog.getAttribute('aria-labelledby'));
+            assert.ok(dialog.contains(label), `${dialogId} refers to its own heading`);
+            const spoken = label.textContent.replace(/\[\[([\w.]+)\]\]/g, (_, key) => words[key]).trim();
+            assert.equal(spoken, words[textKey]);
+        }
+    }
+});
+
+test('both wizard zone disclosures are keyboard-focusable buttons wired to their sections', async t => {
+    const ui = await loadUI(t);
+    const { document } = ui;
+    ui.eval(read('lib/bootstrap/bootstrap.bundle.min.js'));
+    document.getElementById('wizardContent').innerHTML = ui.eval('Wizard.renderSinks()');
+    const wizard = document.getElementById('onboardingWizard');
+    wizard.style.display = 'block';
+    for (const target of ['combineSinkSection', 'remapSinkSection']) {
+        const button = wizard.querySelector(`[aria-controls="${target}"]`);
+        assert.ok(button instanceof ui.HTMLButtonElement, `${target} uses native Enter and Space activation`);
+        assert.equal(button.type, 'button');
+        assert.equal(button.getAttribute('aria-expanded'), 'false');
+        button.focus();
+        assert.equal(document.activeElement, button);
+        const section = document.getElementById(target);
+        const shown = new Promise(resolve => section.addEventListener('shown.bs.collapse', resolve, { once: true }));
+        button.click();
+        await shown;
+        assert.equal(button.getAttribute('aria-expanded'), 'true');
+        assert.ok(section.classList.contains('show'));
+    }
+});
+
+test('the phone navigation can wrap the full set of translated links', () => {
+    const stylesheet = page.createElement('style');
+    stylesheet.textContent = read('css/style.css');
+    page.head.appendChild(stylesheet);
+    try {
+        const mobile = [...stylesheet.sheet.cssRules].find(rule => rule.conditionText === '(max-width: 760px)');
+        const nav = [...mobile.cssRules].find(rule => rule.selectorText === '.topbar nav');
+        assert.equal(nav.style.getPropertyValue('flex-wrap'), 'wrap', 'German labels may need a second row at 320px');
+        assert.equal(nav.style.getPropertyValue('min-width'), '0px', 'the nav fits its container instead of expanding to the width of all links');
+        const german = Object.fromEntries(flat(texts('de')));
+        assert.deepEqual([...untranslated.querySelectorAll('.topbar .nav-page')].map(link => link.textContent.replace(/\[\[([\w.]+)\]\]/g, (_, key) => german[key])),
+            ['Player', 'Übersicht', 'Zonen', 'Relais', 'Einstellungen']);
+    } finally {
+        stylesheet.remove();
+    }
+});
+
+const chromium = process.env.MSS_TEST_CHROMIUM;
+test('German navigation fits a 320 CSS pixel viewport in Chromium', { skip: !chromium, timeout: 20000 }, async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'mss-nav-test-'));
+    const profile = join(dir, 'profile');
+    const german = Object.fromEntries(flat(texts('de')));
+    const header = untranslated.querySelector('.topbar').outerHTML.replace(/\[\[([\w.]+)\]\]/g, (_, key) => german[key]);
+    const fonts = read('lib/plex/plex.css').replace(/url\(([^)]+)\)/g, (_, name) => {
+        const font = readFileSync(join(__dirname, '../../wwwroot/lib/plex', name));
+        return `url(data:font/woff2;base64,${font.toString('base64')})`;
+    });
+    const frame = `<!doctype html><html lang="de"><style>${fonts}${read('lib/bootstrap/bootstrap.min.css')}${read('css/style.css')}</style>${header}`;
+    const path = join(dir, 'navigation.html');
+    writeFileSync(path, `<!doctype html><iframe width="320" height="320" srcdoc="${frame.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe>`);
+    const browser = spawn(chromium, [
+        '--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+        `--user-data-dir=${profile}`, '--remote-debugging-port=0', pathToFileURL(path).href
+    ], { stdio: 'ignore', windowsHide: true });
+    let launchError, debuggerSocket;
+    browser.on('error', error => { launchError = error; });
+    t.after(async () => {
+        if (debuggerSocket?.readyState === WebSocket.OPEN) {
+            debuggerSocket.send(JSON.stringify({ id: 2, method: 'Browser.close' }));
+            await sleep(250);
+        }
+        debuggerSocket?.close();
+        browser.kill();
+        rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    });
+    let tab;
+    for (let attempt = 0; attempt < 75 && !tab; attempt++) {
+        if (launchError) throw launchError;
+        try {
+            const port = parseInt(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8'), 10);
+            const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+            tab = tabs.find(candidate => candidate.type === 'page' && candidate.url.endsWith('/navigation.html'));
+        } catch { /* The browser is still starting. */ }
+        if (!tab) await sleep(100);
+    }
+    assert.ok(tab, 'Chromium opened the navigation fixture');
+    debuggerSocket = new WebSocket(tab.webSocketDebuggerUrl);
+    const result = await new Promise((resolve, reject) => {
+        debuggerSocket.addEventListener('error', reject, { once: true });
+        debuggerSocket.addEventListener('open', () => debuggerSocket.send(JSON.stringify({
+            id: 1, method: 'Runtime.evaluate', params: {
+                expression: `(async () => {
+                    if (document.readyState !== 'complete') await new Promise(resolve => addEventListener('load', resolve, { once: true }));
+                    const doc = document.querySelector('iframe').contentDocument;
+                    await doc.fonts.ready;
+                    return { width: doc.documentElement.clientWidth, scroll: doc.documentElement.scrollWidth,
+                        right: Math.ceil(doc.querySelector('.nav-page:last-child').getBoundingClientRect().right) };
+                })()`, awaitPromise: true, returnByValue: true
+            }
+        })), { once: true });
+        debuggerSocket.addEventListener('message', event => resolve(JSON.parse(event.data)), { once: true });
+    });
+    const layout = result.result?.result.value;
+    assert.ok(layout, JSON.stringify(result));
+    assert.equal(layout.width, 320);
+    assert.equal(layout.scroll, 320);
+    assert.ok(layout.right <= 320, 'the full Settings link stays within the viewport');
+});
+
+test('the wizard reports rejected players and retries only unfinished work', async t => {
+    const ui = await loadUI(t);
+    const requests = [], notices = [];
+    ui.showAlert = (message, kind) => notices.push([message, kind]);
+    ui.refreshStatus = ui.refreshDevices = async () => {};
+    let hidden = 0;
+    ui.wizardModal = { hide: () => { hidden++; } };
+    ui.eval(`
+        Wizard.devices = [{ id: 'one', name: 'Room' }, { id: 'two', name: 'Room' }, { id: 'three', name: 'Other' }];
+        Wizard.playersToCreate = [{ name: 'Room', device: 'one' }, { name: 'Room', device: 'two' }];
+        Wizard.playerSelections.set('one', { checked: true, volume: 39 });
+        Wizard.playerSelections.set('three', { checked: false, volume: 75 });
+        Wizard.modal = wizardModal;
+        Wizard.currentStep = Wizard.STEPS.length - 1;
+        document.getElementById('onboardingWizard').style.display = 'block';
+        Wizard.renderStep();
+    `);
+    let attempts = 0, persistence = 0;
+    ui.fetch = async (path, options) => {
+        requests.push([path, JSON.parse(options.body)]);
+        if (path.endsWith('/create-players')) {
+            attempts++;
+            const result = attempts === 1
+                ? { success: false, createdCount: 1, createdIndices: [1], failed: [{ name: 'Room', error: 'Output unavailable' }] }
+                : { success: true, createdCount: 1, createdIndices: [0] };
+            return { ok: true, json: async () => result };
+        }
+        return { ok: ++persistence === 2 };
+    };
+    const complete = () => ui.eval('Wizard.complete()');
+    const error = ui.document.getElementById('wizardCompletionError');
+    await complete();
+    assert.equal(requests.length, 1, 'a rejected batch cannot mark setup complete');
+    assert.equal(hidden, 0);
+    assert.deepEqual(notices, []);
+    assert.match(error.textContent, /Players created so far: 1/);
+    assert.match(error.textContent, /Room: Output unavailable/);
+    assert.equal(ui.document.activeElement, error);
+    assert.equal(ui.document.getElementById('wizardPendingPlayers').textContent, 'Players to create: 1');
+
+    ui.eval('Wizard.prevStep()');
+    assert.equal(ui.eval('Wizard.STEPS[Wizard.currentStep].id'), 'players', 'Back skips the unconfigured relay step');
+    assert.equal(ui.document.getElementById('volume-one').value, '39');
+    assert.equal(ui.document.getElementById('create-player-two'), null, 'the successfully created player is left out');
+    assert.equal(ui.document.getElementById('create-player-three').checked, false);
+    ui.eval('Wizard.collectPlayersToCreate(); Wizard.currentStep = Wizard.STEPS.length - 1; Wizard.renderStep()');
+
+    await complete();
+    assert.deepEqual(requests[1][1].players.map(player => player.device), ['one']);
+    assert.equal(requests[2][1].playersCreated, 2);
+    assert.equal(hidden, 0, 'a failed completion request keeps the wizard open');
+    assert.deepEqual(notices, []);
+
+    await complete();
+    assert.equal(attempts, 2, 'retrying completion does not recreate any players');
+    assert.equal(hidden, 1);
+    assert.deepEqual(notices, [['Setup complete. Players created: 2.', 'success']]);
+});
+
+test('player refresh keeps keyboard focus and the pending slider value on the same player', async t => {
+    const ui = await showEverything(t);
+    const { document } = ui;
+    const slider = document.querySelector('.volume-slider');
+    slider.focus();
+    slider.value = '31';
+    ui.eval('volumeDebounceTimers.Bad = 1');
+    ui.fetch = async () => ({ ok: true, json: async () => ({ players: [
+        { ...player, name: 'Another room' }, { ...player, state: 'Playing' }
+    ] }) });
+    await ui.refreshStatus(true);
+    assert.equal(document.activeElement.closest('.player-card').dataset.player, 'Bad');
+    assert.ok(document.activeElement.matches('.volume-slider'));
+    assert.equal(document.activeElement.value, '31');
+    assert.equal(document.activeElement.nextElementSibling.textContent, '31%');
+    assert.match(document.activeElement.closest('.player-card').textContent, /Playing/);
+
+    ui.fetch = async () => ({ ok: true, json: async () => ({ players: [] }) });
+    await ui.refreshStatus(true);
+    assert.equal(document.activeElement.id, 'addPlayerButton');
+});
+
+test('an unplugged player output stays assigned when editing other settings', async t => {
+    const ui = await showEverything(t);
+    const { document } = ui;
+    const requests = [];
+    ui.showAlert = () => {};
+    ui.bootstrap.Modal.getInstance = () => ({ hide() {} });
+    ui.refreshStatus = async () => {};
+    ui.fetch = async (path, options) => {
+        if (options?.method === 'PUT') requests.push([path, JSON.parse(options.body)]);
+        const answers = {
+            './api/players/Bad': { ...player, startupVolume: 75, advertisedFormat: 'legacy-format' },
+            './api/devices': { devices: [{ id: 'two', name: 'Other output' }] },
+            './api/players/formats?device=one': { formats: [{ id: 'other-format', label: 'Other format' }], defaultFormatId: 'other-format' }
+        };
+        return { ok: true, json: async () => answers[path] ?? {} };
+    };
+    const output = document.getElementById('audioDevice');
+    await ui.openEditPlayerModal('Bad');
+    assert.equal(output.value, 'one');
+    assert.equal(output.selectedOptions[0].textContent, 'one (disconnected)');
+    await ui.refreshDevices();
+    assert.equal(output.value, 'one', 'a device refresh also preserves the assignment');
+    document.getElementById('serverUrl').value = 'ws://new-server:8927/sendspin';
+    await ui.savePlayer();
+    assert.deepEqual(requests[0], ['./api/players/Bad', { serverUrl: 'ws://new-server:8927/sendspin' }]);
+
+    await ui.openEditPlayerModal('Bad');
+    output.value = 'two';
+    await ui.savePlayer();
+    assert.equal(requests.filter(([path]) => path === './api/players/Bad')[1][1].device, 'two');
+    await ui.openAddPlayerModal();
+    assert.ok(![...output.options].some(option => option.value === 'one'), 'a missing output cannot be selected for a new player');
+});
 
 test('every control says what it is for', async t => {
     assert.deepEqual(nameless(page), []);

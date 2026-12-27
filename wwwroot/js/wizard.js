@@ -74,6 +74,9 @@ const Wizard = {
     cards: [],        // Sound cards with profiles
     customSinks: [],
     playersToCreate: [],
+    playerSelections: new Map(),
+    createdDevices: new Set(),
+    finishing: false,
     modal: null,
     triggerBoards: [],     // boards fetched from /api/triggers
     triggersEnabled: false,
@@ -124,6 +127,8 @@ const Wizard = {
         this.cards = [];
         this.customSinks = [];
         this.playersToCreate = [];
+        this.playerSelections.clear();
+        this.createdDevices.clear();
 
         // Load cards first so progress indicator shows Cards step if needed
         await this.loadCards();
@@ -193,10 +198,11 @@ const Wizard = {
 
     // Navigate to previous step
     prevStep() {
-        if (this.currentStep > 0) {
+        if (!this.finishing && this.currentStep > 0) {
             this.currentStep--;
-            // Skip cards step if no multi-profile cards (when going back)
-            if (this.STEPS[this.currentStep].id === 'cards' && !this.hasMultiProfileCards()) {
+            const step = this.STEPS[this.currentStep].id;
+            if ((step === 'cards' && !this.hasMultiProfileCards()) ||
+                (step === 'triggers' && !this.triggerBoards.length)) {
                 this.currentStep--;
             }
             this.renderProgress();
@@ -739,13 +745,12 @@ const Wizard = {
 
                 <!-- Combine Sink Section -->
                 <div class="card mb-3">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="cursor: pointer;"
-                         data-bs-toggle="collapse"
-                         data-bs-target="#combineSinkSection">
+                    <button type="button" class="card-header d-flex justify-content-between align-items-center w-100 text-start text-body border-0 border-bottom"
+                            data-bs-toggle="collapse" data-bs-target="#combineSinkSection"
+                            aria-expanded="false" aria-controls="combineSinkSection">
                         <span><i class="fas fa-layer-group text-info me-2"></i><strong>${th('zones.combine')}</strong></span>
                         <i class="fas fa-chevron-down"></i>
-                    </div>
+                    </button>
                     <div class="collapse" id="combineSinkSection">
                         <div class="card-body">
                             <div class="alert alert-light border mb-3">
@@ -788,13 +793,12 @@ const Wizard = {
 
                 <!-- Remap Sink Section -->
                 <div class="card mb-3">
-                    <div class="card-header d-flex justify-content-between align-items-center"
-                         style="cursor: pointer;"
-                         data-bs-toggle="collapse"
-                         data-bs-target="#remapSinkSection">
+                    <button type="button" class="card-header d-flex justify-content-between align-items-center w-100 text-start text-body border-0 border-bottom"
+                            data-bs-toggle="collapse" data-bs-target="#remapSinkSection"
+                            aria-expanded="false" aria-controls="remapSinkSection">
                         <span><i class="fas fa-random text-secondary me-2"></i><strong>${th('zones.remap')}</strong></span>
                         <i class="fas fa-chevron-down"></i>
-                    </div>
+                    </button>
                     <div class="collapse" id="remapSinkSection">
                         <div class="card-body">
                             <div class="alert alert-light border mb-3">
@@ -1250,9 +1254,11 @@ const Wizard = {
                    !this.isDeviceUsedBySink(d.id);
         });
 
-        const playerHtml = allDevices.map(device => {
+        const playerHtml = allDevices.filter(device => !this.createdDevices.has(device.id)).map(device => {
             const alias = this.deviceState[device.id]?.alias || device.alias || this.suggestName(device);
-            const isChecked = !device.id.includes('monitor');  // Don't auto-select monitor sinks
+            const selection = this.playerSelections.get(device.id);
+            const isChecked = selection?.checked ?? !device.id.includes('monitor');
+            const volume = selection?.volume ?? 75;
 
             return `
                 <div class="card mb-2">
@@ -1272,10 +1278,10 @@ const Wizard = {
                             <div class="d-flex align-items-center">
                                 <label class="me-2 text-muted small">${th('wizard.volume')}</label>
                                 <input type="range" class="form-range wizard-volume-slider" aria-label="${th('common.volume_of', { name: alias })}"
-                                       min="0" max="100" value="75"
+                                       min="0" max="100" value="${volume}"
                                        id="volume-${escapeHtml(device.id)}"
                                        oninput="document.getElementById('volume-label-${escapeHtml(device.id)}').textContent = this.value + '%'">
-                                <span class="ms-2 text-muted small wizard-volume-label" id="volume-label-${escapeHtml(device.id)}">75%</span>
+                                <span class="ms-2 text-muted small wizard-volume-label" id="volume-label-${escapeHtml(device.id)}">${volume}%</span>
                             </div>
                         </div>
                     </div>
@@ -1317,7 +1323,7 @@ const Wizard = {
         const aliasCount = Object.values(this.deviceState).filter(d => d.alias).length;
         const hiddenCount = this.devices.filter(d => this.deviceState[d.id]?.hidden || d.hidden).length;
         const sinkCount = this.customSinks.length;
-        const playerCount = this.playersToCreate.length;
+        const playerCount = this.playersToCreate.filter(player => !this.createdDevices.has(player.device)).length;
 
         return `
             <div class="text-center py-4">
@@ -1335,10 +1341,11 @@ const Wizard = {
                             <li class="mb-2"><i class="fas fa-tag text-primary me-2"></i>${th('wizard.summary_named', { count: aliasCount })}</li>
                             ${hiddenCount > 0 ? `<li class="mb-2"><i class="fas fa-eye-slash text-secondary me-2"></i>${th('wizard.summary_hidden', { count: hiddenCount })}</li>` : ''}
                             <li class="mb-2"><i class="fas fa-layer-group text-primary me-2"></i>${th('wizard.summary_zones', { count: sinkCount })}</li>
-                            <li><i class="fas fa-play text-primary me-2"></i>${th('wizard.summary_players', { count: playerCount })}</li>
+                            <li><i class="fas fa-play text-primary me-2"></i><span id="wizardPendingPlayers">${th('wizard.summary_players', { count: playerCount })}</span></li>
                         </ul>
                     </div>
                 </div>
+                <div id="wizardCompletionError" class="alert alert-danger mt-3 text-start d-none" tabindex="-1" role="alert"></div>
             </div>
         `;
     },
@@ -1611,13 +1618,15 @@ const Wizard = {
     // Collect players to create from form
     collectPlayersToCreate() {
         this.playersToCreate = [];
-        const checkboxes = document.querySelectorAll('[id^="create-player-"]:checked');
+        const checkboxes = document.querySelectorAll('#wizardContent [id^="create-player-"]');
 
         checkboxes.forEach(checkbox => {
             const deviceId = checkbox.dataset.deviceId;
             const deviceName = checkbox.dataset.deviceName;
             const volumeInput = document.getElementById(`volume-${deviceId}`);
             const volume = volumeInput ? parseInt(volumeInput.value) : 75;
+            this.playerSelections.set(deviceId, { checked: checkbox.checked, volume });
+            if (!checkbox.checked) return;
 
             // Sanitize the player name to ensure it's valid
             // (removes parentheses and other invalid characters)
@@ -1743,30 +1752,58 @@ const Wizard = {
 
     // Complete the wizard
     async complete() {
+        if (this.finishing) return;
+        this.finishing = true;
+        const finishButton = document.getElementById('wizardNext');
+        const backButton = document.getElementById('wizardPrev');
+        const errorBox = document.getElementById('wizardCompletionError');
+        finishButton.disabled = backButton.disabled = true;
+        errorBox.classList.add('d-none');
+        const showError = (message, failed = []) => {
+            errorBox.textContent = message;
+            if (failed.length) {
+                const list = document.createElement('ul');
+                for (const { name, error } of failed) {
+                    const item = document.createElement('li');
+                    item.textContent = t('wizard.player_failure', { name, error });
+                    list.appendChild(item);
+                }
+                errorBox.appendChild(list);
+            }
+            errorBox.classList.remove('d-none');
+            errorBox.focus();
+        };
         try {
-            // Create players
-            if (this.playersToCreate.length > 0) {
+            const pending = this.playersToCreate.filter(player => !this.createdDevices.has(player.device));
+            if (pending.length > 0) {
                 const response = await fetch('./api/onboarding/create-players', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ players: this.playersToCreate })
+                    body: JSON.stringify({ players: pending })
                 });
-
+                if (!response.ok) throw new Error(t('wizard.failed'));
                 const result = await response.json();
-                if (result.failedCount > 0) {
-                    console.warn('Some players failed to create:', result.failed);
+                for (const index of result.createdIndices) {
+                    this.createdDevices.add(pending[index].device);
+                }
+                document.getElementById('wizardPendingPlayers').textContent = t('wizard.summary_players', {
+                    count: pending.length - result.createdIndices.length
+                });
+                if (!result.success) {
+                    showError(t('wizard.players_failed', { count: this.createdDevices.size }), result.failed);
+                    return;
                 }
             }
 
-            // Mark onboarding as complete
-            await fetch('./api/onboarding/complete', {
+            const response = await fetch('./api/onboarding/complete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     devicesConfigured: Object.keys(this.deviceState).length,
-                    playersCreated: this.playersToCreate.length
+                    playersCreated: this.createdDevices.size
                 })
             });
+            if (!response.ok) throw new Error(t('wizard.failed'));
 
             this.hide();
 
@@ -1778,10 +1815,13 @@ const Wizard = {
                 await refreshDevices();
             }
 
-            showAlert(t('wizard.completed', { count: this.playersToCreate.length }), 'success');
+            showAlert(t('wizard.completed', { count: this.createdDevices.size }), 'success');
         } catch (error) {
             console.error('Failed to complete onboarding:', error);
-            showAlert(t('wizard.failed'), 'danger');
+            showError(t('wizard.failed'));
+        } finally {
+            this.finishing = false;
+            finishButton.disabled = backButton.disabled = false;
         }
     }
 };

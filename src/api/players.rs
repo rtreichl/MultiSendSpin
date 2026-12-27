@@ -120,14 +120,18 @@ async fn create_many(State(app): Shared, Body(request): Body<CreateMany>) -> Res
     }
     let total = request.players.len();
     let (mut created, mut failed) = (Vec::new(), Vec::new());
-    for player in request.players {
+    let mut created_indices = Vec::new();
+    for (index, player) in request.players.into_iter().enumerate() {
         let name = player.name.clone();
         let result = match player.check() {
             Ok(player) => app.players.create(&app, player).await,
             Err(error) => Err(error),
         };
         match result {
-            Ok(_) => created.push(name),
+            Ok(_) => {
+                created.push(name);
+                created_indices.push(index);
+            }
             Err(error) => failed.push(json!({ "name": name, "error": error.message })),
         }
     }
@@ -139,6 +143,7 @@ async fn create_many(State(app): Shared, Body(request): Body<CreateMany>) -> Res
         "failedCount": failed.len(),
         "started": created,
         "created": created,
+        "createdIndices": created_indices,
         "failed": failed,
     })))
 }

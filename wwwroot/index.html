@@ -83,7 +83,7 @@
                     <button class="btn btn-outline-secondary" onclick="refreshStatus(true, true)">
                         <i class="fas fa-sync-alt me-1"></i>[[common.refresh]]
                     </button>
-                    <button class="btn btn-primary" onclick="openAddPlayerModal()">[[players.add]]</button>
+                    <button class="btn btn-primary" id="addPlayerButton" onclick="openAddPlayerModal()">[[players.add]]</button>
                 </div>
 
                 <div id="players-container" class="panel-grid">
@@ -387,7 +387,7 @@
     </div>
 
     <!-- Add/Edit Player Modal -->
-    <div class="modal fade" id="playerModal" tabindex="-1">
+    <div class="modal fade" id="playerModal" tabindex="-1" aria-labelledby="playerModalTitleText">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
@@ -632,6 +632,7 @@
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header border-0 pb-0">
+                    <h2 class="visually-hidden" id="wizardTitle">[[wizard.heading]]</h2>
                     <div id="wizardProgress" class="wizard-progress w-100"></div>
                 </div>
                 <div class="modal-body py-4" id="wizardContent">
