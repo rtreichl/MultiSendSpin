@@ -297,16 +297,19 @@ impl Line {
                 }),
                 _ => coils(&answer),
             };
-            warning = match actual {
+            match actual {
                 Some(actual) if (actual ^ wanted) & used == 0 => return Ok(None),
-                Some(actual) => Some(format!(
-                    "The relays may be wrong: {actual:#b} instead of {wanted:#b}"
-                )),
-                None if answer.is_empty() => {
-                    Some("The relay board does not confirm the commands.".into())
+                Some(actual) => {
+                    warning = Some(format!(
+                        "The relays may be wrong: {actual:#b} instead of {wanted:#b}"
+                    ));
                 }
-                None => Some("The relay board returned an invalid state.".into()),
-            };
+                None if answer.is_empty() && warning.is_none() => {
+                    warning = Some("The relay board does not confirm the commands.".into());
+                }
+                // An unrelated reply has no information about the relay state.
+                None => {}
+            }
         }
         Ok(warning)
     }
@@ -496,6 +499,28 @@ mod tests {
             }
         });
         (path, relays)
+    }
+
+    #[test]
+    fn unexpected_replies_do_not_warn_or_clear_a_readback_mismatch() {
+        for mismatch_first in [false, true] {
+            let (path, _) = board(move |_, requests| {
+                *requests += 1;
+                if mismatch_first && *requests == 1 {
+                    modbus(READ_COILS, &[2, 1, 0]).into_bytes()
+                } else {
+                    b"unexpected\r\n".to_vec()
+                }
+            });
+            let warning = Line::open(&path)
+                .unwrap()
+                .check(BoardType::Modbus, 0xff, 0)
+                .unwrap();
+            assert_eq!(warning.is_some(), mismatch_first);
+            if let Some(warning) = warning {
+                assert!(warning.contains("may be wrong"), "{warning}");
+            }
+        }
     }
 
     fn modbus_board() -> (PathBuf, Relays) {

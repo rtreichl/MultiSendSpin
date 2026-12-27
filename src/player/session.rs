@@ -145,14 +145,8 @@ pub async fn run(
             },
             // From the web UI. The library reports the change to the server.
             Ok(()) = wanted.changed() => {
-                let mut pending = player.pending_controls.lock();
-                if *pending != ControlUpdate::default() {
-                    let update = *pending;
-                    if let Err(error) = session.update_controls(update) {
-                        tracing::warn!("Player '{}': {error}", job.name);
-                    } else {
-                        *pending = ControlUpdate::default();
-                    }
+                if let Err(error) = send_controls(player, |update| session.update_controls(update)) {
+                    tracing::warn!("Player '{}': {error}", job.name);
                 }
             }
             // From the server, or the echo of the change above.
@@ -283,6 +277,17 @@ pub async fn connect_any(
         }
     }
     Err(last_error.into())
+}
+
+fn send_controls<E>(
+    player: &Player,
+    send: impl FnOnce(ControlUpdate) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let update = std::mem::take(&mut *player.pending_controls.lock());
+    if update != ControlUpdate::default() {
+        send(update)?;
+    }
+    Ok(())
 }
 
 fn controls(applied: &AppliedControls) -> Controls {
@@ -512,6 +517,36 @@ fn find_sink(name: &str) -> Result<cpal::Device> {
 mod tests {
     use super::*;
     use crate::config::PlayerConfig;
+
+    #[test]
+    fn a_failed_control_update_does_not_override_later_server_values() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let player = Player::new("Kitchen", &PlayerConfig::default(), Default::default());
+        player
+            .request_controls(
+                &app,
+                ControlUpdate {
+                    volume: Some(40),
+                    ..ControlUpdate::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            send_controls(&player, |_| Err("send failed")),
+            Err("send failed")
+        );
+        let before = *player.controls.borrow();
+        adopt(
+            &app,
+            &player,
+            Controls {
+                volume: 60,
+                ..before
+            },
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(player.controls.borrow().volume, 60);
+    }
 
     #[test]
     fn an_applied_echo_cannot_overwrite_a_newer_local_delay() {

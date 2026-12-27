@@ -158,7 +158,7 @@ struct Change {
 /// Fields that are missing stay as they are; empty text resets them.
 async fn change(
     State(app): Shared,
-    Path(mut name): Path<String>,
+    Path(name): Path<String>,
     Body(request): Body<Change>,
 ) -> Result<Json<Value>> {
     app.players.view(&app, &name)?;
@@ -181,44 +181,36 @@ async fn change(
         }
     }
 
-    let mut restart = false;
-    if let Some(new_name) = filled(request.name).filter(|new_name| new_name.trim() != name) {
-        name = app.players.rename(&app, &name, &new_name).await?;
-        restart = true;
-    }
-    if let Some(volume) = volume {
-        app.players.control(
+    let new_name = filled(request.name);
+    let (name, restart) = app
+        .players
+        .change_config(
             &app,
             &name,
-            ControlUpdate {
-                volume: Some(volume as u8),
-                ..ControlUpdate::default()
+            new_name.as_deref(),
+            volume.map(|v| v as u8),
+            |player| {
+                let mut restart = false;
+                if let Some(device) = request.device {
+                    restart |= player.device != device;
+                    player.device = device;
+                }
+                if let Some(server) = new_server {
+                    restart |= player.server != server;
+                    player.server = server;
+                }
+                if let Some(format) = request.advertised_format {
+                    let format = filled(Some(format));
+                    restart |= player.advertised_format != format;
+                    player.advertised_format = format;
+                }
+                if let Some(size) = request.buffer_size_ms {
+                    player.buffer_size_ms = size;
+                }
+                restart
             },
-        )?;
-    }
-    restart |= save(&app, &name, |player| {
-        let mut restart = false;
-        if let Some(volume) = volume {
-            player.volume = Some(volume);
-        }
-        if let Some(device) = request.device {
-            restart |= player.device != device;
-            player.device = device;
-        }
-        if let Some(server) = new_server {
-            restart |= player.server != server;
-            player.server = server;
-        }
-        if let Some(format) = request.advertised_format {
-            let format = filled(Some(format));
-            restart |= player.advertised_format != format;
-            player.advertised_format = format;
-        }
-        if let Some(size) = request.buffer_size_ms {
-            player.buffer_size_ms = size;
-        }
-        restart
-    })?;
+        )
+        .await?;
     Ok(Json(json!({
         "success": true,
         "message": if restart {
@@ -353,4 +345,47 @@ async fn auto_resume(
         "disabled"
     };
     Ok(success(format!("Auto-resume {state}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn player_edits_publish_volume_and_name_only_after_saving() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let create_request =
+            serde_json::from_value(json!({ "name": "Room", "volume": 30 })).unwrap();
+        let _ = create(State(app.clone()), Body(create_request))
+            .await
+            .unwrap();
+        let staging = dir.join("players.yaml.tmp");
+        std::fs::create_dir(&staging).unwrap();
+        let edit = |change| {
+            super::change(
+                State(app.clone()),
+                Path("Room".into()),
+                Body(serde_json::from_value(change).unwrap()),
+            )
+        };
+        assert!(edit(json!({ "volume": 55 })).await.is_err());
+        assert!(edit(json!({ "name": "Kitchen", "volume": 55 }))
+            .await
+            .is_err());
+        let after_failure = app.players.view(&app, "Room").unwrap();
+        assert!(app.players.view(&app, "Kitchen").is_err());
+        std::fs::remove_dir(staging).unwrap();
+        let Json(after_success) = edit(json!({ "name": "Kitchen", "volume": 55 }))
+            .await
+            .unwrap();
+        let kitchen = app.players.view(&app, "Kitchen").unwrap();
+        assert!(app.players.view(&app, "Room").is_err());
+        app.players.stop("Kitchen").await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(after_failure["volume"], 30);
+        assert_eq!(after_failure["startupVolume"], 30);
+        assert_eq!(after_success["playerName"], "Kitchen");
+        assert_eq!(kitchen["volume"], 55);
+        assert_eq!(kitchen["startupVolume"], 55);
+    }
 }

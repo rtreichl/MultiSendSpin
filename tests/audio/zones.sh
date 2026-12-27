@@ -91,13 +91,22 @@ replug)
     modules z 1 || fail "more than one module" ;;
 swap)
     audible() { (timeout 1 parec -d "$1.monitor" --latency-msec=50 --format=s16le --channels=2 --rate=48000 2>/dev/null; true) | python3 -c 'import sys; sys.exit(not any(sys.stdin.buffer.read()))'; }
+    confirmed_hidden() { python3 -c '
+import json, sys
+reply = json.load(sys.stdin)
+devices = reply.get("devices")
+sys.exit(reply.get("message") != "Device list refreshed" or not isinstance(devices, list)
+         or any(device["id"] == sys.argv[1] for device in devices))' "$1"; }
+    # A rejected request must never count as a refresh that hid the card.
+    printf '%s\n' '{"success":false,"message":"Device scan failed"}' | confirmed_hidden card_2 && fail "accepted a failed refresh"
     music card_2
     wait_for 25 "sound on the original card" audible card_2
     unplug card_1; unplug card_2
     waiting() { api GET /players/P | grep -q '"state":"WaitingForDevice"'; }
     wait_for 5 "player waiting for its card" waiting
-    card 2 3-2
-    api POST /devices/refresh | grep -q '"id":"card_2"' && fail "exposed the other card under the player's old name"
+    card 2 3-2 || fail "the other card did not replug"
+    refreshed=$(api POST /devices/refresh) || fail "the device refresh request failed"
+    confirmed_hidden card_2 <<< "$refreshed" || fail "the refreshed list did not confirm that card_2 was hidden"
     waiting || fail "player followed the reused name"
     card 1
     wait_for 20 "sound on the same USB port after renumbering" audible card_1

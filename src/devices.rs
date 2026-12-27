@@ -92,6 +92,15 @@ impl Default for Device {
 }
 
 impl Identifiers {
+    fn same_hardware(&self, other: &Self) -> bool {
+        self.serial == other.serial
+            && self.bus_path == other.bus_path
+            && self.vendor_id == other.vendor_id
+            && self.product_id == other.product_id
+            && self.alsa_long_card_name == other.alsa_long_card_name
+            && self.bluetooth_mac == other.bluetooth_mac
+    }
+
     pub fn key(&self) -> Option<String> {
         match (
             &self.bus_path,
@@ -109,7 +118,13 @@ impl Identifiers {
 
 impl Device {
     pub fn same_output(&self, other: &Self) -> bool {
-        self.id == other.id && self.index == other.index && self.identifiers == other.identifiers
+        self.id == other.id
+            && self.index == other.index
+            && match (&self.identifiers, &other.identifiers) {
+                (Some(left), Some(right)) => left.same_hardware(right),
+                (None, None) => true,
+                _ => false,
+            }
     }
 
     /// The key in devices.yaml. It stays the same when the sink gets a new name.
@@ -292,7 +307,19 @@ fn remember(app: &App, found: &[Device]) -> HashSet<String> {
         Ok(renamed) => renamed,
         Err(error) => {
             tracing::error!("{error}");
-            return HashSet::new();
+            // The old names still own every saved assignment until the rematch is saved.
+            return app.saved_devices.read(|saved| {
+                found
+                    .iter()
+                    .filter(|device| {
+                        let key = device.key();
+                        saved.iter().any(|(owner, entry)| {
+                            *owner != key && entry.last_known_sink_name.as_ref() == Some(&device.id)
+                        })
+                    })
+                    .map(|device| device.id.clone())
+                    .collect()
+            });
         }
     };
     if renamed.is_empty() {
@@ -714,6 +741,45 @@ mod tests {
         );
         assert_eq!(saved[&after[1].key()].alias.as_deref(), Some("Kitchen"));
         assert!(rematch(&mut saved, &after, "4").0.is_empty());
+    }
+
+    #[test]
+    fn a_failed_save_keeps_reused_sink_names_reserved() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let before = [
+            device("card_1", "usb1/sound/card1", ""),
+            device("card_2", "usb2/sound/card2", ""),
+        ];
+        assert!(remember(&app, &before).is_empty());
+        let staging = dir.join("devices.yaml.tmp");
+        std::fs::create_dir(&staging).unwrap();
+
+        let after = [
+            device("card_1", "usb2/sound/card1", ""),
+            device("card_2", "usb1/sound/card2", ""),
+        ];
+        let staggered = remember(&app, &after[..1]);
+        let both = remember(&app, &after);
+        std::fs::remove_dir(&staging).unwrap();
+        let recovered = remember(&app, &after);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(staggered, HashSet::from(["card_1".into()]));
+        assert_eq!(both, HashSet::from(["card_1".into(), "card_2".into()]));
+        assert!(recovered.is_empty());
+    }
+
+    #[test]
+    fn a_bluetooth_codec_change_keeps_the_same_output() {
+        let before = device("bluez_output", "bluetooth", "speaker");
+        let mut after = before.clone();
+        after.identifiers.as_mut().unwrap().bluetooth_codec = Some("aac".into());
+        assert!(before.same_output(&after));
+        assert_ne!(
+            before, after,
+            "the new codec is still visible to subscribers"
+        );
+        after.identifiers.as_mut().unwrap().serial = Some("other speaker".into());
+        assert!(!before.same_output(&after));
     }
 
     #[test]

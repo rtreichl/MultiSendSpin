@@ -179,16 +179,12 @@ impl Link {
 
     fn set(&mut self, channel_count: u8, wanted: u16) -> std::result::Result<(), String> {
         if channel_count != self.channel_count {
-            // Nobody could switch off channels that are gone.
-            let stay = every_channel(channel_count);
-            let dropped = every_channel(self.channel_count) & !stay;
-            if dropped != 0 {
-                self.write(self.channel_count, self.written & stay, dropped)?;
-                if self.warning.is_some() {
-                    return Ok(());
-                }
+            // Include dropped channels until readback confirms that they are off.
+            let covered = self.channel_count.max(channel_count);
+            self.write(covered, wanted, every_channel(covered))?;
+            if self.warning.is_none() {
+                self.channel_count = channel_count;
             }
-            self.write(channel_count, wanted, stay)?;
         } else if self.warning.is_some() {
             // Readback disagreed. Retry the full mask without resetting the controller.
             self.write(channel_count, wanted, every_channel(channel_count))?;
@@ -1253,7 +1249,7 @@ mod tests {
             &mut self,
             _: u8,
             wanted: u16,
-            _: u16,
+            changed: u16,
         ) -> std::result::Result<Option<String>, String> {
             let mut relay = self.lock();
             if wanted == 0 && relay.fail_off != 0 {
@@ -1263,8 +1259,8 @@ mod tests {
             if relay.mismatch {
                 return Ok(Some("The relays may be wrong".into()));
             }
-            relay.written = wanted;
-            Ok(None)
+            relay.written = (relay.written & !changed) | (wanted & changed);
+            Ok((relay.written != wanted).then(|| "The relays may be wrong".into()))
         }
     }
 
@@ -1484,6 +1480,24 @@ mod tests {
         assert_eq!(status["triggers"][0]["relayState"], "Off");
         assert!(status["errorMessage"].is_null());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shrinking_a_board_retries_the_full_mask_until_dropped_relays_are_off() {
+        let relay = Arc::new(Mutex::new(TestRelay::default()));
+        let mut link = Link::open(&Port::Test(relay.clone()), "test", 8, 0b1000_0001).unwrap();
+        relay.lock().mismatch = true;
+        link.set(4, 1).unwrap();
+        assert!(link.warning.is_some());
+        assert_eq!(relay.lock().written, 0b1000_0001);
+
+        // The next readback also needs to correct a retained relay that changed.
+        relay.lock().mismatch = false;
+        relay.lock().written = 0b1000_0000;
+        link.set(4, 1).unwrap();
+        assert!(link.warning.is_none());
+        assert_eq!(link.channel_count, 4);
+        assert_eq!(relay.lock().written, 1);
     }
 
     #[tokio::test]

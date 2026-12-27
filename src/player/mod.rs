@@ -173,13 +173,17 @@ impl Player {
         if let Some(delay) = update.output_delay_ms {
             self.save_delay(app, delay)?;
         }
+        self.queue_controls(&mut pending, update);
+        Ok(())
+    }
+
+    fn queue_controls(&self, pending: &mut ControlUpdate, update: ControlUpdate) {
         pending.volume = update.volume.or(pending.volume);
         pending.muted = update.muted.or(pending.muted);
         pending.output_delay_ms = update.output_delay_ms.or(pending.output_delay_ms);
         self.controls
             .send_modify(|current| *current = current.with(update));
         self.changed.notify_one();
-        Ok(())
     }
 
     fn save_delay(&self, app: &App, delay: u16) -> Result<()> {
@@ -275,7 +279,9 @@ impl Players {
                 player.set_state(State::Stopped, Some("No audio device is assigned.".into()));
                 continue;
             }
-            launch(app, &player, &config);
+            if let Err(error) = launch(app, &player) {
+                tracing::error!("{error}");
+            }
         }
         self.changed();
     }
@@ -304,7 +310,7 @@ impl Players {
             .update(|players| players.insert(name.clone(), config.clone()))?;
         let player = Arc::new(Player::new(&name, &config, self.changed.clone()));
         self.list.lock().insert(name.clone(), player.clone());
-        launch(app, &player, &config);
+        launch(app, &player)?;
         tracing::info!("Player '{name}' created");
         self.view(app, &name)
     }
@@ -318,7 +324,7 @@ impl Players {
             .as_ref()
             .is_some_and(|task| !task.handle.is_finished());
         if !running {
-            launch(app, &player, &saved(app, name)?);
+            launch(app, &player)?;
         }
         self.view(app, name)
     }
@@ -326,9 +332,8 @@ impl Players {
     pub async fn restart(&self, app: &Arc<App>, name: &str) -> Result<Value> {
         let _guard = self.one_at_a_time.lock().await;
         let player = self.get(name)?;
-        let config = saved(app, name)?;
         halt(&player, StopReason::Restart).await;
-        launch(app, &player, &config);
+        launch(app, &player)?;
         self.view(app, name)
     }
 
@@ -363,30 +368,60 @@ impl Players {
         Ok(())
     }
 
-    /// The server learns the new name when the player connects again.
-    pub async fn rename(&self, app: &App, name: &str, new_name: &str) -> Result<String> {
+    /// Saves the edit before publishing a new name or volume.
+    pub async fn change_config(
+        &self,
+        app: &App,
+        name: &str,
+        new_name: Option<&str>,
+        volume: Option<u8>,
+        change: impl FnOnce(&mut PlayerConfig) -> bool,
+    ) -> Result<(String, bool)> {
         let _guard = self.one_at_a_time.lock().await;
         let player = self.get(name)?;
-        let new_name = valid_name(new_name)?;
-        if self.list.lock().contains_key(&new_name) {
+        let new_name = new_name
+            .map(valid_name)
+            .transpose()?
+            .unwrap_or_else(|| name.into());
+        let renamed = new_name != name;
+        if renamed && self.list.lock().contains_key(&new_name) {
             return Err(Error::conflict(format!(
                 "Player '{new_name}' already exists"
             )));
         }
-        app.saved_players.update(|players| {
-            if let Some(mut config) = players.remove(name) {
-                config.name.clone_from(&new_name);
-                players.insert(new_name.clone(), config);
-            }
-        })?;
-        *player.name.lock() = new_name.clone();
-        let mut list = self.list.lock();
-        list.remove(name);
-        list.insert(new_name.clone(), player);
-        drop(list);
+        let mut pending = player.pending_controls.lock();
+        let restart = app
+            .saved_players
+            .update(|players| {
+                players.remove(name).map(|mut config| {
+                    config.name.clone_from(&new_name);
+                    if let Some(volume) = volume {
+                        config.volume = Some(volume.into());
+                    }
+                    let restart = change(&mut config);
+                    players.insert(new_name.clone(), config);
+                    restart
+                })
+            })?
+            .ok_or_else(|| Error::not_found(format!("Player '{name}' not found")))?;
+        if renamed {
+            *player.name.lock() = new_name.clone();
+            let mut list = self.list.lock();
+            list.remove(name);
+            list.insert(new_name.clone(), player.clone());
+            tracing::info!("Player '{name}' renamed to '{new_name}'");
+        }
+        if let Some(volume) = volume {
+            player.queue_controls(
+                &mut pending,
+                ControlUpdate {
+                    volume: Some(volume),
+                    ..ControlUpdate::default()
+                },
+            );
+        }
         self.changed();
-        tracing::info!("Player '{name}' renamed to '{new_name}'");
-        Ok(new_name)
+        Ok((new_name, renamed || restart))
     }
 
     pub fn control(&self, app: &App, name: &str, update: ControlUpdate) -> Result<()> {
@@ -621,14 +656,18 @@ pub fn forget_identity(app: &App, id: &str) {
 }
 
 /// Starts the task with the saved start volume.
-fn launch(app: &Arc<App>, player: &Arc<Player>, config: &PlayerConfig) {
+fn launch(app: &Arc<App>, player: &Arc<Player>) -> Result<()> {
     let mut pending = player.pending_controls.lock();
+    let config = saved(app, &player.name())?;
     *pending = ControlUpdate::default();
-    player.controls.send_replace(Player::start_controls(config));
+    player
+        .controls
+        .send_replace(Player::start_controls(&config));
     drop(pending);
     player.update(|status| *status = Status::new(State::Starting));
     let task = Task::spawn(|stop| run(app.clone(), player.clone(), stop));
     *player.task.lock() = Some(task);
+    Ok(())
 }
 
 async fn halt(player: &Player, reason: StopReason) {
@@ -770,6 +809,51 @@ impl Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_delay_saved_during_restart_is_used_by_the_new_task() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let config = PlayerConfig {
+            name: "Kitchen".into(),
+            identity_id: crate::config::new_id(),
+            autostart: false,
+            ..PlayerConfig::default()
+        };
+        app.saved_players
+            .update(|players| players.insert(config.name.clone(), config))
+            .unwrap();
+        app.players.autostart(&app).await;
+        let player = app.players.get("Kitchen").unwrap();
+        let (stopping, wait_for_stop) = oneshot::channel();
+        let (finish_stop, finish) = oneshot::channel();
+        *player.task.lock() = Some(Task::spawn(|stop| async move {
+            stop.await.unwrap();
+            stopping.send(()).unwrap();
+            finish.await.unwrap();
+        }));
+        let restart = {
+            let app = app.clone();
+            tokio::spawn(async move { app.players.restart(&app, "Kitchen").await.unwrap() })
+        };
+        wait_for_stop.await.unwrap();
+        app.players
+            .control(
+                &app,
+                "Kitchen",
+                ControlUpdate {
+                    output_delay_ms: Some(125),
+                    ..ControlUpdate::default()
+                },
+            )
+            .unwrap();
+        finish_stop.send(()).unwrap();
+        let restarted = restart.await.unwrap();
+        app.players.stop("Kitchen").await.unwrap();
+        let saved = crate::config::YamlFile::<crate::config::Players>::load(&dir, "players.yaml");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(saved.read(|players| players["Kitchen"].delay()), 125);
+        assert_eq!(restarted["delayMs"], 125);
+    }
 
     #[tokio::test]
     async fn a_missing_server_is_explained_without_technical_terms() {

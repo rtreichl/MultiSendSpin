@@ -165,7 +165,6 @@
     "serial_open": "{port} lässt sich nicht öffnen: {error}",
     "board_gone": "Das Relaisboard ist weg: {error}",
     "board_unconfirmed": "Das Relaisboard bestätigt die Befehle nicht.",
-    "board_invalid_state": "Das Relaisboard hat einen ungültigen Zustand gemeldet.",
     "board_switch_off_failed": "Das Relaisboard „{id}“ ließ sich nicht ausschalten: {error}",
     "serial_silent": "An {port} antwortet kein {type}-Relaisboard.",
     "offline": "MultiSendSpin antwortet nicht.",

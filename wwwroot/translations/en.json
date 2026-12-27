@@ -939,7 +939,6 @@
     "serial_open": "{port} cannot be opened: {error}",
     "board_gone": "The relay board is gone: {error}",
     "board_unconfirmed": "The relay board does not confirm the commands.",
-    "board_invalid_state": "The relay board returned an invalid state.",
     "board_switch_off_failed": "Relay board '{id}' could not be switched off: {error}",
     "serial_silent": "No {type} relay board answers at {port}.",
     "offline": "Failed to fetch",
