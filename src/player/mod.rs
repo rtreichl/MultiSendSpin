@@ -241,10 +241,20 @@ impl Players {
         self.changed();
     }
 
-    pub async fn create(&self, app: &Arc<App>, new: NewPlayer) -> Result<Value> {
+    pub async fn create(
+        &self,
+        app: &Arc<App>,
+        new: NewPlayer,
+        onboarding_request_id: Option<[u32; 4]>,
+    ) -> Result<Value> {
         let _guard = self.one_at_a_time.lock().await;
         let name = valid_name(&new.name)?;
         if self.list.lock().contains_key(&name) {
+            if onboarding_request_id.is_some()
+                && saved(app, &name)?.onboarding_request_id == onboarding_request_id
+            {
+                return self.view(app, &name);
+            }
             return Err(Error::conflict(format!("Player '{name}' already exists")));
         }
         if !new.device.is_empty() {
@@ -252,6 +262,7 @@ impl Players {
         }
         let config = PlayerConfig {
             identity_id: crate::config::new_id(),
+            onboarding_request_id,
             name: name.clone(),
             device: new.device,
             server: new.server,
@@ -733,7 +744,7 @@ mod tests {
             advertised_format: None,
             buffer_size_ms: 100,
         };
-        app.players.create(&app, new).await.unwrap();
+        app.players.create(&app, new, None).await.unwrap();
         let error = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let view = app.players.view(&app, "Bath").unwrap();

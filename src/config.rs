@@ -84,6 +84,9 @@ pub type Devices = BTreeMap<String, DeviceConfig>;
 pub struct PlayerConfig {
     /// Names the folder with the key that identifies the player to the server.
     pub identity_id: String,
+    /// Lets the setup wizard retry when the response to a successful save is lost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub onboarding_request_id: Option<[u32; 4]>,
     pub name: String,
     pub device: String,
     pub provider: String,
@@ -109,6 +112,7 @@ impl Default for PlayerConfig {
     fn default() -> Self {
         Self {
             identity_id: String::new(),
+            onboarding_request_id: None,
             name: String::new(),
             device: String::new(),
             provider: "sendspin".into(),

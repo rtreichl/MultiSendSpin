@@ -259,6 +259,52 @@ test('the wizard reports rejected players and retries only unfinished work', asy
     assert.deepEqual(notices, [['Setup complete. Players created: 2.', 'success']]);
 });
 
+test('the wizard can finish after the response for a saved player is lost', async t => {
+    const ui = await loadUI(t);
+    ui.showAlert = ui.console.error = () => {};
+    ui.refreshStatus = ui.refreshDevices = async () => {};
+    let hidden = 0;
+    ui.wizardModal = { hide: () => { hidden++; } };
+    ui.eval(`
+        Wizard.playersToCreate = [{ name: 'Room', device: 'one' }];
+        Wizard.modal = wizardModal;
+        Wizard.currentStep = Wizard.STEPS.length - 1;
+        Wizard.renderStep();
+    `);
+
+    const saved = new Map();
+    const completions = [];
+    ui.fetch = async (path, options) => {
+        const request = JSON.parse(options.body);
+        if (path.endsWith('/complete')) {
+            completions.push(request.playersCreated);
+            return { ok: true };
+        }
+        assert.ok(path.endsWith('/create-players'));
+        const [player] = request.players;
+        if (!saved.has(player.name)) {
+            saved.set(player.name, player.requestId);
+            throw new TypeError('Response lost after the save');
+        }
+        const replay = player.requestId && JSON.stringify(player.requestId) === JSON.stringify(saved.get(player.name));
+        return { ok: true, json: async () => replay
+            ? { success: true, createdIndices: [0] }
+            : { success: false, createdIndices: [], failed: [{ name: player.name, error: 'Already exists' }] }
+        };
+    };
+
+    await ui.eval('Wizard.complete()');
+    assert.equal(saved.size, 1);
+    assert.deepEqual(completions, []);
+    assert.equal(hidden, 0);
+
+    await ui.eval('Wizard.complete()');
+    assert.deepEqual(completions, [1]);
+    assert.equal(ui.eval("Wizard.createdDevices.has('one')"), true);
+    assert.equal(ui.document.getElementById('wizardPendingPlayers').textContent, 'Players to create: 0');
+    assert.equal(hidden, 1);
+});
+
 test('player refresh keeps keyboard focus and the pending slider value on the same player', async t => {
     const ui = await showEverything(t);
     const { document } = ui;

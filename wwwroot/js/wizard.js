@@ -76,6 +76,7 @@ const Wizard = {
     playersToCreate: [],
     playerSelections: new Map(),
     createdDevices: new Set(),
+    playerCreationRequests: new Map(),
     finishing: false,
     modal: null,
     triggerBoards: [],     // boards fetched from /api/triggers
@@ -129,6 +130,7 @@ const Wizard = {
         this.playersToCreate = [];
         this.playerSelections.clear();
         this.createdDevices.clear();
+        this.playerCreationRequests.clear();
 
         // Load cards first so progress indicator shows Cards step if needed
         await this.loadCards();
@@ -1790,10 +1792,17 @@ const Wizard = {
         try {
             const pending = this.playersToCreate.filter(player => !this.createdDevices.has(player.device));
             if (pending.length > 0) {
+                const players = pending.map(player => {
+                    const key = JSON.stringify(player);
+                    if (!this.playerCreationRequests.has(key)) {
+                        this.playerCreationRequests.set(key, Array.from(crypto.getRandomValues(new Uint32Array(4))));
+                    }
+                    return { ...player, requestId: this.playerCreationRequests.get(key) };
+                });
                 const response = await fetch('./api/onboarding/create-players', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ players: pending })
+                    body: JSON.stringify({ players })
                 });
                 if (!response.ok) throw new Error(t('wizard.failed'));
                 const result = await response.json();
