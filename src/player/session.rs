@@ -79,7 +79,11 @@ pub async fn run(
     }
     // Subscribed before connecting, so a change in between is not lost.
     let mut wanted = player.controls.subscribe();
-    let first = *wanted.borrow_and_update();
+    let first = {
+        let mut pending = player.pending_controls.lock();
+        *pending = ControlUpdate::default();
+        *wanted.borrow_and_update()
+    };
     let (client, server) = tokio::select! {
         connected = connect(&job, first) => match connected {
             Ok(connected) => connected,
@@ -141,15 +145,13 @@ pub async fn run(
             },
             // From the web UI. The library reports the change to the server.
             Ok(()) = wanted.changed() => {
-                let new = *wanted.borrow_and_update();
-                if controls(&applied.borrow()) != new {
-                    let update = ControlUpdate {
-                        volume: Some(new.volume),
-                        muted: Some(new.muted),
-                        output_delay_ms: Some(new.delay_ms),
-                    };
+                let mut pending = player.pending_controls.lock();
+                if *pending != ControlUpdate::default() {
+                    let update = *pending;
                     if let Err(error) = session.update_controls(update) {
                         tracing::warn!("Player '{}': {error}", job.name);
+                    } else {
+                        *pending = ControlUpdate::default();
                     }
                 }
             }
@@ -293,20 +295,16 @@ fn controls(applied: &AppliedControls) -> Controls {
 
 /// Shows a change that came from the server, and keeps a new delay for the next start.
 fn adopt(app: &App, player: &Player, new: Controls) {
+    let pending = player.pending_controls.lock();
     let old = *player.controls.borrow();
+    let new = new.with(*pending);
     if old == new {
         return;
     }
     player.controls.send_replace(new);
     player.changed.notify_one();
     if old.delay_ms != new.delay_ms {
-        let name = player.name();
-        let result = app.saved_players.update(|players| {
-            if let Some(config) = players.get_mut(&name) {
-                config.output_delay_ms = Some(new.delay_ms.into());
-            }
-        });
-        if let Err(error) = result {
+        if let Err(error) = player.save_delay(app, new.delay_ms) {
             tracing::error!("{error}");
         }
     }
@@ -508,4 +506,62 @@ fn find_sink(name: &str) -> Result<cpal::Device> {
         .output_devices()?
         .find(|device| device.id().is_ok_and(|id| id.id() == name))
         .ok_or_else(|| format!("output {name} not found").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::PlayerConfig;
+
+    #[test]
+    fn an_applied_echo_cannot_overwrite_a_newer_local_delay() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let config = PlayerConfig {
+            name: "Kitchen".into(),
+            ..PlayerConfig::default()
+        };
+        app.saved_players
+            .update(|players| players.insert(config.name.clone(), config.clone()))
+            .unwrap();
+        let player = Player::new(&config.name, &config, Default::default());
+        let delay = |ms| ControlUpdate {
+            output_delay_ms: Some(ms),
+            ..ControlUpdate::default()
+        };
+        player.request_controls(&app, delay(60)).unwrap();
+        let echo = *player.controls.borrow();
+        player.request_controls(&app, delay(125)).unwrap();
+
+        // A server volume change in the same snapshot should still be adopted.
+        adopt(&app, &player, Controls { volume: 42, ..echo });
+        assert_eq!(
+            *player.controls.borrow(),
+            Controls {
+                volume: 42,
+                delay_ms: 125,
+                ..echo
+            }
+        );
+        assert_eq!(
+            app.saved_players.read(|players| players["Kitchen"].delay()),
+            125
+        );
+        assert_eq!(player.pending_controls.lock().output_delay_ms, Some(125));
+
+        // Once the local request has been applied, a later server delay is authoritative again.
+        *player.pending_controls.lock() = ControlUpdate::default();
+        adopt(
+            &app,
+            &player,
+            Controls {
+                delay_ms: 150,
+                ..echo
+            },
+        );
+        assert_eq!(
+            app.saved_players.read(|players| players["Kitchen"].delay()),
+            150
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

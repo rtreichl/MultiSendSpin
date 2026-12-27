@@ -254,7 +254,7 @@ def ftdi():
     wait("the override holds channel 2", lambda: board.pins == 0x08, 1)
     replug(Ftdi, 0x08)
     assert board.writes == [0x08], board.writes
-    # Relays that read back wrongly must not be switched again and again.
+    # Retry a mismatched relay without resetting the controller or making a false state claim.
     for stuck, warns in [(0x01, False), (0x02, True)]:
         board.stuck = stuck
         hold(board_id, 3, not warns)
@@ -263,9 +263,15 @@ def ftdi():
         hold(board_id, 4, False)
         before = len(board.writes)
         time.sleep(5)
-        ok = len(board.writes) == before and status()["isConnected"] and bool(status()["errorMessage"]) == warns
-        wait(f"stuck pin {stuck:#x} {'is reported once' if warns else 'without a relay does not matter'}", lambda: ok, 0.1)
+        info = status()
+        assert info["isConnected"] and bool(info["errorMessage"]) == warns, info
+        if warns:
+            assert len(board.writes) > before and all(write == board.writes[-1] for write in board.writes[before:])
+            assert info["triggers"][0]["relayState"] == "Unknown", info
+        else:
+            assert len(board.writes) == before, board.writes
     board.stuck = 0
+    wait("a settled relay is confirmed again", lambda: not status()["errorMessage"], 4)
     restart(board_id, 0xAA)
 
 

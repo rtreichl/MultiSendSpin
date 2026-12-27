@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Duration;
 
-use super::pactl;
+use super::pactl::{self, Module};
 
 const INTERVAL: Duration = Duration::from_secs(2);
 /// A new card is not usable at once, and some cards have no profile that works.
@@ -17,44 +17,126 @@ const ATTEMPTS: u32 = 5;
 /// Card number and the inode of its sysfs folder, which is a new one after every plugging.
 type Card = (u32, u64);
 
+#[derive(Default)]
+struct Attempts {
+    profile: u32,
+    playback: HashMap<u32, u32>,
+}
+
 pub async fn run() {
-    // How often loading failed. Cards that are done count as `ATTEMPTS`.
-    let mut tried = HashMap::<Card, u32>::new();
+    let dev = Path::new("/dev/snd");
+    let mut tried = HashMap::<Card, Attempts>::new();
     loop {
-        let present = cards(Path::new("/sys/class/sound"), Path::new("/dev/snd"));
+        let present = cards(Path::new("/sys/class/sound"), dev);
         tried.retain(|card, _| present.contains(card));
-        let open: Vec<_> = present
-            .into_iter()
-            .filter(|card| tried.get(card).is_none_or(|count| *count < ATTEMPTS))
-            .collect();
-        if !open.is_empty() {
-            if let Ok(modules) = pactl::run(&["list", "short", "modules"]).await {
-                for card in open {
-                    let count = tried.entry(card).or_default();
-                    if is_loaded(&modules, card.0) {
-                        *count = ATTEMPTS;
-                        continue;
-                    }
-                    let number = card.0;
-                    let id = format!("device_id={number}");
-                    // The same name as in the entrypoint, so the sink gets its old name back.
-                    let name = format!("name=alsa_card_{number}");
-                    match pactl::run(&["load-module", "module-alsa-card", &id, &name]).await {
-                        Ok(_) => {
-                            *count = ATTEMPTS;
-                            tracing::info!("Sound card {number} was plugged in");
-                        }
-                        Err(error) => {
-                            *count += 1;
-                            if *count == ATTEMPTS {
-                                tracing::warn!("Sound card {number} cannot be used: {error}");
-                            }
-                        }
-                    }
+        if !present.is_empty() {
+            if let Ok(modules) = pactl::modules().await {
+                for card in present {
+                    recover(
+                        card.0,
+                        dev,
+                        &modules,
+                        tried.entry(card).or_default(),
+                        pactl::run,
+                    )
+                    .await;
                 }
             }
         }
         tokio::time::sleep(INTERVAL).await;
+    }
+}
+
+async fn recover(
+    card: u32,
+    dev: &Path,
+    modules: &[Module],
+    tried: &mut Attempts,
+    mut run: impl AsyncFnMut(&[&str]) -> Result<String, String>,
+) {
+    let card_id = card.to_string();
+    if modules.iter().any(|module| {
+        module.name == "module-alsa-card" && argument(module, "device_id=") == Some(&card_id)
+    }) {
+        *tried = Attempts::default();
+        return;
+    }
+    let pcm_prefix = format!("hw:{card},");
+    let loaded: Vec<u32> = modules
+        .iter()
+        .filter(|module| module.name == "module-alsa-sink")
+        .filter_map(|module| {
+            argument(module, "device=")?
+                .strip_prefix(&pcm_prefix)?
+                .parse()
+                .ok()
+        })
+        .collect();
+    if loaded.is_empty() && tried.profile < ATTEMPTS {
+        let id = format!("device_id={card}");
+        let name = format!("name=alsa_card_{card}");
+        match run(&["load-module", "module-alsa-card", &id, &name]).await {
+            Ok(_) => {
+                tracing::info!("Sound card {card} was plugged in");
+                return;
+            }
+            Err(error) => {
+                tried.profile += 1;
+                if tried.profile < ATTEMPTS {
+                    return;
+                }
+                tracing::warn!("Sound card {card} has no usable profile: {error}");
+            }
+        }
+    }
+    // Same playback endpoints, names, rates and timer scheduling as the Docker entrypoint.
+    let prefix = format!("pcmC{card}D");
+    let playback = std::fs::read_dir(dev)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_str()?
+                .strip_prefix(&prefix)?
+                .strip_suffix('p')?
+                .parse::<u32>()
+                .ok()
+        });
+    for pcm in playback {
+        if loaded.contains(&pcm) {
+            tried.playback.remove(&pcm);
+            continue;
+        }
+        let failures = tried.playback.entry(pcm).or_default();
+        if *failures >= ATTEMPTS {
+            continue;
+        }
+        let device = format!("device=hw:{card},{pcm}");
+        let name = format!("sink_name=alsa_output_hw_{card}_{pcm}");
+        let mut result = Ok(String::new());
+        for rate in ["rate=192000", "rate=96000", "rate=48000"] {
+            result = run(&[
+                "load-module",
+                "module-alsa-sink",
+                &device,
+                &name,
+                rate,
+                "tsched=0",
+            ])
+            .await;
+            if result.is_ok() {
+                tracing::info!("Sound card {card} playback device {pcm} was plugged in");
+                break;
+            }
+        }
+        if let Err(error) = result {
+            *failures += 1;
+            if *failures == ATTEMPTS {
+                tracing::warn!("Sound card {card} playback device {pcm} cannot be used: {error}");
+            }
+        }
     }
 }
 
@@ -80,30 +162,60 @@ fn cards(sys: &Path, dev: &Path) -> Vec<Card> {
         .collect()
 }
 
-/// Whether PulseAudio already uses the card, as a whole or as a single `hw:` device.
-fn is_loaded(modules: &str, card: u32) -> bool {
-    let hw = format!("device=hw:{card},");
-    modules.lines().any(|line| {
-        line.split_whitespace().any(|word| {
-            word.strip_prefix("device_id=")
-                .is_some_and(|id| id.trim_matches('"') == card.to_string())
-                || word.starts_with(&hw)
-        })
-    })
+fn argument<'a>(module: &'a Module, prefix: &str) -> Option<&'a str> {
+    module
+        .args
+        .split_whitespace()
+        .find_map(|arg| arg.strip_prefix(prefix))
+        .map(|arg| arg.trim_matches('"'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn finds_loaded_cards() {
-        let modules = "1\tmodule-udev-detect\ttsched=0\t\n\
-            4\tmodule-alsa-card\tdevice_id=0 name=alsa_card_0\t\n\
-            5\tmodule-alsa-card\tdevice_id=\"12\" name=\"usb\"\t\n\
-            6\tmodule-alsa-sink\tdevice=hw:3,0 sink_name=x\t\n";
-        let loaded: Vec<_> = (0..14).filter(|card| is_loaded(modules, *card)).collect();
-        assert_eq!(loaded, [0, 3, 12]);
+    #[tokio::test]
+    async fn replug_falls_back_to_direct_playback_sinks() {
+        let dev = std::env::temp_dir().join(format!("mss-direct-playback-{}", std::process::id()));
+        std::fs::create_dir_all(&dev).unwrap();
+        for file in ["pcmC3D0p", "pcmC3D2p", "pcmC3D1c", "pcmC30D0p"] {
+            std::fs::write(dev.join(file), "").unwrap();
+        }
+        let mut tried = Attempts {
+            profile: ATTEMPTS - 1,
+            ..Attempts::default()
+        };
+        let mut calls = Vec::new();
+        recover(3, &dev, &[], &mut tried, async |args| {
+            calls.push(args.join(" "));
+            if args.contains(&"rate=96000") {
+                Ok("12".into())
+            } else {
+                Err("unavailable".into())
+            }
+        })
+        .await;
+        assert_eq!(
+            calls.remove(0),
+            "load-module module-alsa-card device_id=3 name=alsa_card_3"
+        );
+        calls.sort();
+        let expected = [0, 2].into_iter().flat_map(|pcm| [192000, 96000].map(move |rate| {
+            format!("load-module module-alsa-sink device=hw:3,{pcm} sink_name=alsa_output_hw_3_{pcm} rate={rate} tsched=0")
+        })).collect::<Vec<_>>();
+        assert_eq!(calls, expected);
+
+        let modules = [Module {
+            index: 12,
+            name: "module-alsa-sink".into(),
+            args: "device=\"hw:3,0\" sink_name=alsa_output_hw_3_0".into(),
+        }];
+        recover(3, &dev, &modules, &mut tried, async |args| {
+            assert!(args.contains(&"device=hw:3,2"));
+            Ok("13".into())
+        })
+        .await;
+        std::fs::remove_dir_all(dev).unwrap();
     }
 
     #[test]

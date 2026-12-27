@@ -305,8 +305,7 @@ impl Line {
                 None if answer.is_empty() => {
                     Some("The relay board does not confirm the commands.".into())
                 }
-                // Something else than expected says nothing about the relays.
-                None => None,
+                None => Some("The relay board returned an invalid state.".into()),
             };
         }
         Ok(warning)

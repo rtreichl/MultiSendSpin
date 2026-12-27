@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use sendspin::audio::ControlUpdate;
 use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinHandle;
@@ -39,6 +40,16 @@ pub struct Controls {
     pub volume: u8,
     pub muted: bool,
     pub delay_ms: u16,
+}
+
+impl Controls {
+    fn with(self, update: ControlUpdate) -> Self {
+        Self {
+            volume: update.volume.unwrap_or(self.volume),
+            muted: update.muted.unwrap_or(self.muted),
+            delay_ms: update.output_delay_ms.unwrap_or(self.delay_ms),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -96,6 +107,8 @@ struct Stats {
 pub struct Player {
     name: Mutex<String>,
     controls: watch::Sender<Controls>,
+    /// Local requests that have yet to reach the output. Also serializes delay persistence.
+    pending_controls: Mutex<ControlUpdate>,
     status: Mutex<Status>,
     task: Mutex<Option<Task>>,
     changed: Arc<Notify>,
@@ -136,6 +149,7 @@ impl Player {
         Self {
             name: Mutex::new(name.into()),
             controls: watch::channel(Self::start_controls(config)).0,
+            pending_controls: Mutex::default(),
             status: Mutex::new(Status::new(State::Stopped)),
             task: Mutex::new(None),
             changed,
@@ -152,6 +166,31 @@ impl Player {
 
     fn name(&self) -> String {
         self.name.lock().clone()
+    }
+
+    fn request_controls(&self, app: &App, update: ControlUpdate) -> Result<()> {
+        let mut pending = self.pending_controls.lock();
+        if let Some(delay) = update.output_delay_ms {
+            self.save_delay(app, delay)?;
+        }
+        pending.volume = update.volume.or(pending.volume);
+        pending.muted = update.muted.or(pending.muted);
+        pending.output_delay_ms = update.output_delay_ms.or(pending.output_delay_ms);
+        self.controls
+            .send_modify(|current| *current = current.with(update));
+        self.changed.notify_one();
+        Ok(())
+    }
+
+    fn save_delay(&self, app: &App, delay: u16) -> Result<()> {
+        let name = self.name();
+        app.saved_players
+            .update(|players| {
+                players
+                    .get_mut(&name)
+                    .map(|config| config.output_delay_ms = Some(delay.into()))
+            })?
+            .ok_or_else(|| Error::not_found(format!("Player '{name}' not found")))
     }
 
     fn update(&self, change: impl FnOnce(&mut Status)) {
@@ -350,10 +389,8 @@ impl Players {
         Ok(new_name)
     }
 
-    pub fn control(&self, name: &str, change: impl FnOnce(&mut Controls)) -> Result<()> {
-        self.get(name)?.controls.send_modify(change);
-        self.changed();
-        Ok(())
+    pub fn control(&self, app: &App, name: &str, update: ControlUpdate) -> Result<()> {
+        self.get(name)?.request_controls(app, update)
     }
 
     pub fn views(&self, app: &App) -> Vec<Value> {
@@ -585,7 +622,10 @@ pub fn forget_identity(app: &App, id: &str) {
 
 /// Starts the task with the saved start volume.
 fn launch(app: &Arc<App>, player: &Arc<Player>, config: &PlayerConfig) {
+    let mut pending = player.pending_controls.lock();
+    *pending = ControlUpdate::default();
     player.controls.send_replace(Player::start_controls(config));
+    drop(pending);
     player.update(|status| *status = Status::new(State::Starting));
     let task = Task::spawn(|stop| run(app.clone(), player.clone(), stop));
     *player.task.lock() = Some(task);

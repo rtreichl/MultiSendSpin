@@ -4,6 +4,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use sendspin::audio::ControlUpdate;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -186,8 +187,14 @@ async fn change(
         restart = true;
     }
     if let Some(volume) = volume {
-        app.players
-            .control(&name, |controls| controls.volume = volume as u8)?;
+        app.players.control(
+            &app,
+            &name,
+            ControlUpdate {
+                volume: Some(volume as u8),
+                ..ControlUpdate::default()
+            },
+        )?;
     }
     restart |= save(&app, &name, |player| {
         let mut restart = false;
@@ -262,8 +269,14 @@ async fn volume(
     Body(request): Body<Volume>,
 ) -> Result<Json<Value>> {
     let volume = in_range("Volume", request.volume, 0..=100, "")?;
-    app.players
-        .control(&name, |controls| controls.volume = volume as u8)?;
+    app.players.control(
+        &app,
+        &name,
+        ControlUpdate {
+            volume: Some(volume as u8),
+            ..ControlUpdate::default()
+        },
+    )?;
     Ok(success(format!("Volume set to {volume}")))
 }
 
@@ -289,8 +302,14 @@ async fn mute(
     Path(name): Path<String>,
     Body(request): Body<Mute>,
 ) -> Result<Json<Value>> {
-    app.players
-        .control(&name, |controls| controls.muted = request.muted)?;
+    app.players.control(
+        &app,
+        &name,
+        ControlUpdate {
+            muted: Some(request.muted),
+            ..ControlUpdate::default()
+        },
+    )?;
     Ok(success(if request.muted { "Muted" } else { "Unmuted" }))
 }
 
@@ -306,9 +325,14 @@ async fn offset(
     Body(request): Body<Offset>,
 ) -> Result<Json<Value>> {
     let delay = in_range("DelayMs", request.delay_ms, 0..=5000, " milliseconds")?;
-    save(&app, &name, |player| player.output_delay_ms = Some(delay))?;
-    app.players
-        .control(&name, |controls| controls.delay_ms = delay as u16)?;
+    app.players.control(
+        &app,
+        &name,
+        ControlUpdate {
+            output_delay_ms: Some(delay as u16),
+            ..ControlUpdate::default()
+        },
+    )?;
     Ok(success(format!("Output delay set to {delay}ms")))
 }
 

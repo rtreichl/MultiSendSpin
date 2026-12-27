@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rumqttc::{
-    AsyncClient, ClientError, ConnectReturnCode, Event, LastWill, MqttOptions, Packet, QoS,
+    AsyncClient, ClientError, ConnectReturnCode, Event, LastWill, MqttOptions, Outgoing, Packet,
+    QoS, SubscribeFilter, SubscribeReasonCode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +23,7 @@ use crate::error::{Error, Result};
 use crate::update;
 
 const RETRY: Duration = Duration::from_secs(5);
+const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -175,42 +177,89 @@ impl Mqtt {
         if !settings.username.is_empty() {
             options.set_credentials(&settings.username, &settings.password);
         }
+        let reconnect = async {
+            loop {
+                let error = self.connection(app, settings, &id, options.clone()).await;
+                if self.set_status(false, Some(error.clone())) {
+                    tracing::warn!("MQTT broker {}: {error}", settings.host);
+                }
+                tokio::time::sleep(RETRY).await;
+            }
+        };
+        tokio::join!(reconnect, app.updates.watch(&app.env));
+    }
+
+    async fn connection(
+        &self,
+        app: &Arc<App>,
+        settings: &Settings,
+        id: &str,
+        options: MqttOptions,
+    ) -> String {
         let (client, mut events) = AsyncClient::new(options, 100);
-        let (connections, connected) = watch::channel(0u32);
         let (inbox, commands) = mpsc::unbounded_channel();
+        let filters = [
+            format!("homeassistant/+/{id}/+/config"),
+            format!("{}/#", base(id)),
+        ];
+        let count = filters.len();
+        if let Err(error) = client
+            .subscribe_many(filters.map(|filter| SubscribeFilter::new(filter, QoS::AtLeastOnce)))
+            .await
+        {
+            return error.to_string();
+        }
+        let subscribed = async {
+            let mut subscription = None;
+            loop {
+                match events.poll().await.map_err(|error| explain(&error))? {
+                    Event::Outgoing(Outgoing::Subscribe(packet_id)) => {
+                        subscription = Some(packet_id)
+                    }
+                    Event::Incoming(Packet::SubAck(ack)) if subscription == Some(ack.pkid) => {
+                        if ack.return_codes.len() == count
+                            && ack
+                                .return_codes
+                                .iter()
+                                .all(|code| matches!(code, SubscribeReasonCode::Success(_)))
+                        {
+                            return Ok(());
+                        }
+                        return Err("The MQTT broker rejected the subscriptions.".to_string());
+                    }
+                    Event::Incoming(Packet::Publish(message)) => {
+                        let _ = inbox.send(message);
+                    }
+                    _ => {}
+                }
+            }
+        };
+        match tokio::time::timeout(SUBSCRIBE_TIMEOUT, subscribed).await {
+            Err(_) => return "The MQTT broker did not acknowledge the subscriptions.".into(),
+            Ok(Err(error)) => return error,
+            Ok(Ok(())) => {}
+        }
+        tracing::info!(
+            "Connected and subscribed to the MQTT broker {}",
+            settings.host
+        );
+        self.set_status(true, None);
+
         let listen = async {
             loop {
                 match events.poll().await {
-                    Ok(Event::Incoming(Packet::ConnAck(ack)))
-                        if ack.code == ConnectReturnCode::Success =>
-                    {
-                        tracing::info!("Connected to the MQTT broker {}", settings.host);
-                        self.set_status(true, None);
-                        connections.send_modify(|count| *count += 1);
-                    }
                     Ok(Event::Incoming(Packet::Publish(message))) => {
                         let _ = inbox.send(message);
                     }
                     Ok(_) => {}
-                    Err(error) => {
-                        let error = explain(&error);
-                        if self.set_status(false, Some(error.clone())) {
-                            tracing::warn!("MQTT broker {}: {error}", settings.host);
-                        }
-                        tokio::time::sleep(RETRY).await;
-                    }
+                    Err(error) => return explain(&error),
                 }
             }
         };
-        let talk = async {
-            if let Err(error) = self
-                .talk(app, settings, &id, &client, connected, commands)
-                .await
-            {
-                tracing::error!("MQTT stopped: {error}");
-            }
-        };
-        tokio::join!(listen, talk, app.updates.watch(&app.env));
+        tokio::select! {
+            error = listen => error,
+            result = self.talk(app, settings, id, &client, commands) => result.unwrap_err().to_string(),
+        }
     }
 
     /// Returns whether the error is a new one.
@@ -227,42 +276,23 @@ impl Mqtt {
         settings: &Settings,
         id: &str,
         client: &AsyncClient,
-        connected: watch::Receiver<u32>,
         mut commands: mpsc::UnboundedReceiver<rumqttc::Publish>,
     ) -> std::result::Result<(), ClientError> {
         let mut sent = Messages::new();
-        let mut greeted = 0;
-        let mut url = None;
+        // As an add-on, only Home Assistant itself can open the web interface.
+        let url = if app.env.haos {
+            None
+        } else {
+            own_address(&settings.host, settings.port)
+                .await
+                .map(|ip| format!("http://{ip}:{}", app.env.port))
+        };
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
         let clear = |topic: String| client.publish(topic, QoS::AtLeastOnce, true, "");
+        let online = availability(id);
         loop {
-            tokio::select! {
-                Some(message) = commands.recv() => {
-                    let reaction = react(id, &app.triggers.status(|_| String::new()), &sent,
-                        &message.topic, &message.payload, message.retain);
-                    match reaction {
-                        Reaction::Nothing => {}
-                        Reaction::Clear => clear(message.topic).await?,
-                        reaction => obey(app, reaction),
-                    }
-                    continue;
-                }
-                _ = tick.tick() => {}
-            }
-            if !self.status.lock().connected {
-                continue;
-            }
-            let connection = *connected.borrow();
-            if connection != greeted {
-                sent.clear();
-                // As an add-on, only Home Assistant itself can open the web interface.
-                if !app.env.haos {
-                    url = own_address(&settings.host, settings.port)
-                        .await
-                        .map(|ip| format!("http://{ip}:{}", app.env.port));
-                }
-            }
             let now = messages(
                 id,
                 &app.env.version,
@@ -271,7 +301,12 @@ impl Mqtt {
                 &app.players.views(app),
                 &app.triggers.status(|sink| app.devices.label(sink)),
             );
-            for (topic, payload) in &now {
+            // Announce online only after the subscriptions and initial retained state.
+            for (topic, payload) in now
+                .iter()
+                .filter(|(topic, _)| *topic != &online)
+                .chain(now.get_key_value(&online))
+            {
                 if sent.get(topic) != Some(payload) {
                     client
                         .publish(topic, QoS::AtLeastOnce, true, payload.as_str())
@@ -282,15 +317,21 @@ impl Mqtt {
                 clear(topic.clone()).await?;
             }
             sent = now;
-            if connection != greeted {
-                // The broker answers with everything it kept, also what is not true any more.
-                for topic in [
-                    format!("homeassistant/+/{id}/+/config"),
-                    format!("{}/#", base(id)),
-                ] {
-                    client.subscribe(topic, QoS::AtLeastOnce).await?;
+            // The broker can send retained messages as soon as the subscriptions take effect.
+            // Compare them with the current snapshot before clearing anything.
+            loop {
+                tokio::select! {
+                    Some(message) = commands.recv() => {
+                        let reaction = react(id, &app.triggers.status(|_| String::new()), &sent,
+                            &message.topic, &message.payload, message.retain);
+                        match reaction {
+                            Reaction::Nothing => {}
+                            Reaction::Clear => clear(message.topic).await?,
+                            reaction => obey(app, reaction),
+                        }
+                    }
+                    _ = tick.tick() => break,
                 }
-                greeted = connection;
             }
         }
     }
@@ -506,13 +547,11 @@ fn messages(
     let boards = list(&triggers["boards"]);
     for board in &boards {
         let name = board["displayName"].as_str().unwrap_or("Relay board");
+        let error = board["errorMessage"].as_str();
         let message = match board["state"].as_str() {
-            Some("Connected" | "Disabled") => None,
-            _ => Some(
-                board["errorMessage"]
-                    .as_str()
-                    .unwrap_or("The relay board is not connected."),
-            ),
+            Some("Disabled") => None,
+            Some("Connected") => error,
+            _ => Some(error.unwrap_or("The relay board is not connected.")),
         };
         let object = format!("board_{}", slug(&text(&board["boardId"])));
         fault(&object, name, message);
@@ -620,8 +659,105 @@ fn react(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
 
     const ID: &str = "multisendspin_1a2b3c4d";
+
+    async fn frame(socket: &mut TcpStream) -> (u8, Vec<u8>) {
+        let header = socket.read_u8().await.unwrap();
+        let mut len = 0;
+        for shift in [0, 7, 14, 21] {
+            let byte = socket.read_u8().await.unwrap();
+            len |= usize::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let mut data = vec![0; len];
+        socket.read_exact(&mut data).await.unwrap();
+        (header, data)
+    }
+
+    async fn connect_and_subscribe(listener: &TcpListener) -> (TcpStream, [u8; 2]) {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        assert_eq!(frame(&mut socket).await.0, 0x10);
+        socket.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+        let (header, request) = frame(&mut socket).await;
+        assert_eq!(header, 0x82);
+        let filters: Vec<_> = [
+            format!("homeassistant/+/{ID}/+/config"),
+            format!("{}/#", base(ID)),
+        ]
+        .into_iter()
+        .flat_map(|filter| {
+            (filter.len() as u16)
+                .to_be_bytes()
+                .into_iter()
+                .chain(filter.into_bytes())
+                .chain([1])
+        })
+        .collect();
+        assert_eq!(&request[2..], filters);
+        let packet_id = [request[0], request[1]];
+        (socket, packet_id)
+    }
+
+    #[tokio::test]
+    async fn reconnect_waits_for_both_subscriptions_before_publishing_online() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        app.start().await;
+        let broker = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let settings = Settings {
+            host: "127.0.0.1".into(),
+            port: broker.local_addr().unwrap().port(),
+            instance_id: "1a2b3c4d".into(),
+            ..Settings::default()
+        };
+        let client_app = app.clone();
+        let client =
+            tokio::spawn(async move { client_app.mqtt.session(&client_app, &settings).await });
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let (mut socket, [hi, lo]) = connect_and_subscribe(&broker).await;
+            assert_eq!(app.mqtt.view()["connected"], false);
+            socket.write_all(&[0x90, 4, hi, lo, 1, 0x80]).await.unwrap();
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+            assert_eq!(app.mqtt.view()["connected"], false);
+            assert!(app.mqtt.view()["errorMessage"]
+                .as_str()
+                .unwrap()
+                .contains("rejected"));
+
+            let (mut socket, [hi, lo]) = connect_and_subscribe(&broker).await;
+            assert_eq!(app.mqtt.view()["connected"], false);
+            assert!(
+                tokio::time::timeout(Duration::from_millis(100), socket.read_u8())
+                    .await
+                    .is_err()
+            );
+            socket.write_all(&[0x90, 4, hi, lo, 1, 1]).await.unwrap();
+            let mut discovered = false;
+            loop {
+                let (header, packet) = frame(&mut socket).await;
+                assert_eq!(header, 0x33);
+                let len = usize::from(u16::from_be_bytes([packet[0], packet[1]]));
+                let topic = std::str::from_utf8(&packet[2..2 + len]).unwrap();
+                if topic == availability(ID) {
+                    assert!(discovered);
+                    assert_eq!(&packet[len + 4..], b"online");
+                    break;
+                }
+                discovered |= topic.starts_with("homeassistant/");
+            }
+            assert_eq!(app.mqtt.view()["connected"], true);
+            assert!(app.mqtt.view()["errorMessage"].is_null());
+        })
+        .await
+        .unwrap();
+        client.abort();
+        let _ = client.await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn triggers() -> Value {
         let relay = |channel, names: &[&str], state, held| json!({ "channel": channel, "customSinkDisplayNames": names, "relayState": state, "isOverridden": held });
@@ -888,6 +1024,16 @@ mod tests {
             config(&messages, "binary_sensor", "board_GPIO_77")["device_class"],
             "problem"
         );
+    }
+
+    #[test]
+    fn a_connected_board_with_unconfirmed_readback_reports_a_fault() {
+        let mut boards = triggers();
+        boards["boards"][0]["errorMessage"] = json!("The relays may be wrong");
+        boards["boards"][0]["triggers"][0]["relayState"] = json!("Unknown");
+        let messages = messages(ID, "1", None, None, &[], &boards);
+        assert_eq!(state(&messages, "binary_sensor", "board_FTDI_A1"), "ON");
+        assert_eq!(state(&messages, "binary_sensor", "relay_FTDI_A1_1"), "None");
     }
 
     #[test]

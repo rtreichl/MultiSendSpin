@@ -95,6 +95,7 @@ trait Driver: Send {
 struct TestRelay {
     written: u16,
     fail_off: u32,
+    mismatch: bool,
 }
 
 #[cfg(test)]
@@ -104,6 +105,9 @@ impl Driver for Arc<Mutex<TestRelay>> {
         if wanted == 0 && relay.fail_off != 0 {
             relay.fail_off -= 1;
             return Err("test write failed".into());
+        }
+        if relay.mismatch {
+            return Ok(Some("The relays may be wrong".into()));
         }
         relay.written = wanted;
         Ok(None)
@@ -204,8 +208,14 @@ impl Link {
             let dropped = every_channel(self.channel_count) & !stay;
             if dropped != 0 {
                 self.write(self.channel_count, self.written & stay, dropped)?;
+                if self.warning.is_some() {
+                    return Ok(());
+                }
             }
             self.write(channel_count, wanted, stay)?;
+        } else if self.warning.is_some() {
+            // Readback disagreed. Retry the full mask without resetting the controller.
+            self.write(channel_count, wanted, every_channel(channel_count))?;
         } else if wanted != self.written {
             self.write(channel_count, wanted, wanted ^ self.written)?;
         }
@@ -312,6 +322,7 @@ struct Board {
     known: bool,
     /// An energized relay may persist after the connection to the board is lost.
     may_be_on: bool,
+    confirmed: Option<u16>,
     error: Option<String>,
     serial: Option<String>,
     usb_path: Option<String>,
@@ -539,6 +550,7 @@ impl Triggers {
                     state.connected = true;
                     state.known = true;
                     state.may_be_on = link.written != 0 || link.warning.is_some();
+                    state.confirmed = link.warning.is_none().then_some(link.written);
                     if let Some(lasting) = lasting {
                         moved.push((id.clone(), lasting));
                     }
@@ -557,6 +569,7 @@ impl Triggers {
                         tracing::warn!("Relay board '{name}': {error}");
                     }
                     state.connected = false;
+                    state.confirmed = None;
                     state.may_be_on |= device.is_some()
                         || (board.board_type == BoardType::Gpio && board.gpio.is_some());
                     state.error = Some(error);
@@ -823,11 +836,15 @@ impl Triggers {
                 if let Err(error) = this.turn_off(board, &config.boards, &mut links) {
                     if let Some(state) = this.state.lock().boards.get_mut(id) {
                         state.connected = false;
+                        state.confirmed = None;
                         state.error = Some(error.clone());
                     }
                     return Err(Error::internal(format!(
                         "Relay board '{id}' could not be switched off: {error}"
                     )));
+                } else if let Some(state) = this.state.lock().boards.get_mut(id) {
+                    state.confirmed = Some(0);
+                    state.may_be_on = false;
                 }
             }
             this.saved.update(|config| match &id {
@@ -1088,10 +1105,10 @@ impl Triggers {
                     "offDelaySeconds": trigger.off_delay_seconds,
                     "onDelaySeconds": trigger.on_delay_seconds,
                     "zoneName": trigger.zone_name,
-                    "relayState": match (state.connected, channel.on) {
-                        (false, _) => "Unknown",
-                        (true, true) => "On",
-                        (true, false) => "Off",
+                    "relayState": match state.confirmed {
+                        Some(mask) if mask & (1 << (number - 1)) != 0 => "On",
+                        Some(_) => "Off",
+                        None => "Unknown",
                     },
                     "isActive": channel.active,
                     "lastActivated": channel.last_activated,
@@ -1118,7 +1135,7 @@ impl Triggers {
             "isPortBased": state.path_based,
             "errorMessage": state.error,
             "triggers": triggers,
-            "currentRelayStates": if state.connected { state.wanted(board.channel_count) } else { 0 },
+            "currentRelayStates": state.confirmed.unwrap_or(0) & every_channel(board.channel_count),
             "startupBehavior": board.startup_behavior,
             "shutdownBehavior": board.shutdown_behavior,
             "serialNumber": state.serial,
@@ -1438,6 +1455,31 @@ mod tests {
             .saved
             .read(|config| config.enabled));
         assert_eq!(written(&triggers), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn mismatched_readback_is_unknown_and_retried_without_a_new_request() {
+        let (dir, triggers) = with_board("readback-mismatch").await;
+        let relay = faulty_relay(&triggers).await;
+        relay.lock().mismatch = true;
+        triggers.test("MOCK001", 1, false).await.unwrap_err();
+        let status = triggers
+            .board_status("MOCK001", |name| name.into())
+            .unwrap();
+        assert_eq!(status["isConnected"], true);
+        assert_eq!(relay.lock().written, 1);
+        assert_eq!(status["triggers"][0]["relayState"], "Unknown");
+        assert!(status["errorMessage"].is_string());
+
+        relay.lock().mismatch = false;
+        triggers.apply().await;
+        let status = triggers
+            .board_status("MOCK001", |name| name.into())
+            .unwrap();
+        assert_eq!(relay.lock().written, 0);
+        assert_eq!(status["triggers"][0]["relayState"], "Off");
+        assert!(status["errorMessage"].is_null());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
