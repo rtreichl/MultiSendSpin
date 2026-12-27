@@ -60,6 +60,8 @@ enum Port {
     Hid(nusb::DeviceInfo),
     Serial(PathBuf, BoardType),
     Gpio(GpioSettings),
+    #[cfg(test)]
+    Test(Arc<Mutex<TestRelay>>),
 }
 
 impl Port {
@@ -70,6 +72,8 @@ impl Port {
             Self::Hid(device) => Some(Box::new(hid::Link::open(device)?)),
             Self::Serial(file, kind) => Some(Box::new(serial::Link::open(file, *kind)?)),
             Self::Gpio(settings) => Some(Box::new(gpio::Link::open(settings)?)),
+            #[cfg(test)]
+            Self::Test(relay) => Some(Box::new(relay.clone())),
         })
     }
 }
@@ -84,6 +88,26 @@ trait Driver: Send {
         wanted: u16,
         changed: u16,
     ) -> std::result::Result<Option<String>, String>;
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct TestRelay {
+    written: u16,
+    fail_off: u32,
+}
+
+#[cfg(test)]
+impl Driver for Arc<Mutex<TestRelay>> {
+    fn set(&mut self, _: u8, wanted: u16, _: u16) -> std::result::Result<Option<String>, String> {
+        let mut relay = self.lock();
+        if wanted == 0 && relay.fail_off != 0 {
+            relay.fail_off -= 1;
+            return Err("test write failed".into());
+        }
+        relay.written = wanted;
+        Ok(None)
+    }
 }
 
 fn every_channel(count: u8) -> u16 {
@@ -200,6 +224,11 @@ impl Link {
         (self.channel_count, self.written) = (channel_count, wanted);
         Ok(())
     }
+
+    fn turn_off(&mut self) -> std::result::Result<(), String> {
+        self.write(self.channel_count, 0, every_channel(self.channel_count))?;
+        self.warning.clone().map_or(Ok(()), Err)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -281,6 +310,8 @@ struct Board {
     connected: bool,
     /// Whether it was ever open, to tell a return from the first time.
     known: bool,
+    /// An energized relay may persist after the connection to the board is lost.
+    may_be_on: bool,
     error: Option<String>,
     serial: Option<String>,
     usb_path: Option<String>,
@@ -418,16 +449,6 @@ impl Triggers {
         for state in self.state.lock().boards.values_mut() {
             state.channels.iter_mut().for_each(|c| c.expire(now));
         }
-        // Boards that were removed or switched off as a whole.
-        links.retain(|id, link| {
-            let used = boards.iter().any(|board| board.board_id == *id);
-            if !used {
-                if let Err(error) = link.set(link.channel_count, 0) {
-                    tracing::warn!("Relay board '{id}': {error}");
-                }
-            }
-            used
-        });
         if boards.is_empty() {
             return Vec::new();
         }
@@ -517,6 +538,7 @@ impl Triggers {
                     }
                     state.connected = true;
                     state.known = true;
+                    state.may_be_on = link.written != 0 || link.warning.is_some();
                     if let Some(lasting) = lasting {
                         moved.push((id.clone(), lasting));
                     }
@@ -535,6 +557,8 @@ impl Triggers {
                         tracing::warn!("Relay board '{name}': {error}");
                     }
                     state.connected = false;
+                    state.may_be_on |= device.is_some()
+                        || (board.board_type == BoardType::Gpio && board.gpio.is_some());
                     state.error = Some(error);
                     state.stranger = lasting.and(device.map(|device| device.plugged.clone()));
                 }
@@ -630,14 +654,22 @@ impl Triggers {
     }
 
     pub async fn set_enabled(self: &Arc<Self>, enabled: bool) -> Result<()> {
-        self.saved.update(|config| config.enabled = enabled)?;
-        tracing::info!("Relays {}", if enabled { "enabled" } else { "disabled" });
-        if !enabled {
-            self.state.lock().boards.clear();
+        if enabled {
+            let this = self.clone();
+            tokio::task::spawn_blocking(move || {
+                let _links = this.links.lock();
+                this.saved.update(|config| config.enabled = true)?;
+                this.start_boards();
+                Ok::<_, Error>(())
+            })
+            .await
+            .map_err(|error| Error::internal(error.to_string()))??;
+            self.follow_players();
+            self.changed().await;
+        } else {
+            self.deactivate(None).await?;
         }
-        self.start_boards();
-        self.follow_players();
-        self.changed().await;
+        tracing::info!("Relays {}", if enabled { "enabled" } else { "disabled" });
         Ok(())
     }
 
@@ -756,12 +788,103 @@ impl Triggers {
     }
 
     pub async fn remove(self: &Arc<Self>, id: &str) -> Result<()> {
-        self.board(id)?;
-        self.saved
-            .update(|config| config.boards.retain(|board| board.board_id != id))?;
-        self.state.lock().boards.remove(id);
+        self.deactivate(Some(id.to_string())).await?;
         tracing::info!("Relay board '{id}' removed");
-        self.changed().await;
+        Ok(())
+    }
+
+    /// Confirm all-off before forgetting the board or persisting that relays are disabled.
+    async fn deactivate(self: &Arc<Self>, id: Option<String>) -> Result<()> {
+        let this = self.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut links = this.links.lock();
+            let config = this.saved.read(Clone::clone);
+            let targets: Vec<_> = config
+                .boards
+                .iter()
+                .filter(|board| id.as_ref().is_none_or(|id| id == &board.board_id))
+                .collect();
+            if let Some(id) = &id {
+                if targets.is_empty() {
+                    return Err(Error::not_found(format!("Board '{id}' not found")));
+                }
+            }
+            for board in &targets {
+                let id = &board.board_id;
+                let may_be_on = this
+                    .state
+                    .lock()
+                    .boards
+                    .get(id)
+                    .is_some_and(|board| board.may_be_on);
+                if !may_be_on {
+                    continue;
+                }
+                if let Err(error) = this.turn_off(board, &config.boards, &mut links) {
+                    if let Some(state) = this.state.lock().boards.get_mut(id) {
+                        state.connected = false;
+                        state.error = Some(error.clone());
+                    }
+                    return Err(Error::internal(format!(
+                        "Relay board '{id}' could not be switched off: {error}"
+                    )));
+                }
+            }
+            this.saved.update(|config| match &id {
+                Some(id) => config.boards.retain(|board| &board.board_id != id),
+                None => config.enabled = false,
+            })?;
+            let mut state = this.state.lock();
+            if let Some(id) = &id {
+                links.remove(id);
+                state.boards.remove(id);
+            } else {
+                links.clear();
+                state.boards.clear();
+            }
+            Ok(())
+        })
+        .await;
+        self.wake.notify_one();
+        result.map_err(|error| Error::internal(error.to_string()))?
+    }
+
+    fn turn_off(
+        &self,
+        board: &BoardConfig,
+        boards: &[BoardConfig],
+        links: &mut HashMap<String, Link>,
+    ) -> std::result::Result<(), String> {
+        let id = &board.board_id;
+        let mut channel_count = board.channel_count;
+        if let Some(link) = links.get_mut(id) {
+            match link.turn_off() {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    tracing::warn!("Relay board '{id}': {error}. Reopening to switch it off.")
+                }
+            }
+            channel_count = channel_count.max(link.channel_count);
+            links.remove(id);
+        }
+        let (port, plugged) = match (&self.hardware, board.board_type, &board.gpio) {
+            (Hardware::Mock(..), BoardType::Gpio, _) | (_, BoardType::Virtual, _) => {
+                (Port::None, String::new())
+            }
+            (_, BoardType::Gpio, Some(gpio)) => (Port::Gpio(gpio.clone()), String::new()),
+            _ => self
+                .hardware
+                .list(boards, false)?
+                .into_iter()
+                .find(|device| device.id == *id)
+                .map(|device| (device.port, device.plugged))
+                .ok_or_else(|| "The relay board is not plugged in.".to_string())?,
+        };
+        let link = Link::open(&port, &plugged, channel_count, 0)?;
+        if let Some(error) = &link.warning {
+            return Err(error.clone());
+        }
+        links.insert(id.clone(), link);
         Ok(())
     }
 
@@ -1300,6 +1423,50 @@ mod tests {
         triggers.apply().await;
         assert_eq!(triggers.links.lock()["MOCK001"].plugged, "2");
         assert_eq!(written(&triggers), Some(0b100));
+    }
+
+    #[tokio::test]
+    async fn disabling_retries_the_all_off_write_before_saving() {
+        let (dir, triggers) = with_board("disable-with-write-failure").await;
+        let relay = faulty_relay(&triggers).await;
+        relay.lock().fail_off = 1;
+
+        triggers.set_enabled(false).await.unwrap();
+
+        assert_eq!(relay.lock().written, 0);
+        assert!(!Triggers::new(&dir, true)
+            .saved
+            .read(|config| config.enabled));
+        assert_eq!(written(&triggers), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn removing_a_board_with_failed_all_off_keeps_it_configured_for_retry() {
+        let (dir, triggers) = with_board("remove-with-write-failure").await;
+        let relay = faulty_relay(&triggers).await;
+        relay.lock().fail_off = 2;
+
+        assert!(triggers.remove("MOCK001").await.is_err());
+        assert_eq!(relay.lock().written, 1);
+        assert!(Triggers::new(&dir, true).board("MOCK001").is_ok());
+
+        triggers.remove("MOCK001").await.unwrap();
+
+        assert_eq!(relay.lock().written, 0);
+        assert!(Triggers::new(&dir, true).board("MOCK001").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    async fn faulty_relay(triggers: &Arc<Triggers>) -> Arc<Mutex<TestRelay>> {
+        let relay = Arc::new(Mutex::new(TestRelay::default()));
+        let mut boards = mock_boards();
+        boards[0].plugged = "test".into();
+        boards[0].port = Port::Test(relay.clone());
+        plug(triggers, boards);
+        triggers.hold("MOCK001", 1, true).unwrap().await;
+        assert_eq!(relay.lock().written, 1);
+        relay
     }
 
     #[tokio::test]

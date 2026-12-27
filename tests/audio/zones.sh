@@ -5,7 +5,7 @@ set -uo pipefail
 if [ $# = 0 ]; then
     export MSYS_NO_PATHCONV=1
     root=$(cd "$(dirname "$0")/../.." && (pwd -W 2>/dev/null || pwd)); failed=0; pids=()
-    for scenario in channels replug restart combine profile; do
+    for scenario in channels replug swap restart combine profile; do
         timeout 120 docker run --rm --init -v "$root/tests/audio:/tests:ro" mss-test bash /tests/zones.sh $scenario & pids+=($!)
     done
     for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
@@ -19,8 +19,8 @@ mkdir -p /run/pulse
 pulseaudio --system --disallow-exit --exit-idle-time=-1 --daemonize=yes --log-target=stderr --log-level=error 2>/tmp/pulse.log
 until pactl info >/dev/null 2>&1; do sleep 0.2; done
 
-# NUMBER: the same USB port, but another card number and so another name.
-card() { pactl load-module module-null-sink sink_name=card_$1 rate=48000 channels=8 channel_map=$all "sink_properties='device.bus_path=/usb3/3-1/sound/card$1'" >/dev/null; }
+# NUMBER [PORT]: a USB port that can return with another card number and name.
+card() { pactl load-module module-null-sink sink_name=card_$1 rate=48000 channels=8 channel_map=$all "sink_properties='device.bus_path=/usb3/${2:-3-1}/sound/card$1'" >/dev/null; }
 unplug() { pactl unload-module "$(pactl list short modules | awk -v n="sink_name=$1" '$3 == n {print $1}')"; }
 start() { (cd /app && exec multisendspin) >>/tmp/app.log 2>&1 & app=$!; until curl -s localhost:8096/api/startup | grep -q '"complete":true'; do sleep 0.2; done; }
 api() { curl -s -m 10 -X "$1" "localhost:8096/api$2" -H 'Content-Type: application/json' ${3:+-d "$3"}; }
@@ -48,6 +48,7 @@ if [ $scenario = profile ]; then
     install -m 755 /tests/fake_card.sh /usr/local/bin/pactl; hash -r; pactl plug 2
 else
     card 2
+    if [ "$scenario" = swap ]; then card 1 3-2; fi
 fi
 start
 case $scenario in
@@ -88,6 +89,20 @@ replug)
         [ "$(volume z)" = 100% ] || fail "volume of the zone is $(volume z)"
     done
     modules z 1 || fail "more than one module" ;;
+swap)
+    audible() { (timeout 1 parec -d "$1.monitor" --latency-msec=50 --format=s16le --channels=2 --rate=48000 2>/dev/null; true) | python3 -c 'import sys; sys.exit(not any(sys.stdin.buffer.read()))'; }
+    music card_2
+    wait_for 25 "sound on the original card" audible card_2
+    unplug card_1; unplug card_2
+    waiting() { api GET /players/P | grep -q '"state":"WaitingForDevice"'; }
+    wait_for 5 "player waiting for its card" waiting
+    card 2 3-2
+    api POST /devices/refresh | grep -q '"id":"card_2"' && fail "exposed the other card under the player's old name"
+    waiting || fail "player followed the reused name"
+    card 1
+    wait_for 20 "sound on the same USB port after renumbering" audible card_1
+    audible card_2 && fail "sound reached the other card"
+    api GET /players/P | grep -q '"device":"card_1"' || fail "player did not follow its card" ;;
 restart)
     zone z card_2 2 "$rear" >/dev/null; zone inner z 1 '[{"outputChannel":"mono","masterChannel":"front-left"}]' >/dev/null
     before=$(pactl list short modules | grep remap)

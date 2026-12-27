@@ -611,8 +611,19 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
     // The device disappeared during playback, and the user wants the music back.
     let mut resume = false;
     loop {
+        // A refresh can rename the saved assignment and replace the sink under its old name.
+        let refreshing = tokio::select! {
+            guard = app.devices.refreshing.lock() => guard,
+            _ = &mut stop => return,
+        };
         let name = player.name();
-        let Ok(config) = saved(&app, &name) else {
+        let config = saved(&app, &name);
+        let device = config
+            .as_ref()
+            .ok()
+            .and_then(|config| app.devices.for_player(&config.device));
+        drop(refreshing);
+        let Ok(config) = config else {
             // It is being renamed or deleted right now.
             tokio::select! {
                 () = tokio::time::sleep(Duration::from_millis(100)) => continue,
@@ -620,7 +631,7 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
             }
         };
 
-        let Some(device) = app.devices.for_player(&config.device) else {
+        let Some(device) = device else {
             player.set_state(
                 State::WaitingForDevice,
                 Some("Audio device disconnected. Playback continues when it is back.".into()),
@@ -652,7 +663,7 @@ async fn run(app: Arc<App>, player: Arc<Player>, mut stop: oneshot::Receiver<Sto
         let job = Job {
             name: name.clone(),
             servers,
-            sink: device.id.clone(),
+            sink: device.clone(),
             identity: identity_dir(&app, &config.identity_id),
             format: formats::resolve(
                 config.advertised_format.as_deref(),

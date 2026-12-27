@@ -1,5 +1,6 @@
 //! The audio outputs: who they are, what they can do and what the user set for them.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -107,6 +108,10 @@ impl Identifiers {
 }
 
 impl Device {
+    pub fn same_output(&self, other: &Self) -> bool {
+        self.id == other.id && self.index == other.index && self.identifiers == other.identifiers
+    }
+
     /// The key in devices.yaml. It stays the same when the sink gets a new name.
     pub fn key(&self) -> String {
         let ids = self.identifiers.as_ref();
@@ -122,7 +127,7 @@ pub fn sanitize(text: &str) -> String {
 pub struct Devices {
     list: watch::Sender<Vec<Device>>,
     /// One refresh at a time, they change saved files.
-    refreshing: tokio::sync::Mutex<()>,
+    pub(crate) refreshing: tokio::sync::Mutex<()>,
 }
 
 impl Default for Devices {
@@ -188,13 +193,15 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
     make_keys_unique(&mut found);
     let before = app.devices.list();
     let differs = |found: &[Device]| {
-        let known = |new: &Device| before.iter().any(|old| old.id == new.id);
+        let known = |new: &Device| before.iter().any(|old| old.same_output(new));
         before.len() != found.len() || !found.iter().all(known)
     };
-    if differs(&found) {
-        remember(app, &found);
-    }
-    sinks::load(app, &mut found)
+    let blocked = if differs(&found) {
+        remember(app, &found)
+    } else {
+        HashSet::new()
+    };
+    sinks::load(app, &mut found, blocked)
         .await
         .map_err(Error::internal)?;
     make_keys_unique(&mut found);
@@ -218,7 +225,7 @@ pub async fn refresh(app: &App) -> Result<Vec<Device>> {
     });
     if changed {
         for device in &found {
-            if !before.iter().any(|old| old.id == device.id) {
+            if !before.iter().any(|old| old.same_output(device)) {
                 set_start_volume(app, device).await;
             }
         }
@@ -276,17 +283,20 @@ fn make_keys_unique(devices: &mut [Device]) {
 }
 
 /// Updates devices.yaml and lets players follow their sound card.
-fn remember(app: &App, found: &[Device]) {
+fn remember(app: &App, found: &[Device]) -> HashSet<String> {
     let now = jiff::Timestamp::now().to_string();
-    let renamed = match app
+    let (renamed, blocked) = match app
         .saved_devices
         .update(|saved| rematch(saved, found, &now))
     {
         Ok(renamed) => renamed,
-        Err(error) => return tracing::error!("{error}"),
+        Err(error) => {
+            tracing::error!("{error}");
+            return HashSet::new();
+        }
     };
     if renamed.is_empty() {
-        return;
+        return blocked;
     }
     app.triggers.rename_sinks(&renamed);
     app.sinks.rename(&renamed);
@@ -304,6 +314,7 @@ fn remember(app: &App, found: &[Device]) {
     if let Err(error) = result {
         tracing::error!("{error}");
     }
+    blocked
 }
 
 /// The place where a card is plugged in, without its number, which can change.
@@ -311,10 +322,18 @@ pub fn port(bus_path: Option<&String>) -> Option<&str> {
     bus_path?.split_once("/sound/card").map(|(port, _)| port)
 }
 
-/// Matches saved devices with the present sinks. Returns sinks that changed their name.
-fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, String)> {
-    let mut renamed = Vec::new();
-    for device in found.iter().filter(|device| device.identifiers.is_some()) {
+/// Matches hardware before updating any names, so two outputs can exchange names in one refresh.
+fn rematch(
+    saved: &mut Saved,
+    found: &[Device],
+    now: &str,
+) -> (Vec<(String, String)>, HashSet<String>) {
+    let identified: Vec<_> = found
+        .iter()
+        .filter(|device| device.identifiers.is_some())
+        .collect();
+    let keys: HashSet<_> = identified.iter().map(|device| device.key()).collect();
+    for device in &identified {
         let key = device.key();
         let serial = device
             .identifiers
@@ -334,11 +353,12 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
             };
             let old: Vec<String> = saved
                 .iter()
-                .filter(|(_, entry)| {
-                    entry
-                        .identifiers
-                        .as_ref()
-                        .is_some_and(|ids| same(ids.serial.as_ref(), ids.bus_path.as_ref()))
+                .filter(|(key, entry)| {
+                    !keys.contains(*key)
+                        && entry
+                            .identifiers
+                            .as_ref()
+                            .is_some_and(|ids| same(ids.serial.as_ref(), ids.bus_path.as_ref()))
                 })
                 .map(|(key, _)| key.clone())
                 .collect();
@@ -352,12 +372,47 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
                 saved.insert(key.clone(), entry);
             }
         }
-        let entry = saved.entry(key).or_insert_with(|| DeviceConfig {
+    }
+
+    // Keep an absent card's name reserved during a staggered replug. A chain of moves can only
+    // go ahead once all the displaced outputs are present or its final name is free.
+    let mut reserved: HashSet<_> = saved
+        .iter()
+        .filter(|(key, _)| !keys.contains(*key))
+        .filter_map(|(_, entry)| entry.last_known_sink_name.clone())
+        .collect();
+    loop {
+        let before = reserved.len();
+        for device in &identified {
+            if reserved.contains(&device.id) {
+                if let Some(old) = saved
+                    .get(&device.key())
+                    .and_then(|entry| entry.last_known_sink_name.as_ref())
+                {
+                    reserved.insert(old.clone());
+                }
+            }
+        }
+        if reserved.len() == before {
+            break;
+        }
+    }
+    let blocked = found
+        .iter()
+        .filter(|device| reserved.contains(&device.id))
+        .map(|device| device.id.clone())
+        .collect();
+    let mut renamed = Vec::new();
+    for device in identified {
+        if reserved.contains(&device.id) {
+            continue;
+        }
+        let entry = saved.entry(device.key()).or_insert_with(|| DeviceConfig {
             first_seen: Some(now.into()),
             ..DeviceConfig::default()
         });
         if let Some(old) = entry.last_known_sink_name.replace(device.id.clone()) {
-            if old != device.id && !found.iter().any(|other| other.id == old) {
+            if old != device.id {
                 renamed.push((old, device.id.clone()));
             }
         }
@@ -372,7 +427,7 @@ fn rematch(saved: &mut Saved, found: &[Device], now: &str) -> Vec<(String, Strin
             bluetooth_codec: ids.bluetooth_codec,
         });
     }
-    renamed
+    (renamed, blocked)
 }
 
 /// Applies the saved limit, or the default to sinks that a player or a zone uses.
@@ -572,15 +627,19 @@ mod tests {
     #[test]
     fn settings_follow_the_device() {
         let mut saved = Saved::new();
-        assert!(rematch(&mut saved, &[device("dac.analog", "usb1", "S1")], "1").is_empty());
+        assert!(
+            rematch(&mut saved, &[device("dac.analog", "usb1", "S1")], "1")
+                .0
+                .is_empty()
+        );
         saved.get_mut("path_usb1").unwrap().alias = Some("Küche".into());
 
         // Another profile on the same port.
-        let renamed = rematch(&mut saved, &[device("dac.surround", "usb1", "S1")], "2");
+        let (renamed, _) = rematch(&mut saved, &[device("dac.surround", "usb1", "S1")], "2");
         assert_eq!(renamed, [("dac.analog".into(), "dac.surround".into())]);
 
         // Plugged into another port.
-        let renamed = rematch(&mut saved, &[device("dac.2", "usb2", "S1")], "3");
+        let (renamed, _) = rematch(&mut saved, &[device("dac.2", "usb2", "S1")], "3");
         assert_eq!(renamed, [("dac.surround".into(), "dac.2".into())]);
         assert_eq!(saved.len(), 1);
         assert_eq!(saved["path_usb2"].alias.as_deref(), Some("Küche"));
@@ -595,7 +654,7 @@ mod tests {
             &[device("card_2", "usb3/3-1/sound/card2", "")],
             "1",
         );
-        let renamed = rematch(
+        let (renamed, _) = rematch(
             &mut saved,
             &[
                 device("card_1", "usb3/3-2/sound/card1", ""),
@@ -615,11 +674,46 @@ mod tests {
             &[device("a", "usb1", "0001"), device("b", "usb2", "0001")],
             "1",
         );
-        assert!(rematch(&mut saved, &[device("c", "usb3", "0001")], "2").is_empty());
+        assert!(rematch(&mut saved, &[device("c", "usb3", "0001")], "2")
+            .0
+            .is_empty());
         assert_eq!(
             saved["path_usb1"].last_known_sink_name.as_deref(),
             Some("a")
         );
+    }
+
+    #[test]
+    fn alsa_number_swap_moves_both_assignments_together() {
+        let before = [
+            device("card_1", "usb1/sound/card1", ""),
+            device("card_2", "usb2/sound/card2", ""),
+        ];
+        let after = [
+            device("card_1", "usb2/sound/card1", ""),
+            device("card_2", "usb1/sound/card2", ""),
+        ];
+        let mut saved = Saved::new();
+        rematch(&mut saved, &before, "1");
+        saved.get_mut(&before[0].key()).unwrap().alias = Some("Kitchen".into());
+        assert!(!before[0].same_output(&after[0]));
+
+        // The first card back gets a name assigned to a different room. Wait for the other card.
+        let (renamed, blocked) = rematch(&mut saved, &after[..1], "2");
+        assert!(renamed.is_empty());
+        assert_eq!(blocked, HashSet::from(["card_1".into()]));
+
+        let (renamed, blocked) = rematch(&mut saved, &after, "3");
+        assert!(blocked.is_empty());
+        assert_eq!(
+            renamed,
+            [
+                ("card_2".into(), "card_1".into()),
+                ("card_1".into(), "card_2".into())
+            ]
+        );
+        assert_eq!(saved[&after[1].key()].alias.as_deref(), Some("Kitchen"));
+        assert!(rematch(&mut saved, &after, "4").0.is_empty());
     }
 
     #[test]

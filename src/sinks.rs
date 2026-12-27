@@ -4,7 +4,7 @@
 //! `load` compares what is wanted with what PulseAudio has. It runs with every refresh
 //! of the outputs, so zones return with their sound card.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use parking_lot::Mutex;
@@ -203,9 +203,21 @@ fn obstacle(sink: &SinkConfig, circular: bool, found: &[Device]) -> Option<Strin
 }
 
 /// Loads what is missing and updates `found`. The caller makes sure that it runs only once at a time.
-pub async fn load(app: &App, found: &mut Vec<Device>) -> std::result::Result<(), String> {
+pub async fn load(
+    app: &App,
+    found: &mut Vec<Device>,
+    mut blocked: HashSet<String>,
+) -> std::result::Result<(), String> {
     let sinks = &app.sinks;
     let wanted = sinks.saved.read(Clone::clone);
+    let order = in_order(&wanted);
+    for (sink, _) in &order {
+        if sink.inputs().iter().any(|input| blocked.contains(*input)) {
+            blocked.insert(sink.name.clone());
+        }
+    }
+    let available = |device: &Device| !blocked.contains(&device.id);
+    found.retain(available);
     let unload = sinks.unload.lock().clone();
     sinks
         .states
@@ -232,9 +244,18 @@ pub async fn load(app: &App, found: &mut Vec<Device>) -> std::result::Result<(),
     if !unload.is_empty() {
         modules = pactl::modules().await?;
         *found = pactl::sinks().await?;
+        found.retain(available);
     }
-    for (sink, circular) in in_order(&wanted) {
+    for (sink, circular) in order {
         let name = &sink.name;
+        if blocked.contains(name) {
+            unload_all(&modules, name).await;
+            sinks.set_state(name, |state| {
+                state.module = None;
+                state.error = Some("Waiting for the sound cards to return".into());
+            });
+            continue;
+        }
         let (kind, args) = module(sink);
         let loaded: Vec<_> = modules.iter().filter(|m| belongs_to(m, name)).collect();
         let obstacle = {
@@ -299,6 +320,7 @@ pub async fn load(app: &App, found: &mut Vec<Device>) -> std::result::Result<(),
         // Zones that used the old one are gone now.
         modules = pactl::modules().await?;
         *found = pactl::sinks().await?;
+        found.retain(available);
     }
     Ok(())
 }

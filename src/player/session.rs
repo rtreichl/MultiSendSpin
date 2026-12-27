@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 use super::{Controls, Player, State, Stats, StopReason, Track};
 use crate::app::App;
 use crate::audio::formats::Format;
+use crate::devices::Device;
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -39,7 +40,7 @@ pub struct Job {
     pub name: String,
     /// Tried in this order.
     pub servers: Vec<String>,
-    pub sink: String,
+    pub sink: Device,
     /// Folder with the key that gives the player its identity in Music Assistant.
     pub identity: PathBuf,
     pub format: Format,
@@ -72,6 +73,10 @@ pub async fn run(
     stop: &mut oneshot::Receiver<StopReason>,
 ) -> Result<End> {
     let mut sinks = app.devices.subscribe();
+    let present = |devices: &[Device]| devices.iter().any(|sink| sink.same_output(&job.sink));
+    if !present(&sinks.borrow_and_update()) {
+        return Ok(End::SinkGone);
+    }
     // Subscribed before connecting, so a change in between is not lost.
     let mut wanted = player.controls.subscribe();
     let first = *wanted.borrow_and_update();
@@ -103,7 +108,7 @@ pub async fn run(
     let mut session = conn.player.attach_empty();
     let mut applied = session.controls();
     let mut playback = Playback {
-        sink: job.sink.clone(),
+        sink: job.sink.id.clone(),
         mock: job.mock,
         clock: conn.clock_sync.clone(),
         output: None,
@@ -121,9 +126,17 @@ pub async fn run(
         tokio::select! {
             event = session.recv() => match event {
                 None => break Ok(End::Closed),
-                Some(event) => if let Err(error) = playback.handle(&mut session, player, event) {
-                    // PulseAudio may report the loss before the list of sinks changes.
-                    break if playback.lost { Ok(End::SinkGone) } else { Err(error) };
+                Some(event) => {
+                    // A stream event and the device list update can be ready at the same time.
+                    if matches!(&event, PlayerEvent::Start(_) | PlayerEvent::OutputLost(_))
+                        && !present(&sinks.borrow())
+                    {
+                        break Ok(End::SinkGone);
+                    }
+                    if let Err(error) = playback.handle(&mut session, player, event) {
+                        // PulseAudio may report the loss before the list of sinks changes.
+                        break if playback.lost { Ok(End::SinkGone) } else { Err(error) };
+                    }
                 },
             },
             // From the web UI. The library reports the change to the server.
@@ -152,7 +165,7 @@ pub async fn run(
                 }
             }
             Ok(()) = sinks.changed() => {
-                if !sinks.borrow_and_update().iter().any(|sink| sink.id == job.sink) {
+                if !present(&sinks.borrow_and_update()) {
                     break Ok(End::SinkGone);
                 }
             }
