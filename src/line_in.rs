@@ -76,7 +76,7 @@ pub struct Change {
 
 impl LineIns {
     pub fn new(dir: &std::path::Path) -> Self {
-        let saved = YamlFile::<Vec<LineInConfig>>::load(dir, "line-ins.yaml");
+        let saved = YamlFile::<Vec<LineInConfig>>::load_private(dir, "line-ins.yaml");
         if saved.read(|entries| config::normalize_line_ins(&mut entries.clone())) {
             if let Err(error) = saved.update(|entries| config::normalize_line_ins(entries)) {
                 tracing::error!("{error}");
@@ -404,30 +404,24 @@ async fn session(
             name: None,
         })
         .build();
-    let mut stranger = false;
-    let accept = |key: &str, _: &str| {
-        let known = server_id == key;
-        stranger |= !known;
-        known
-    };
     let connect = async {
         let servers = match &entry.server {
             Some(server) => vec![server.clone()],
             None => app.discovery.servers().await,
         };
-        session::connect_any(&builder, &servers, accept).await
+        session::connect_any(&builder, &servers, |key| server_id == key).await
     };
     let client = tokio::select! {
-        connected = connect => connected.map_err(|error| error.to_string()),
+        connected = connect => connected,
         _ = &mut *stop => return Ok(()),
     };
     let (client, server) = client.map_err(|error| {
-        let shown = if stranger {
+        let shown = if error.unknown_server {
             UNKNOWN_SERVER
         } else {
             NO_CONNECTION
         };
-        Failure(shown, error)
+        Failure(shown, error.details)
     })?;
     tracing::info!("Line-in '{}' connected to {server}", entry.name);
 

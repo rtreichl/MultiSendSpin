@@ -22,6 +22,7 @@ use crate::update;
 
 const RETRY: Duration = Duration::from_secs(5);
 const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(10);
+const NO_TRUSTED_CERTIFICATES: &str = "No trusted certificates are available for the MQTT broker.";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -164,22 +165,13 @@ impl Mqtt {
         }
         let short: String = settings.instance_id.chars().take(8).collect();
         let id = format!("multisendspin_{short}");
-        let mut options = broker_options(&id, settings);
-        options.set_keep_alive(Duration::from_secs(30));
-        options.set_last_will(LastWill::new(
-            availability(&id),
-            "offline",
-            QoS::AtLeastOnce,
-            true,
-        ));
-        if !settings.username.is_empty() {
-            options.set_credentials(&settings.username, &settings.password);
-        }
         let reconnect = async {
             loop {
-                let error = self
-                    .connection(app, &settings.host, &id, options.clone())
-                    .await;
+                let error =
+                    match broker_options(&id, settings, rustls_native_certs::load_native_certs) {
+                        Ok(options) => self.connection(app, &settings.host, &id, options).await,
+                        Err(error) => error.into(),
+                    };
                 if self.set_status(false, Some(error.clone())) {
                     tracing::warn!("MQTT broker {}: {error}", settings.host);
                 }
@@ -332,7 +324,11 @@ impl Mqtt {
     }
 }
 
-fn broker_options(id: &str, settings: &Settings) -> MqttOptions {
+fn broker_options(
+    id: &str,
+    settings: &Settings,
+    load_certs: impl FnOnce() -> rustls_native_certs::CertificateResult,
+) -> std::result::Result<MqttOptions, &'static str> {
     // Resolve localhost to a literal so cleartext can never leave the loopback interface.
     let host = if settings.host.eq_ignore_ascii_case("localhost") {
         "127.0.0.1"
@@ -345,7 +341,11 @@ fn broker_options(id: &str, settings: &Settings) -> MqttOptions {
         .is_ok_and(|ip| ip.is_loopback())
     {
         let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        let native = load_certs();
+        roots.add_parsable_certificates(native.certs);
+        if roots.is_empty() {
+            return Err(NO_TRUSTED_CERTIFICATES);
+        }
         // ring builds with the existing cross toolchain and supports the broker TLS versions.
         #[allow(deprecated)]
         let provider = rustls::crypto::ring::default_provider();
@@ -356,7 +356,17 @@ fn broker_options(id: &str, settings: &Settings) -> MqttOptions {
             .with_no_client_auth();
         options.set_transport(Transport::tls_with_config(config.into()));
     }
-    options
+    options.set_keep_alive(Duration::from_secs(30));
+    options.set_last_will(LastWill::new(
+        availability(id),
+        "offline",
+        QoS::AtLeastOnce,
+        true,
+    ));
+    if !settings.username.is_empty() {
+        options.set_credentials(&settings.username, &settings.password);
+    }
+    Ok(options)
 }
 
 fn explain(error: &rumqttc::ConnectionError) -> String {
@@ -849,7 +859,9 @@ mod tests {
                 ..Settings::default()
             };
             assert!(matches!(
-                broker_options("test", &settings).transport(),
+                broker_options("test", &settings, rustls_native_certs::load_native_certs)
+                    .unwrap()
+                    .transport(),
                 Transport::Tls(_)
             ));
         }
@@ -858,7 +870,8 @@ mod tests {
                 host: host.into(),
                 ..Settings::default()
             };
-            let options = broker_options("test", &settings);
+            let options =
+                broker_options("test", &settings, || panic!("loopback uses no CA roots")).unwrap();
             assert!(matches!(options.transport(), Transport::Tcp));
             assert!(options
                 .broker_address()
@@ -866,6 +879,22 @@ mod tests {
                 .parse::<std::net::IpAddr>()
                 .unwrap()
                 .is_loopback());
+        }
+    }
+
+    #[test]
+    fn remote_mqtt_reports_a_missing_or_unusable_trust_store() {
+        let settings = Settings {
+            host: "broker.example".into(),
+            ..Settings::default()
+        };
+        for certs in [vec![], vec![vec![1, 2, 3].into()]] {
+            let result = broker_options("test", &settings, || {
+                let mut native = rustls_native_certs::CertificateResult::default();
+                native.certs = certs;
+                native
+            });
+            assert_eq!(result.err(), Some(NO_TRUSTED_CERTIFICATES));
         }
     }
 

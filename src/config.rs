@@ -16,17 +16,28 @@ use crate::error::{Error, Result};
 pub struct YamlFile<T> {
     path: PathBuf,
     data: Mutex<T>,
+    private: bool,
     /// Why the file could not be read. It is then never overwritten.
     broken: Option<String>,
 }
 
 impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
     pub fn load(dir: &Path, name: &str) -> Self {
-        Self::load_with(dir, name, |path| std::fs::read_to_string(path))
+        Self::load_with(dir, name, false, |path| std::fs::read_to_string(path))
     }
 
     pub fn load_private(dir: &Path, name: &str) -> Self {
-        Self::load_with(dir, name, |path| {
+        Self::load_private_with(dir, name, |file| {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+        })
+    }
+
+    fn load_private_with(
+        dir: &Path,
+        name: &str,
+        restrict: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+    ) -> Self {
+        Self::load_with(dir, name, true, |path| {
             let mut file = std::fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(
@@ -38,7 +49,12 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
                 return Err(std::io::ErrorKind::InvalidInput.into());
             }
             if metadata.permissions().mode() & 0o777 != 0o600 {
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+                if let Err(error) = restrict(&file) {
+                    tracing::warn!(
+                        "Could not restrict permissions on {}: {error}",
+                        path.display()
+                    );
+                }
             }
             let mut text = String::new();
             file.read_to_string(&mut text)?;
@@ -49,6 +65,7 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
     fn load_with(
         dir: &Path,
         name: &str,
+        private: bool,
         read: impl FnOnce(&Path) -> std::io::Result<String>,
     ) -> Self {
         let path = dir.join(name);
@@ -70,6 +87,7 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
         Self {
             path,
             data: Mutex::new(data),
+            private,
             broken,
         }
     }
@@ -98,6 +116,15 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
 
     fn write(&self, data: &T) -> std::io::Result<()> {
         let text = serde_yaml_ng::to_string(data).map_err(std::io::Error::other)?;
+        let mode = if self.private {
+            0o600
+        } else {
+            match std::fs::symlink_metadata(&self.path) {
+                Ok(metadata) => metadata.permissions().mode() & 0o666,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0o666,
+                Err(error) => return Err(error),
+            }
+        };
         let staged = self.path.with_extension("yaml.tmp");
         match std::fs::remove_file(&staged) {
             Ok(()) => {}
@@ -107,7 +134,7 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o600)
+            .mode(mode)
             .open(&staged)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
@@ -614,6 +641,42 @@ path_card3:
             .unwrap();
         assert_eq!(mode(), 0o600);
         assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn readable_mqtt_settings_survive_a_failed_permission_change() {
+        let dir = scratch("mqtt-permission-denied");
+        let path = dir.join("mqtt.yaml");
+        std::fs::write(&path, "password: sample\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let file =
+            YamlFile::<BTreeMap<String, String>>::load_private_with(&dir, "mqtt.yaml", |_| {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            });
+        assert_eq!(file.read(|data| data["password"].clone()), "sample");
+        file.update(|data| data.insert("host".into(), "broker.example".into()))
+            .unwrap();
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ordinary_yaml_saves_follow_the_process_umask() {
+        let dir = scratch("yaml-mode");
+        let reference = dir.join("reference");
+        std::fs::File::create(&reference).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let path = dir.join("devices.yaml");
+        let file = YamlFile::<Devices>::load(&dir, "devices.yaml");
+        file.update(|_| {}).unwrap();
+        assert_eq!(mode(&path), mode(&reference));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        file.update(|_| {}).unwrap();
+        assert_eq!(mode(&path), 0o600 & mode(&reference));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

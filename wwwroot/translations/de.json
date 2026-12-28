@@ -99,6 +99,7 @@
     "mqtt_failed": "Verbindung nicht möglich: {error}",
     "mqtt_silent": "keine Antwort",
     "mqtt_subscriptions_rejected": "Der MQTT-Broker hat die Abonnements abgelehnt.",
+    "mqtt_no_trusted_certificates": "Für den MQTT-Broker sind keine vertrauenswürdigen Zertifikate verfügbar.",
     "mqtt_subscriptions_unconfirmed": "Der MQTT-Broker hat die Abonnements nicht bestätigt.",
     "player_no_output": "Dem Player ist kein Ausgang zugeordnet.",
     "player_exists": "Den Player „{name}“ gibt es schon",
