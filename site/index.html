@@ -49,8 +49,8 @@
 </section>
 
 <section class="back" id="back">
-  <h2>Unplug a sound card, plug it back in, and the music goes on</h2>
-  <p>Use the same USB port, and MultiSendSpin recognizes the card and starts its player again. It never moves the sound to another room in the meantime. Whether the music continues by itself is a setting for each player.</p>
+  <h2>Unplug a sound card, plug it back in, and its room is back</h2>
+  <p>Use the same USB port, and MultiSendSpin recognizes the card and starts its player again. It never moves the sound to another room in the meantime. Switch on for each player whether the music should also go on by itself.</p>
 </section>
 
 <section class="map" id="map">
@@ -64,7 +64,7 @@
   <h2>Home Assistant finds it by itself</h2>
   <p>Enter the address of your MQTT broker once. The device then appears with these entries, ready for automations.</p>
   <ul>
-    <li><b>Amp Kitchen</b><span>Shows whether the amplifier has power</span></li>
+    <li><b>Amp Kitchen</b><span>Shows whether its relay is on</span></li>
     <li><b>Amp Kitchen always on</b><span>Keeps it on, whatever plays</span></li>
     <li><b>Kitchen problem</b><span>Reports a missing sound card or server</span></li>
     <li><b>Restart</b><span>Restarts the program</span></li>
@@ -79,14 +79,14 @@
 </section>
 
 <section class="phone" id="phone">
-  <div class="text"><h2>Set it up from the sofa</h2>
+  <div class="text"><h2>Use it on your phone</h2>
   <p>The web interface works on phones and computers, light or dark, in English and German. A wizard leads through the first setup.</p></div>
   <img src="images/phone.png" loading="lazy" width="780" height="1688" alt="The players page on a phone in dark mode, with example rooms.">
 </section>
 
 <section class="install" id="install">
   <h2>Set it up</h2>
-  <p class="need">Runs on Linux with an amd64 or arm64 processor, such as a Raspberry Pi 4 or 5.</p>
+  <p class="need">Runs on Linux with an amd64 or arm64 processor, such as a Raspberry Pi 4 or 5. You also need Music Assistant 2.11.2 or later.</p>
   <div class="way"><h3>With Docker</h3>
     <ol><li>Copy the <a href="https://github.com/rtreichl/MultiSendSpin/blob/main/docker/docker-compose.yml">compose file</a> into a folder of its own.</li>
     <li>Start it there:<pre tabindex="0"><code>docker compose up -d</code></pre></li>
@@ -96,6 +96,7 @@
     <li>Install MultiSendSpin and start it.</li><li>Open it from the sidebar.</li></ol></div>
   <div class="know"><h3>Good to know</h3>
     <ul><li>The web interface has no password until you set one.</li>
+    <li>To install updates from Home Assistant, the Docker container needs full control over the computer. This is off until you allow it.</li>
     <li>Do not add a microphone as line-in. Nobody checks who answers the first time you connect it.</li>
     <li>Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi. HID, Modbus, LCUS and GPIO relays, line-in and the add-on have only been simulated.</li></ul></div>
 </section>
