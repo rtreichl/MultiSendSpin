@@ -1220,7 +1220,7 @@ mod tests {
         app.triggers.set_enabled(true).await.unwrap();
         let (id, kind) = ("MOCK001".to_string(), crate::config::BoardType::Ftdi);
         app.triggers
-            .add(Some(id), None, kind, 8, None)
+            .add(Some(id), None, kind, 8, false, None)
             .await
             .unwrap();
         for commands in [[true, false], [false, true]] {

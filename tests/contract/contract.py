@@ -196,6 +196,8 @@ INTENDED = {
 DROPPED = {"$.endpoints.swagger is missing", "$.endpoints.providers is missing"}
 # Line-ins that start by themselves and know their server.
 NEW = {f"$[{i}].{field} is new" for i in range(2) for field in ("autoStart", "unknownServer")}
+# How the relays of an FTDI board are wired.
+NEW |= {"$.pinsInOrder is new", "$.boards[0].pinsInOrder is new"}
 
 
 def call(base, method, path, body):

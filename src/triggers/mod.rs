@@ -233,8 +233,9 @@ impl Link {
             // Include dropped channels until readback confirms that they are off.
             let covered = self.channel_count.max(channel_count);
             self.write(covered, wanted, every_channel(covered))?;
-            if self.warning.is_none() {
-                self.channel_count = channel_count;
+            if self.warning.is_none() && channel_count < covered {
+                // An FTDI board may use other pins now.
+                self.write(channel_count, wanted, every_channel(channel_count))?;
             }
         } else if self.warning.is_some() {
             // Readback disagreed. Retry the full mask without resetting the controller.
@@ -397,6 +398,7 @@ pub struct Triggers {
 pub struct BoardChange {
     display_name: Option<String>,
     channel_count: Option<u8>,
+    pins_in_order: Option<bool>,
     startup_behavior: Option<Behavior>,
     shutdown_behavior: Option<Behavior>,
 }
@@ -529,10 +531,10 @@ impl Triggers {
                 let (port, plugged) = port.map_err(Failure::before)?;
                 match link.filter(|link| link.plugged == plugged) {
                     Some(mut link) => link
-                        .set(board.channel_count, wanted, now, closing)
+                        .set(board.driven_channels(), wanted, now, closing)
                         .map(|()| link)
                         .map_err(Failure::during),
-                    None => Link::open(&port, plugged, board.channel_count, wanted, now),
+                    None => Link::open(&port, plugged, board.driven_channels(), wanted, now),
                 }
             };
             jobs.push((board, device, lasting, wanted, switch));
@@ -731,6 +733,7 @@ impl Triggers {
         name: Option<String>,
         kind: BoardType,
         channel_count: u8,
+        pins_in_order: bool,
         gpio: Option<GpioSettings>,
     ) -> Result<String> {
         // The C# version recognizes such a board by its lines.
@@ -762,6 +765,7 @@ impl Triggers {
             display_name: name.filter(|name| !name.trim().is_empty()),
             board_type: kind,
             channel_count,
+            pins_in_order,
             gpio,
             ..BoardConfig::default()
         };
@@ -779,6 +783,7 @@ impl Triggers {
                 board.usb_path = device.usb_path;
             }
         }
+        board.pins_in_order &= board.board_type == BoardType::Ftdi;
         self.saved.update(|config| {
             if config.boards.iter().any(|board| board.board_id == id) {
                 return Err(Error::conflict(format!("Board '{id}' already exists")));
@@ -818,6 +823,8 @@ impl Triggers {
                     board.channel_count = count;
                     board.triggers.retain(|trigger| trigger.channel <= count);
                 }
+                board.pins_in_order =
+                    change.pins_in_order.unwrap_or(board.pins_in_order) && kind == BoardType::Ftdi;
                 board.startup_behavior = change.startup_behavior.unwrap_or(board.startup_behavior);
                 board.shutdown_behavior =
                     change.shutdown_behavior.unwrap_or(board.shutdown_behavior);
@@ -917,7 +924,7 @@ impl Triggers {
         links: &mut HashMap<String, Link>,
     ) -> std::result::Result<Option<String>, String> {
         let id = &board.board_id;
-        let mut channel_count = board.channel_count;
+        let mut channel_count = board.driven_channels();
         if let Some(link) = links.get_mut(id) {
             match link.turn_off() {
                 Ok(()) => return Ok(None),
@@ -1174,6 +1181,7 @@ impl Triggers {
                 _ => "Disconnected",
             },
             "channelCount": board.channel_count,
+            "pinsInOrder": board.pins_in_order,
             "usbPath": state.usb_path.as_ref().or(board.usb_path.as_ref()),
             "isPortBased": state.path_based,
             "errorMessage": state.error,
@@ -1387,7 +1395,14 @@ mod tests {
         let triggers = Arc::new(Triggers::new(&dir, true));
         triggers.set_enabled(true).await.unwrap();
         triggers
-            .add(Some("MOCK001".into()), None, BoardType::Ftdi, 8, None)
+            .add(
+                Some("MOCK001".into()),
+                None,
+                BoardType::Ftdi,
+                8,
+                false,
+                None,
+            )
             .await
             .unwrap();
         (dir, triggers)
@@ -1399,8 +1414,16 @@ mod tests {
         let mut board = mock_boards().remove(0);
         (board.id, board.serial, board.kind) = ("LCUS:1".into(), None, BoardType::Lcus);
         plug(&triggers, vec![board]);
-        let add =
-            |count| triggers.add(Some("LCUS:1".into()), None, BoardType::Unknown, count, None);
+        let add = |count| {
+            triggers.add(
+                Some("LCUS:1".into()),
+                None,
+                BoardType::Unknown,
+                count,
+                false,
+                None,
+            )
+        };
         assert!(add(16).await.is_err());
         assert!(add(8).await.is_ok());
         std::fs::remove_dir_all(dir).unwrap();
@@ -1422,6 +1445,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_wiring_of_an_ftdi_board_is_saved() {
+        let (dir, triggers) = with_board("wiring").await;
+        let saved = || {
+            let board = Triggers::new(&dir, true).board("MOCK001").unwrap();
+            (board.channel_count, board.driven_channels())
+        };
+        for (count, in_order, expected) in [
+            (Some(4), Some(true), (4, 8)),
+            (Some(2), None, (2, 8)),
+            (Some(4), Some(false), (4, 4)),
+        ] {
+            let change = BoardChange {
+                channel_count: count,
+                pins_in_order: in_order,
+                ..BoardChange::default()
+            };
+            triggers.change("MOCK001", change).await.unwrap();
+            assert_eq!(saved(), expected);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn gpio_lines_tell_the_kind() {
         let (dir, triggers) = with_board("kind").await;
         let gpio = GpioSettings {
@@ -1429,7 +1475,7 @@ mod tests {
             active_low: Some(false),
         };
         let id = triggers
-            .add(None, None, BoardType::Unknown, 8, Some(gpio))
+            .add(None, None, BoardType::Unknown, 8, false, Some(gpio))
             .await
             .unwrap();
         assert_eq!(triggers.board(&id).unwrap().board_type, BoardType::Gpio);
@@ -1444,7 +1490,7 @@ mod tests {
             active_low: Some(true),
         };
         let add = |id: Option<&str>, gpio| {
-            triggers.add(id.map(Into::into), None, BoardType::Gpio, 8, gpio)
+            triggers.add(id.map(Into::into), None, BoardType::Gpio, 8, false, gpio)
         };
         assert!(add(None, None).await.is_err());
         assert!(add(None, Some(settings(&[17, 17]))).await.is_err());

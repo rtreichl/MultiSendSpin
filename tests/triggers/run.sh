@@ -1,8 +1,9 @@
 #!/bin/bash
-# Tests the relay code against simulated USB boards, all kinds in parallel: tests/triggers/run.sh
-# Needs the images multisendspin and mss-test and a kernel with vhci_hcd, like the one of Docker Desktop.
+# Tests the relay code against simulated USB boards, all kinds in parallel: tests/triggers/run.sh [IMAGE]
+# Needs the image to test (default: multisendspin), mss-test and a kernel with vhci_hcd, like the one of Docker Desktop.
 # The server gets the same USB rights as in docker/docker-compose.yml, only the simulation is privileged.
 set -u
+image=${1:-multisendspin}
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/../.."
 root=$(pwd -W 2>/dev/null || pwd)
@@ -11,7 +12,7 @@ run() {
     clean() { docker rm -f "$name" "$name-sim" >/dev/null 2>&1; docker volume rm "$name" >/dev/null 2>&1; }
     clean
     docker run -d --init --name "$name" --network host -e WEB_PORT="$port" -e NO_COLOR=1 \
-        -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw' multisendspin >/dev/null || return 1
+        -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule 'c 189:* rmw' "$image" >/dev/null || return 1
     docker run -d --name "$name-sim" --network host --privileged -v /dev/bus/usb:/dev/bus/usb \
         -v "$name:/control" -v "$root/tests/triggers:/t:ro" \
         --entrypoint python3 mss-test -u /t/usb_sim.py "$board" "http://127.0.0.1:$port" >/dev/null || return 1
