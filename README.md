@@ -37,7 +37,7 @@ These settings go under `environment` in the compose file. Everything else is se
 |---|---|---|
 | `WEB_PORT` | `8096` | Port of the web interface |
 | `WEB_PASSWORD` | none | Password for the web interface, with any user name |
-| `TRUSTED_PROXY` | none | IPv4 address of a reverse proxy on another device. Only this device and the computer itself can then open the web interface. Needs `WEB_PASSWORD` |
+| `TRUSTED_PROXY` | none | IPv4 address of a reverse proxy on another device. Only this device and the computer itself can then open the web interface. `any` lets in every device. Needs `WEB_PASSWORD` |
 | `WEB_URL` | none | HTTPS URL of your reverse proxy to advertise to Home Assistant over MQTT |
 | `MQTT_TLS` | `true` | `false` connects to an MQTT broker on another device without encryption |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
@@ -110,7 +110,7 @@ To add a language:
 
 ## Known limits
 
-- **Local HTTP only.** Standalone Docker listens on loopback, or for one proxy with `TRUSTED_PROXY`. Use an authenticated
+- **Local HTTP only.** Standalone Docker listens on loopback, or for other devices with `TRUSTED_PROXY`. Use an authenticated
   HTTPS reverse proxy for remote access, or use Home Assistant ingress with the add-on.
 - **Line-in setup requires the Sendspin server public key.** Get it over a trusted connection and enter it before adding a source.
   Do not add a microphone.

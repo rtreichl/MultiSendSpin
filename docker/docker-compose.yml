@@ -15,7 +15,7 @@ services:
       # LOG_LEVEL: debug
       # WEB_PORT: "8096"
       # WEB_PASSWORD: "..." # asked for by the browser, with any user name
-      # TRUSTED_PROXY: "192.0.2.5" # address of an HTTPS proxy on another device, needs WEB_PASSWORD, too
+      # TRUSTED_PROXY: "192.0.2.5" # address of an HTTPS proxy on another device, or "any" for every device, needs WEB_PASSWORD, too
       # WEB_URL: "https://audio.example.net" # optional link advertised over MQTT
       # MQTT_TLS: "false" # for an MQTT broker on another device without TLS, sends its password unencrypted
       # RESET_SINKS: "false" # do not suspend and resume the sound cards at the start

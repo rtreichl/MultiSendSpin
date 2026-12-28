@@ -4,7 +4,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 image=${1:-multisendspin:latest} name=mss-image-$$ failed=0
-clean() { docker rm -f $name $name-login $name-behind $name-open >/dev/null 2>&1; docker volume rm $name >/dev/null 2>&1; }
+clean() { docker rm -f $name $name-login $name-behind $name-open $name-any >/dev/null 2>&1; docker volume rm $name >/dev/null 2>&1; }
 check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
 inside() { docker exec $name sh -c "$1"; }
 within() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
@@ -43,6 +43,9 @@ docker run -d --name $name-behind -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret -
 docker run -d --name $name-open -e MOCK_HARDWARE=true -e WEB_URL=http://audio.example.test -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
 behind=http://$(address $name-behind):8096 open=http://$(address $name-open):8096
 via="-H 'Host: audio.example.test' -H 'Origin: https://audio.example.test' -H 'X-Forwarded-Proto: https' -H 'X-Real-IP: 192.0.2.7'"
+docker run -d --name $name-any -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret -e TRUSTED_PROXY=any "$image" >/dev/null
+any=http://$(address $name-any):8096
+check "TRUSTED_PROXY=any lets in everybody with the password" within 20 inside "[ \"\$($code $any/; $code -u x:secret $any/; $code -u x:secret -X POST -H 'Origin: $any' $any/api/onboarding/reset; $code -u x:secret -X POST -H 'Origin: http://other.example.test' $any/api/onboarding/reset)\" = 401200200403 ]"
 check "a trusted proxy on another computer is asked for the password" within 20 login "[ \"\$($code $via $behind/)\" = 401 ]"
 cookie=$(login "curl -s -u x:secret $via -D - -o /dev/null $behind/" | tr -d '\r' | sed -n 's/^set-cookie: \(mss-[^;]*\);.*; Secure$/\1/Ip')
 check "and gets a Secure session cookie" test -n "$cookie"

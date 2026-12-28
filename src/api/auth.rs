@@ -13,6 +13,7 @@ use base64::prelude::{Engine, BASE64_STANDARD};
 use parking_lot::Mutex;
 
 use crate::config;
+use crate::env::ANY;
 
 /// Home Assistant forwards its users from here and demands that add-ons deny everybody else.
 const HOME_ASSISTANT: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
@@ -50,10 +51,15 @@ impl Guard {
         }
     }
 
-    /// This computer, or the proxy on another one. The latter counts only with a password.
+    /// This computer, or the proxy on another one. Only they may tell who the visitor is.
+    fn is_proxy(&self, peer: IpAddr) -> bool {
+        peer.is_loopback() || self.proxy.is_some_and(|proxy| peer == proxy)
+    }
+
+    /// Who gets as far as the password. Other computers count only if there is one.
     fn trusts(&self, peer: IpAddr) -> bool {
         peer.is_loopback()
-            || self.password.is_some() && self.proxy.is_some_and(|proxy| peer == proxy)
+            || self.password.is_some() && (self.proxy == Some(ANY) || self.is_proxy(peer))
     }
 
     fn access(&self, path: &str, peer: IpAddr, headers: &HeaderMap) -> Access {
@@ -85,7 +91,7 @@ impl Guard {
     }
 
     fn password_client(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-        if !self.trusts(peer) {
+        if !self.is_proxy(peer) {
             return peer;
         }
         headers
@@ -122,7 +128,6 @@ impl Guard {
     }
 
     fn cookie(&self, headers: &HeaderMap) -> String {
-        // Only this computer and the trusted proxy get as far as the password.
         let secure = if headers
             .get("x-forwarded-proto")
             .is_some_and(|value| value == "https")
@@ -394,6 +399,22 @@ mod tests {
         // An add-on is for Home Assistant, whatever the setting says.
         let guard = Guard::new(Some("pass:wörd".into()), true, 8096, proxy);
         assert_eq!(access(&guard, PROXY, &[login]), Access::Forbidden);
+    }
+
+    #[test]
+    fn without_the_restriction_everybody_needs_the_password() {
+        let guard = Guard::new(Some("pass:wörd".into()), false, 8096, Some(ANY));
+        let login = ("authorization", "Basic bWU6cGFzczp3w7ZyZA==");
+        assert_eq!(access(&guard, STRANGER, &[]), Access::AskForPassword);
+        let given = Access::CheckPassword("pass:wörd".into());
+        assert_eq!(access(&guard, STRANGER, &[login]), given);
+        // Anybody could invent an address here to try more passwords.
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.7"));
+        let stranger = STRANGER.parse().unwrap();
+        assert_eq!(guard.password_client(stranger, &headers), stranger);
+        let guard = Guard::new(None, false, 8096, Some(ANY));
+        assert_eq!(access(&guard, STRANGER, &[]), Access::Forbidden);
     }
 
     #[test]

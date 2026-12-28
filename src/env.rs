@@ -16,7 +16,7 @@ pub struct Env {
     pub port: u16,
     /// Optional stand-alone password. Ingress provides its own authentication.
     pub password: Option<String>,
-    /// The only other computer that may open the stand-alone web UI, or why the setting is ignored.
+    /// The only other computer that may open the stand-alone web UI, `ANY` for all, or why the setting is ignored.
     pub proxy: Result<Option<Ipv4Addr>, &'static str>,
     /// For MQTT brokers on other computers.
     pub mqtt_tls: bool,
@@ -99,6 +99,9 @@ impl Env {
     }
 }
 
+/// Stands for every other computer.
+pub const ANY: Ipv4Addr = Ipv4Addr::UNSPECIFIED;
+
 fn trusted_proxy(
     address: Option<String>,
     password: bool,
@@ -108,6 +111,9 @@ fn trusted_proxy(
     };
     if !password {
         return Err("it needs WEB_PASSWORD, too");
+    }
+    if address.trim() == "any" {
+        return Ok(Some(ANY));
     }
     let address = address.trim().parse();
     address.map(Some).map_err(|_| "it is not one IPv4 address")
@@ -134,6 +140,8 @@ mod tests {
         assert_eq!(proxy("192.0.2.5", true), Ok(Some(address)));
         assert_eq!(proxy(" 192.0.2.5 ", true), Ok(Some(address)));
         assert!(proxy("192.0.2.5", false).is_err());
+        assert_eq!(proxy("any", true), Ok(Some(ANY)));
+        assert!(proxy("any", false).is_err());
         for wrong in [
             "proxy.example",
             "192.0.2.0/24",

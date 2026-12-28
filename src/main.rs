@@ -61,6 +61,9 @@ async fn main() {
     );
 
     match env.proxy {
+        Ok(Some(env::ANY)) => {
+            tracing::info!("The web UI lets in every device that has the password")
+        }
         Ok(Some(proxy)) => tracing::info!("The web UI also lets in the proxy {proxy}"),
         Ok(None) => {}
         Err(reason) => tracing::warn!("TRUSTED_PROXY is ignored: {reason}"),

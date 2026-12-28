@@ -105,8 +105,8 @@ when Music Assistant replaces its key, choose **Set server key** and enter the k
 
 **Add-on:** open the web interface in Home Assistant, there is nothing to set up.
 
-**Docker:** the web interface opens only on the computer itself. For your phone and other devices you need a reverse proxy with
-HTTPS, such as nginx, Caddy or Nginx Proxy Manager.
+**Docker:** the web interface opens only on the computer itself. For your phone and other devices, the safest way
+is a reverse proxy with HTTPS, such as nginx, Caddy or Nginx Proxy Manager.
 
 **No screen on that computer, or the proxy does not work?** Run this on your own computer, with your user and the address of the
 other one. While it runs, `http://localhost:8096` opens the web interface there:
@@ -114,6 +114,10 @@ other one. While it runs, `http://localhost:8096` opens the web interface there:
 ```bash
 ssh -L 8096:127.0.0.1:8096 USER@ADDRESS
 ```
+
+**Without a proxy:** set `WEB_PASSWORD` and `TRUSTED_PROXY: "any"` in the compose file and run `docker compose up -d`. Every device
+in your network can then open `http://ADDRESS:8096` with the password. The password is not encrypted, so use it nowhere else, and do
+not make the port reachable from the internet.
 
 **With a proxy:**
 
