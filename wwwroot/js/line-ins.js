@@ -98,8 +98,9 @@
                 text.className = 'me-auto text-break';
                 text.textContent = `${source.name}: ${serverText(source.status)}`;
                 row.append(text, chooser(source), autoStart(source));
-                if (source.unknownServer) row.append(button(t('line_in.trust'), 'warning', () => {
-                    if (confirm(t('line_in.trust_confirm', { name: source.name }))) return request(`/${source.id}`, 'PUT', { trustServer: true });
+                row.append(button(t('line_in.trust'), source.unknownServer ? 'warning' : 'outline-secondary', () => {
+                    const serverId = prompt(t('line_in.trust_confirm', { name: source.name }))?.trim();
+                    if (serverId) return request(`/${source.id}`, 'PUT', { serverId });
                 }));
                 row.append(button(t('common.delete'), 'outline-danger', () => {
                     if (confirm(t('line_in.delete_confirm', { name: source.name }))) return request(`/${source.id}`, 'DELETE');
@@ -120,6 +121,7 @@
                 name: document.getElementById('line-in-name').value.trim(),
                 device: device.value,
                 server: document.getElementById('line-in-server').value.trim() || null,
+                serverId: document.getElementById('line-in-server-id').value.trim(),
                 autoStart: document.getElementById('line-in-auto').checked
             });
             form.reset();

@@ -1548,6 +1548,14 @@ async function showPlayerStats(name) {
 
     // Check if player is playing to show receiving format
     const isPlaying = player.state === 'Playing' || player.state === 'Buffering';
+    let artworkUrl;
+    if (player.currentTrack?.artworkUrl) {
+        try {
+            const url = new URL(player.currentTrack.artworkUrl, document.baseURI);
+            if (url.protocol === 'https:' || url.protocol === 'http:') artworkUrl = url.href;
+        } catch { /* Invalid artwork URLs have no preview. */ }
+    }
+    const playerId = escapeJsAttr(name);
 
     body.innerHTML = `
         <div class="row">
@@ -1581,11 +1589,11 @@ async function showPlayerStats(name) {
         <div class="now-playing-section mt-3 p-3 bg-body-tertiary rounded">
             <h6 class="text-muted text-uppercase small mb-2"><i class="fas fa-music me-1"></i>${th('details.now_playing')}</h6>
             <div class="d-flex align-items-center">
-                ${player.currentTrack.artworkUrl ? `<img src="${escapeHtml(player.currentTrack.artworkUrl)}" class="rounded me-3" style="width: 60px; height: 60px; object-fit: cover;" alt="${th('details.album_art')}">` : ''}
+                ${artworkUrl ? `<img src="${escapeAttr(artworkUrl)}" class="rounded me-3" style="width: 60px; height: 60px; object-fit: cover;" alt="${th('details.album_art')}">` : ''}
                 <div>
-                    <div class="fw-semibold track-title" title="${escapeHtml(player.currentTrack.title)}">${escapeHtml(player.currentTrack.title)}</div>
-                    ${player.currentTrack.artist ? `<div class="text-muted small track-artist" title="${escapeHtml(player.currentTrack.artist)}">${escapeHtml(player.currentTrack.artist)}</div>` : ''}
-                    ${player.currentTrack.album ? `<div class="text-muted small track-album" title="${escapeHtml(player.currentTrack.album)}">${escapeHtml(player.currentTrack.album)}</div>` : ''}
+                    <div class="fw-semibold track-title" title="${escapeAttr(player.currentTrack.title)}">${escapeHtml(player.currentTrack.title)}</div>
+                    ${player.currentTrack.artist ? `<div class="text-muted small track-artist" title="${escapeAttr(player.currentTrack.artist)}">${escapeHtml(player.currentTrack.artist)}</div>` : ''}
+                    ${player.currentTrack.album ? `<div class="text-muted small track-album" title="${escapeAttr(player.currentTrack.album)}">${escapeHtml(player.currentTrack.album)}</div>` : ''}
                 </div>
             </div>
         </div>
@@ -1596,17 +1604,17 @@ async function showPlayerStats(name) {
             ${th('details.output_delay_text')}
         </p>
         <div class="delay-control d-flex align-items-center gap-2 flex-wrap">
-            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', -10)" title="${th('details.delay_less')}">
+            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${playerId}', -10)" title="${th('details.delay_less')}">
                 <i class="fas fa-minus"></i>
             </button>
             <div class="input-group input-group-sm delay-input-group">
                 <input type="number" class="form-control text-center" id="delayInput" aria-label="${th('details.output_delay_label')}"
                     value="${player.delayMs}" min="0" max="5000" step="10"
-                    onchange="setDelay('${escapeJsString(name)}', this.value)"
-                    onkeydown="if(event.key==='Enter'){setDelay('${escapeJsString(name)}', this.value); event.preventDefault();}">
+                    onchange="setDelay('${playerId}', this.value)"
+                    onkeydown="if(event.key==='Enter'){setDelay('${playerId}', this.value); event.preventDefault();}">
                 <span class="input-group-text">ms</span>
             </div>
-            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${escapeJsString(name)}', 10)" title="${th('details.delay_more')}">
+            <button class="btn btn-outline-secondary btn-sm" onclick="adjustDelay('${playerId}', 10)" title="${th('details.delay_more')}">
                 <i class="fas fa-plus"></i>
             </button>
             <small class="text-muted">${th('details.output_delay_range')}</small>

@@ -31,12 +31,12 @@ async fn inputs(State(app): Shared) -> Result<Json<Vec<Source>>> {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct NewLineIn {
     name: String,
     device: String,
     server: Option<String>,
-    #[serde(rename = "autoStart")]
+    server_id: String,
     auto_start: bool,
 }
 
@@ -47,6 +47,7 @@ async fn add(State(app): Shared, Body(new): Body<NewLineIn>) -> Result<Json<Valu
             &new.name,
             &new.device,
             new.server.as_deref(),
+            &new.server_id,
             new.auto_start,
         )
         .await?;

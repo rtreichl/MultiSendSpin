@@ -256,34 +256,60 @@ async fn connect(job: &Job, controls: Controls) -> Result<(ProtocolClient, Strin
             format: None,
         })
         .build();
-    connect_any(&builder, &job.servers, |_, _| true).await
+    connect_any(&builder, &job.servers, |_| true)
+        .await
+        .map_err(|error| error.details.into())
+}
+
+#[derive(Debug)]
+pub struct ConnectFailure {
+    pub details: String,
+    pub unknown_server: bool,
+}
+
+impl ConnectFailure {
+    fn record(last: &mut Option<Self>, details: String, unknown_server: bool) {
+        // A rejected identity doesn't tell us who was at an address that failed to answer.
+        if !unknown_server || last.as_ref().is_none_or(|error| error.unknown_server) {
+            *last = Some(Self {
+                details,
+                unknown_server,
+            });
+        }
+    }
 }
 
 /// Tries the addresses in order and returns the one that answered. `accept` gets the key of the
-/// server, which the connection has verified, and its address.
+/// server, which the connection has verified.
 pub async fn connect_any(
     builder: &ProtocolClientBuilder,
     servers: &[String],
-    mut accept: impl FnMut(&str, &str) -> bool,
-) -> Result<(ProtocolClient, String)> {
-    let mut last_error = "No server address.".into();
+    accept: impl Fn(&str) -> bool,
+) -> std::result::Result<(ProtocolClient, String), ConnectFailure> {
+    let mut last_error = None;
     for server in servers {
-        match tokio::time::timeout(CONNECT_TIMEOUT, builder.clone().connect(server.as_str())).await
-        {
-            Ok(Ok(client)) if accept(client.server_id(), server) => {
-                return Ok((client, server.clone()));
-            }
-            Ok(Ok(client)) => {
-                let goodbye = client.split().guard;
-                let goodbye = goodbye.disconnect(GoodbyeReason::AnotherServer);
-                let _ = tokio::time::timeout(CONNECT_TIMEOUT, goodbye).await;
-                last_error = format!("{server} is another server.");
-            }
-            Ok(Err(error)) => last_error = format!("{server}: {error}."),
-            Err(_) => last_error = format!("{server} does not answer."),
-        }
+        let (details, unknown_server) =
+            match tokio::time::timeout(CONNECT_TIMEOUT, builder.clone().connect(server.as_str()))
+                .await
+            {
+                Ok(Ok(client)) if accept(client.server_id()) => {
+                    return Ok((client, server.clone()));
+                }
+                Ok(Ok(client)) => {
+                    let goodbye = client.split().guard;
+                    let goodbye = goodbye.disconnect(GoodbyeReason::AnotherServer);
+                    let _ = tokio::time::timeout(CONNECT_TIMEOUT, goodbye).await;
+                    (format!("{server} is another server."), true)
+                }
+                Ok(Err(error)) => (format!("{server}: {error}."), false),
+                Err(_) => (format!("{server} does not answer."), false),
+            };
+        ConnectFailure::record(&mut last_error, details, unknown_server);
     }
-    Err(last_error.into())
+    Err(last_error.unwrap_or_else(|| ConnectFailure {
+        details: "No server address.".into(),
+        unknown_server: false,
+    }))
 }
 
 struct ControlDelivery {
@@ -562,6 +588,32 @@ fn find_sink(name: &str) -> Result<cpal::Device> {
 mod tests {
     use super::*;
     use crate::config::PlayerConfig;
+
+    #[test]
+    fn an_unknown_server_does_not_hide_an_unreachable_candidate() {
+        let wrong_key = ("unknown server".to_string(), true);
+        let unreachable = ("unreachable candidate".to_string(), false);
+        for attempts in [
+            [wrong_key.clone(), unreachable.clone()],
+            [unreachable.clone(), wrong_key.clone()],
+            [wrong_key.clone(), wrong_key.clone()],
+        ] {
+            let mut last = None;
+            let expected = if attempts.iter().all(|(_, unknown)| *unknown) {
+                &wrong_key
+            } else {
+                &unreachable
+            };
+            for (details, unknown) in attempts {
+                ConnectFailure::record(&mut last, details, unknown);
+            }
+            let error = last.unwrap();
+            assert_eq!(
+                (&error.details, error.unknown_server),
+                (&expected.0, expected.1)
+            );
+        }
+    }
 
     #[test]
     fn a_failed_control_update_is_retried_without_another_local_change() {

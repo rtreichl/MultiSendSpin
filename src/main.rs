@@ -60,9 +60,23 @@ async fn main() {
         env.config_dir.display()
     );
 
+    match env.proxy {
+        Ok(Some(env::ANY)) => {
+            tracing::info!("The web UI lets in every device that has the password")
+        }
+        Ok(Some(proxy)) => tracing::info!("The web UI also lets in the proxy {proxy}"),
+        Ok(None) => {}
+        Err(reason) => tracing::warn!("TRUSTED_PROXY is ignored: {reason}"),
+    }
+    let web_url = std::env::var("WEB_URL").unwrap_or_default();
+    if !env.haos && !web_url.is_empty() && env.public_web_url().is_none() {
+        tracing::warn!("WEB_URL is ignored: it has to start with https://");
+    }
+
     let port = env.port;
+    let address = env.web_address();
     let app = Arc::new(App::new(env, logs));
-    let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+    let listener = match tokio::net::TcpListener::bind((address, port)).await {
         Ok(listener) => listener,
         Err(error) => {
             tracing::error!("Port {port} is not available: {error}");

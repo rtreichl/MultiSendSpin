@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
 use parking_lot::Mutex;
 use sendspin::protocol::messages::{
     Activity, GoodbyeReason, Message, ServerActivate, Signal, SourceCommandType, SourceFormat,
@@ -66,17 +67,18 @@ pub struct LineIns {
 
 /// What an input can be changed to. Missing values stay as they are.
 #[derive(Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Change {
     pub device: Option<String>,
     pub auto_start: Option<bool>,
-    /// Accept the server that answers next, whatever its key is.
+    pub server_id: Option<String>,
+    /// Older clients send this when asking to change the server pin.
     pub trust_server: bool,
 }
 
 impl LineIns {
     pub fn new(dir: &std::path::Path) -> Self {
-        let saved = YamlFile::<Vec<LineInConfig>>::load(dir, "line-ins.yaml");
+        let saved = YamlFile::<Vec<LineInConfig>>::load_private(dir, "line-ins.yaml");
         if saved.read(|entries| config::normalize_line_ins(&mut entries.clone())) {
             if let Err(error) = saved.update(|entries| config::normalize_line_ins(entries)) {
                 tracing::error!("{error}");
@@ -135,9 +137,11 @@ impl LineIns {
         name: &str,
         device: &str,
         server: Option<&str>,
+        server_id: &str,
         auto_start: bool,
     ) -> Result<()> {
         let (name, server) = valid(name, server)?;
+        let server_id = server_key(server_id)?;
         let input = &input(app, device).await?;
         let entry = LineInConfig {
             identity_id: config::new_id(),
@@ -145,7 +149,7 @@ impl LineIns {
             device: device.into(),
             identifiers: identity(input),
             server,
-            server_id: None,
+            server_id: Some(server_id),
             auto_start,
         };
         let mut running = self.running.lock().await;
@@ -163,6 +167,13 @@ impl LineIns {
 
     /// Keeps the identity, so Music Assistant does not have to allow the input again.
     pub async fn change(&self, app: &Arc<App>, id: &str, change: Change) -> Result<()> {
+        // A legacy trust request still needs an explicit key.
+        let server_id = change
+            .server_id
+            .as_deref()
+            .or(change.trust_server.then_some(""))
+            .map(server_key)
+            .transpose()?;
         let input = match &change.device {
             Some(device) => Some(input(app, device).await),
             None => None,
@@ -190,8 +201,8 @@ impl LineIns {
                 entry.device = input.id;
             }
             entry.auto_start = change.auto_start.unwrap_or(entry.auto_start);
-            if change.trust_server {
-                entry.server_id = None;
+            if let Some(server_id) = server_id {
+                entry.server_id = Some(server_id);
             }
         });
         let entry = self.saved.read(|entries| entries[index].clone());
@@ -256,6 +267,19 @@ fn is_taken(entries: &[LineInConfig], name: &str, input: &Source) -> bool {
     entries
         .iter()
         .any(|entry| is_input(entry, input) || entry.name.to_lowercase() == name.to_lowercase())
+}
+
+fn server_key(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.len() == 43
+        && BASE64_URL_SAFE_NO_PAD
+            .decode(text)
+            .is_ok_and(|key| key.len() == 32)
+    {
+        Ok(text.into())
+    } else {
+        Err(Error::bad_request("Enter the Sendspin server public key."))
+    }
 }
 
 /// The present input that belongs to a saved one.
@@ -341,6 +365,12 @@ async fn session(
     status: &Status,
     stop: &mut oneshot::Receiver<StopReason>,
 ) -> std::result::Result<(), Failure> {
+    let Some(server_id) = entry.server_id.clone() else {
+        return Err(Failure(
+            UNKNOWN_SERVER,
+            "Enter the Sendspin server public key.".into(),
+        ));
+    };
     require_input(app, entry).await?;
     if *status.lock() != NO_CONNECTION {
         *status.lock() = CONNECTING;
@@ -382,30 +412,24 @@ async fn session(
             name: None,
         })
         .build();
-    let mut stranger = false;
-    let accept = |key: &str, _: &str| {
-        let known = entry.server_id.as_deref().is_none_or(|known| known == key);
-        stranger |= !known;
-        known
-    };
     let connect = async {
         let servers = match &entry.server {
             Some(server) => vec![server.clone()],
             None => app.discovery.servers().await,
         };
-        session::connect_any(&builder, &servers, accept).await
+        session::connect_any(&builder, &servers, |key| server_id == key).await
     };
     let client = tokio::select! {
-        connected = connect => connected.map_err(|error| error.to_string()),
+        connected = connect => connected,
         _ = &mut *stop => return Ok(()),
     };
     let (client, server) = client.map_err(|error| {
-        let shown = if stranger {
+        let shown = if error.unknown_server {
             UNKNOWN_SERVER
         } else {
             NO_CONNECTION
         };
-        Failure(shown, error)
+        Failure(shown, error.details)
     })?;
     tracing::info!("Line-in '{}' connected to {server}", entry.name);
 
@@ -430,10 +454,6 @@ async fn session(
             (false, true) if !playing => WAITING,
             (false, true) => READY,
         };
-        if allowed && entry.server_id.is_none() {
-            entry.server_id = Some(conn.server_id.clone());
-            remember(app, entry);
-        }
         let step = tokio::select! {
             // Audio comes last, so that nothing is sent after the end was asked for.
             biased;
@@ -598,6 +618,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::devices::Identifiers;
 
+    const SERVER_KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
+
     pub(crate) fn mock_app() -> (std::path::PathBuf, Arc<App>) {
         let dir = std::env::temp_dir().join(format!("mss-line-in-{}", config::new_id()));
         let env = crate::env::Env {
@@ -608,6 +630,8 @@ pub(crate) mod tests {
             web_root: dir.clone(),
             port: 0,
             password: None,
+            proxy: Ok(None),
+            mqtt_tls: true,
             log_level: "info",
             version: String::new(),
             build: String::new(),
@@ -616,11 +640,64 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_line_in_cannot_start_without_an_explicit_server_key() {
+        let (dir, app) = mock_app();
+        let lines = &app.line_ins;
+        let error = lines
+            .add(&app, "Vinyl", MOCK_INPUT, None, "", true)
+            .await
+            .unwrap_err();
+        assert_eq!(error.status.as_u16(), 400);
+        assert!(lines.saved.read(Vec::is_empty));
+
+        let mut restored = entry("Vinyl", MOCK_INPUT);
+        restored.auto_start = true;
+        let status = Status::new(Mutex::new(CONNECTING));
+        let (_stop, mut shutdown) = oneshot::channel();
+        let result = session(&app, &mut restored, &status, &mut shutdown).await;
+        assert!(matches!(result, Err(Failure(UNKNOWN_SERVER, _))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn legacy_trust_requests_never_clear_the_pinned_server_key() {
+        let (dir, app) = mock_app();
+        let lines = &app.line_ins;
+        lines
+            .add(&app, "Vinyl", MOCK_INPUT, None, SERVER_KEY, false)
+            .await
+            .unwrap();
+        let saved = || lines.saved.read(|entries| entries[0].clone());
+        let id = saved().identity_id;
+        let legacy =
+            serde_json::from_value(json!({"trustServer": true, "autoStart": true})).unwrap();
+        let error = lines.change(&app, &id, legacy).await.unwrap_err();
+        assert_eq!(error.status.as_u16(), 400);
+        assert_eq!(error.message, "Enter the Sendspin server public key.");
+        assert_eq!(saved().server_id.as_deref(), Some(SERVER_KEY));
+        assert!(!saved().auto_start);
+
+        let ordinary =
+            serde_json::from_value(json!({"trustServer": false, "autoStart": true})).unwrap();
+        lines.change(&app, &id, ordinary).await.unwrap();
+        assert!(saved().auto_start);
+        assert_eq!(saved().server_id.as_deref(), Some(SERVER_KEY));
+
+        let key = BASE64_URL_SAFE_NO_PAD.encode([2; 32]);
+        let explicit =
+            serde_json::from_value(json!({"trustServer": true, "serverId": key})).unwrap();
+        lines.change(&app, &id, explicit).await.unwrap();
+        assert_eq!(saved().server_id.as_deref(), Some(key.as_str()));
+        lines.stop().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn an_input_added_during_the_start_runs_once() {
         let (dir, app) = mock_app();
         let lines = &app.line_ins;
         lines
-            .add(&app, "Vinyl", MOCK_INPUT, None, false)
+            .add(&app, "Vinyl", MOCK_INPUT, None, SERVER_KEY, false)
             .await
             .unwrap();
         let status = || async {
@@ -639,7 +716,7 @@ pub(crate) mod tests {
         let (dir, app) = mock_app();
         let lines = &app.line_ins;
         lines
-            .add(&app, "Vinyl", MOCK_INPUT, None, false)
+            .add(&app, "Vinyl", MOCK_INPUT, None, SERVER_KEY, false)
             .await
             .unwrap();
         let first = || lines.saved.read(|entries| entries[0].clone());
@@ -681,11 +758,14 @@ pub(crate) mod tests {
             (&json!(true), &json!(false))
         );
         let trust = Change {
-            trust_server: true,
+            server_id: Some(SERVER_KEY.into()),
             ..Change::default()
         };
         lines.change(&app, &id, trust).await.unwrap();
-        assert_eq!((first().server_id, first().auto_start), (None, true));
+        assert_eq!(
+            (first().server_id.as_deref(), first().auto_start),
+            (Some(SERVER_KEY), true)
+        );
         assert_eq!(lines.running.lock().await.len(), 2);
         lines.stop().await;
         std::fs::remove_dir_all(dir).unwrap();

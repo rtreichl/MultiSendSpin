@@ -188,7 +188,8 @@ async def main():
 
     _, devices = await asyncio.to_thread(api, "GET", "/devices")
     check(sorted(d["id"] for d in devices) == [line.name, other.name], "monitors are not offered")
-    entry = {"name": "Plattenspieler", "device": line.name, "server": "ws://127.0.0.1:8927/sendspin"}
+    entry = {"name": "Plattenspieler", "device": line.name, "server": "ws://127.0.0.1:8927/sendspin",
+             "serverId": server.identity.peer_id}
     answer = await asyncio.to_thread(api, "POST", "", entry)
     check(answer == (200, {"success": True}), "line-in added")
 

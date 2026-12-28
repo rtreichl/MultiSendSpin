@@ -62,7 +62,7 @@ impl App {
         if let Err(error) = std::fs::create_dir_all(&dir) {
             tracing::error!("{} cannot be created: {error}", dir.display());
         }
-        let saved_players = YamlFile::<SavedPlayers>::load(&dir, "players.yaml");
+        let saved_players = YamlFile::<SavedPlayers>::load_private(&dir, "players.yaml");
         if saved_players.read(|players| config::normalize(&mut players.clone())) {
             if let Err(error) = saved_players.update(config::normalize) {
                 tracing::error!("{error}");

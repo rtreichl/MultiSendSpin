@@ -22,8 +22,14 @@ Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 ## Set up with Docker
 
 Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its own and run `docker compose up -d`.
-Then open `http://HOST:8096` and follow the wizard. The program starts again with the computer. Its settings are in
+On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. If it has no screen, use
+[an SSH tunnel](docs/guide.md#open-it-from-other-devices). The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
+
+For access from other devices, use an HTTPS reverse proxy. If it runs on the same host, point it at `http://127.0.0.1:8096`.
+If it runs on another device, set `TRUSTED_PROXY` and `WEB_PASSWORD`. The guide explains
+[what the proxy has to pass on](docs/guide.md#open-it-from-other-devices). A plain Docker port mapping cannot reach the
+container's loopback interface.
 
 These settings go under `environment` in the compose file. Everything else is set in the web interface.
 
@@ -31,6 +37,9 @@ These settings go under `environment` in the compose file. Everything else is se
 |---|---|---|
 | `WEB_PORT` | `8096` | Port of the web interface |
 | `WEB_PASSWORD` | none | Password for the web interface, with any user name |
+| `TRUSTED_PROXY` | none | IPv4 address of a reverse proxy on another device. Only this device and the computer itself can then open the web interface. `any` lets in every device. Needs `WEB_PASSWORD` |
+| `WEB_URL` | none | HTTPS URL of your reverse proxy to advertise to Home Assistant over MQTT |
+| `MQTT_TLS` | `true` | `false` connects to an MQTT broker on another device without encryption |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 | `RESET_SINKS` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. `false` switches it off |
 | `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds in steps of 5. Only counts until you change the buffer in the web interface |
@@ -45,14 +54,16 @@ To update by hand, run `docker compose pull && docker compose up -d`.
 
 ## Home Assistant add-on
 
-Add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store and install MultiSendSpin. Its
+[![Add the MultiSendSpin repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Frtreichl%2FMultiSendSpin)
+
+Press the button, or add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store. Then install MultiSendSpin. Its
 documentation is in [addon/DOCS.md](addon/DOCS.md).
 
 ## Overview page
 
 **Overview** shows how everything is connected: the program, sound cards and relay boards, outputs with their
 channels and players, relays or GPIO pins, and the amplifiers. Green is in use, dashed red is missing. Select a box to
-change it. `http://HOST:8096/#setup` opens the page directly.
+change it. Add `#setup` to the web interface URL to open the page directly.
 
 ![Overview page with sound cards, zones, relays and amplifiers](docs/images/overview.png)
 
@@ -63,7 +74,7 @@ not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its M
 
 | Entity | Meaning |
 |---|---|
-| Link on the device page | Opens this web interface. Needs `network_mode: host`, as in the compose file, otherwise it has the address of the container. Not for the add-on, which is in the sidebar |
+| Link on the device page | Opens the HTTPS URL set in `WEB_URL`. For the add-on, open the Home Assistant sidebar |
 | Running, Version | Whether the program runs, and which version |
 | Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
 | Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
@@ -79,9 +90,13 @@ Home Assistant, the container needs access to Docker: remove the `#` before `/va
 without music. If the new version does not work, the old one comes back and **Update** says why in `message`. The container
 `multisendspin-update` does this and removes itself afterwards. If the power fails meanwhile, it goes on after the restart.
 
-Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
-not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text. Use a user of its own for it. If the
-address or port of the broker changes, the password has to be entered again, so that nobody can have it sent elsewhere.
+Everybody who can write to the broker's command topics can restart, update and switch relays. Use a dedicated broker user
+and restrict those topics to trusted clients. Remote brokers require TLS with a certificate valid for the configured host.
+Use the broker's TLS port (usually `8883`). For a private CA, mount its PEM certificate and set `SSL_CERT_FILE` to that path
+inside the container. `localhost` and literal loopback addresses continue to use local TCP. If your broker has no TLS,
+`MQTT_TLS: "false"` in the compose file connects without it. **Anybody who can listen in your network can then read the
+password of the broker and send commands.** The password is stored in the
+private `mss-config/mqtt.yaml` file. Enter it again when the broker address or port changes.
 
 ## Languages
 
@@ -97,15 +112,14 @@ To add a language:
 
 ## Known limits
 
-- **No password by default.** Everybody in your network can use the web interface and its API, and switch relays with it.
-  Set `WEB_PASSWORD` in the compose file to change that. It travels unencrypted, so choose one that you use nowhere else.
-- **Unverified first contact.** Connections are encrypted, but the library cannot pair with a PIN yet. Somebody in your
-  network could pretend to be Music Assistant when you add a line-in. Afterwards a line-in only accepts that same server.
+- **Local HTTP only.** Standalone Docker listens on loopback, or for other devices with `TRUSTED_PROXY`. Use an authenticated
+  HTTPS reverse proxy for remote access, or use Home Assistant ingress with the add-on.
+- **Line-in setup requires the Sendspin server public key.** Get it over a trusted connection and enter it before adding a source.
   Do not add a microphone.
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
   loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
-- Not supported: volume buttons on USB devices, players as MQTT entities (use Music Assistant for them), MQTT with TLS.
+- Not supported: volume buttons on USB devices and players as MQTT entities (use Music Assistant for them).
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
   Only simulated: HID, Modbus, LCUS and GPIO relays, line-in and the add-on.
 
@@ -122,7 +136,7 @@ bash tests/addon.sh                                        # as a Home Assistant
 bash tests/audio/recovery.sh && bash tests/audio/zones.sh  # unplugging, crashes, zones
 bash tests/audio/line_in.sh                                # run it alone, it measures time (about a minute)
 bash tests/triggers/run.sh                                 # relay boards on a simulated USB bus
-docker run --rm -e MOCK_HARDWARE=true -p 8096:8096 multisendspin # web interface without sound cards
+docker run --rm -e MOCK_HARDWARE=true --network host multisendspin # local web interface without sound cards
 ```
 
 To publish a version, set it in `Cargo.toml`, `Cargo.lock` and `addon/config.yaml` and push a tag such as `v0.2.0`.

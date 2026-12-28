@@ -6,6 +6,7 @@ For everybody who has MultiSendSpin running and wants music in several rooms. To
 - [Set up the rooms](#set-up-the-rooms)
 - [Switch amplifiers](#switch-amplifiers)
 - [Play a turntable or another line-in](#play-a-turntable-or-another-line-in)
+- [Open it from other devices](#open-it-from-other-devices)
 - [When something does not work](#when-something-does-not-work)
 - [Back up and restore](#back-up-and-restore)
 
@@ -68,12 +69,81 @@ A relay can turn on an amplifier when music starts in its room, and off again af
 
 ## Play a turntable or another line-in
 
-1. On the **Players** page, open **Line-in sources** and add the input. If it is missing, choose a profile with an input
-   under **Settings → Sound cards**.
+1. On the **Players** page, open **Line-in sources** and add the input with the Sendspin server's public key. If the input
+   is missing, choose a profile with an input under **Settings → Sound cards**.
 2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
 
-**Do not add a microphone.** Nobody checks who answers when you add an input, so somebody in your network could pretend to
-be Music Assistant and listen. Afterwards the input only accepts that same server.
+Obtain the key on the trusted Music Assistant host, where the Sendspin endpoint is reachable on loopback. For a container,
+run this in the Music Assistant container with its Python environment. Use the local Sendspin port if it differs from 8927.
+
+```python
+import asyncio
+from aiohttp import ClientSession
+from aiosendspin.noise import Identity
+
+async def main():
+    async with ClientSession() as session:
+        async with session.ws_connect("ws://127.0.0.1:8927/sendspin") as socket:
+            await socket.send_json({"type": "client/init", "payload": {
+                "client_id": Identity.generate().peer_id,
+                "version": 1,
+                "suite": "25519_ChaChaPoly_SHA256",
+            }})
+            reply = await socket.receive_json(timeout=5)
+            if reply["type"] != "server/init":
+                raise RuntimeError("The server did not return its public key")
+            print(reply["payload"]["server_id"])
+
+asyncio.run(main())
+```
+
+Paste only the printed public key. Existing inputs with a saved key keep working. For an input that has no saved key, or
+when Music Assistant replaces its key, choose **Set server key** and enter the key from the trusted host again.
+**Do not add a microphone.**
+
+## Open it from other devices
+
+**Add-on:** open the web interface in Home Assistant, there is nothing to set up.
+
+**Docker:** the web interface opens only on the computer itself. For your phone and other devices, the safest way
+is a reverse proxy with HTTPS, such as nginx, Caddy or Nginx Proxy Manager.
+
+**No screen on that computer, or the proxy does not work?** Run this on your own computer, with your user and the address of the
+other one. While it runs, `http://localhost:8096` opens the web interface there:
+
+```bash
+ssh -L 8096:127.0.0.1:8096 USER@ADDRESS
+```
+
+**Without a proxy:** set `WEB_PASSWORD` and `TRUSTED_PROXY: "any"` in the compose file and run `docker compose up -d`. Every device
+in your network can then open `http://ADDRESS:8096` with the password. The password is not encrypted, so use it nowhere else, and do
+not make the port reachable from the internet.
+
+**With a proxy:**
+
+1. Set `WEB_PASSWORD` in the compose file.
+2. If the proxy runs on another device, add its address, and nobody else gets in:
+
+   ```yaml
+   TRUSTED_PROXY: "192.0.2.5" # the address of the device with the proxy
+   ```
+
+3. Run `docker compose up -d`.
+4. Point the proxy at `http://127.0.0.1:8096`, or from another device at `http://ADDRESS:8096`. It has to
+
+   - pass on WebSockets,
+   - keep the `Host` that the browser sends, with its port if that is not 443,
+   - set `X-Forwarded-Proto` to `https` and `X-Real-IP` to the address of the visitor, whatever the visitor sends.
+
+5. For the link on the device page in Home Assistant, set `WEB_URL` to the HTTPS address of the proxy.
+
+- Between the proxy and this computer, the password of the web interface is not encrypted. Do this only in a network you trust.
+- The health check `/api/health`, which also tells the version, answers everybody in the network when `TRUSTED_PROXY` is set.
+
+**Coming from version 0.2.4 or earlier?** Those opened for the whole network and connected to MQTT brokers without TLS. Before you
+install a newer version, also from Home Assistant, put `TRUSTED_PROXY`, and `MQTT_TLS: "false"` if your broker has no TLS, into the
+compose file and run `docker compose up -d`. An update keeps these settings. Without them, the web interface and MQTT stay
+closed afterwards, while music and relays go on.
 
 ## When something does not work
 
@@ -96,6 +166,9 @@ answer.
 | The relay board is not found | Another program or container uses it, or Docker does not pass it on | Stop the other program, for example the C# version. Then compare your compose file with the current one |
 | One room is late | Its amplifier or speakers take time | Raise **Delay of the amp** for it |
 | The sound stutters | The computer or the Wi-Fi is too slow | Choose FLAC with 48 kHz as the audio format |
+| The web interface does not open from another device | Only the computer itself and `TRUSTED_PROXY` are let in | See [Open it from other devices](#open-it-from-other-devices). `docker logs multisendspin` names the address that was refused |
+| The page opens through the proxy, but changes fail or the badge at the top says **Delayed** | The proxy does not pass on WebSockets, `Host` or `X-Forwarded-Proto` | Compare its settings with [this list](#open-it-from-other-devices) |
+| MQTT does not connect to a broker on another device | The broker has no TLS, or its certificate is not trusted | Use its TLS port, usually 8883. Or set `MQTT_TLS: "false"`, see the [README](../README.md#home-assistant-over-mqtt) |
 | Nothing appears in Home Assistant | Its MQTT integration uses another broker | Enter the same address under **Settings → Home Assistant (MQTT)**, as an IP address |
 
 Still stuck? **Help → Diagnostics** downloads a report, and **Help → Logs** shows what happens right now. With Docker,
@@ -110,8 +183,15 @@ Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/i
 **Docker:** all settings are in the folder `mss-config` next to the compose file. In that folder's parent:
 
 ```bash
-sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
-sudo chmod 600 mss-backup.tar.gz
+sudo sh -eu -c '
+  archive=$(mktemp ./mss-backup.XXXXXXXX.tar.gz)
+  if tar czf "$archive" mss-config docker-compose.yml; then
+    printf "%s\n" "$archive"
+  else
+    rm -f -- "$archive"
+    exit 1
+  fi
+'
 ```
 
 To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup.
@@ -120,7 +200,7 @@ If there is still a folder `mss-config.old` from an earlier time, delete it befo
 ```bash
 docker compose down
 sudo mv mss-config mss-config.old
-sudo tar xzf mss-backup.tar.gz
+sudo tar xzf ./mss-backup.ABC12345.tar.gz # use the archive name printed above
 docker compose up -d
 ```
 

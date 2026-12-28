@@ -11,9 +11,3 @@ configuration:
       around a kernel bug where a card accepts audio but plays nothing until it
       is cycled. If a card goes silent later, restarting the add-on cycles it
       again. Leave this on unless it causes trouble.
-  password:
-    name: Password
-    description: >-
-      Lets other devices in your network open the web interface without Home
-      Assistant. They need this password, with any user name. Leave it empty to
-      allow Home Assistant only.

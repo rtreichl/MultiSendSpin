@@ -52,14 +52,17 @@ async def main():
     # Nothing plays, but the sound card adds an offset.
     vinyl.gain, vinyl.offset = 0, 900
     server = await serve()
-    entry = {"name": "Plattenspieler", "device": vinyl.name, "server": "ws://127.0.0.1:8927/sendspin", "autoStart": True}
+    entry = {"name": "Plattenspieler", "device": vinyl.name, "server": "ws://127.0.0.1:8927/sendspin",
+             "serverId": Identity.generate().peer_id, "autoStart": True}
     check((await asyncio.to_thread(api, "POST", "", entry))[0] == 200, "line-in added")
+    await until(15, "first server rejected when its key does not match", status("Unknown server"))
+    [line] = [entry["id"] for entry in (await asyncio.to_thread(api, "GET"))[1]]
+    await change(line, serverId=server.identity.peer_id)
     await until(15, "request for approval", status("Allow in Music Assistant"))
     [client] = server.connected_clients
     identity = client.client_id
     await server.approve_unpaired(identity, approved_roles=frozenset({"source"}))
     client, source, events = await follow(server, WAITING)
-    [line] = [entry["id"] for entry in (await asyncio.to_thread(api, "GET"))[1]]
 
     check(len(recordings()) == 1 and not source.stream_active, "it listens but sends nothing")
     check(source._signal.value == "absent", "silence is reported")
@@ -120,7 +123,7 @@ async def main():
     other = await serve()
     await until(20, "report of the unknown server", status("Unknown server"))
     check(not recordings(), "an unknown server hears nothing")
-    await change(line, trustServer=True)
+    await change(line, serverId=other.identity.peer_id)
     await until(20, "request for approval by the new server", status("Allow in Music Assistant"))
     check([c.client_id for c in other.connected_clients] == [identity], "same identity")
 

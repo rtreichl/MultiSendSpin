@@ -20,7 +20,6 @@ and helps when something does not work.
 | Option | Default | Meaning |
 |---|---|---|
 | `log_level` | `info` | `debug`, `info`, `warning` or `error` |
-| `password` | empty | Opens the web interface to other devices in your network, with any user name and this password. Empty: only Home Assistant can open it. |
 | `reset_sinks` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. |
 
 ## Relay boards
@@ -32,28 +31,27 @@ After a crash, the relays go off when the add-on starts again. Switch on **Watch
 
 ## Line-in
 
-1. Add the input under **Line-in sources**. If it is missing, choose a sound card profile with an input.
+1. Add the input under **Line-in sources** with the [public key of your Sendspin server](../docs/guide.md#play-a-turntable-or-another-line-in). If it is missing, choose a sound card profile with an input.
 2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
 
 With **Start by itself**, the input is recorded all the time to notice when music plays. Audio is sent only while Music
 Assistant plays it. Switch on the automatic start in Music Assistant, too.
 
-The connection is encrypted, but nobody checks who answers when you add an input. Somebody in your network could pretend
-to be Music Assistant at that moment. After you allowed the input, it only accepts the same server. If you set up Music
-Assistant again, choose **Trust new server**. Do not add a microphone.
+If Music Assistant replaces its server key, choose **Set server key** and enter its new public key from a trusted source.
+Do not add a microphone.
 
 ## MQTT
 
 Enter your MQTT broker under **Settings → Home Assistant (MQTT)**, `localhost` for the Mosquitto add-on, with a Home Assistant user that
 you create only for this. Home Assistant then
 finds a device "MultiSendSpin" with a restart button, the version, every relay and what is wrong with players and relay
-boards. Everybody who can write to the broker can switch relays, too. The connection is not encrypted.
+boards. Restrict publish access to the command topics to trusted clients. A broker on another machine requires TLS and a
+certificate trusted by the add-on. The loopback connection to the local Mosquitto add-on continues to use TCP.
 
 ## Good to know
 
 - The add-on has settings of its own. It does not take over those of "Multi-Room Audio Controller". Do not run both
   at the same time, they would use the same outputs.
-- Only Home Assistant can open the web interface, unless you set a `password`. That one travels unencrypted, so choose
-  one that you use nowhere else.
+- Open the web interface from Home Assistant's sidebar. The previous direct-access password option is no longer used.
 - The web interface follows the language of your browser. **Settings → Language** changes it.
 - Volume buttons on USB devices are not supported.

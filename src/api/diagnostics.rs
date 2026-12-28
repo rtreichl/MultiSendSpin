@@ -19,13 +19,12 @@ use super::logs::attachment;
 use super::Shared;
 use crate::app::App;
 
-const SECTIONS: [&str; 6] = [
+const SECTIONS: [&str; 5] = [
     "Summary",
     "Host",
     "PulseAudio",
     "USB Devices",
     "Player States",
-    "Config Files",
 ];
 
 pub fn routes() -> Router<Arc<App>> {
@@ -109,17 +108,17 @@ async fn section(app: &App, name: &str) -> String {
         "USB Devices" => commands = &[&["lsusb"]],
         "Player States" => {
             for player in app.players.views(app) {
-                let _ = writeln!(text, "{player:#}");
+                let summary = json!({
+                    "name": player["name"],
+                    "device": player["device"],
+                    "state": player["state"],
+                    "volume": player["volume"],
+                    "delayMs": player["delayMs"],
+                });
+                let _ = writeln!(text, "{summary:#}");
             }
         }
-        _ => {
-            for file in ["players", "devices", "settings", "onboarding"] {
-                let path = app.env.config_dir.join(file).with_extension("yaml");
-                let content =
-                    std::fs::read_to_string(&path).unwrap_or_else(|error| error.to_string());
-                let _ = writeln!(text, "--- {file}.yaml ---\n{content}");
-            }
-        }
+        _ => unreachable!(),
     }
     for command in commands {
         let _ = writeln!(
@@ -151,7 +150,9 @@ async fn output(command: &[&str]) -> String {
 fn redact(text: &str) -> String {
     let address = Regex::new(r"\b\d{1,3}(\.\d{1,3}){3}\b").expect("valid pattern");
     let token = Regex::new(r"(?i)(SUPERVISOR_TOKEN|Cookie)([=:]\s*)\S+").expect("valid pattern");
-    let text = address.replace_all(text, "[IP removed]");
+    let url = Regex::new(r"(?i)\b(?:https?|wss?)://\S+").expect("valid pattern");
+    let text = url.replace_all(text, "[URL removed]");
+    let text = address.replace_all(&text, "[IP removed]");
     token.replace_all(&text, "$1$2[removed]").into_owned()
 }
 
@@ -160,8 +161,38 @@ mod tests {
     #[test]
     fn addresses_and_tokens_are_removed() {
         assert_eq!(
-            super::redact("server: ws://192.168.1.10:8927/sendspin 17.0\nCookie: 44af:177f"),
-            "server: ws://[IP removed]:8927/sendspin 17.0\nCookie: [removed]"
+            super::redact("server: wss://user:example@host/sendspin?token=sample 192.168.1.10\nCookie: 44af:177f"),
+            "server: [URL removed] [IP removed]\nCookie: [removed]"
         );
+    }
+
+    #[tokio::test]
+    async fn diagnostics_omit_player_configuration_and_connection_secrets() {
+        let (dir, app) = crate::line_in::tests::mock_app();
+        let new = crate::player::NewPlayer {
+            name: "Kitchen".into(),
+            device: String::new(),
+            server: Some("ws://127.0.0.1:1/private-test-path?token=sample-token".into()),
+            volume: 35,
+            delay_ms: 0,
+            advertised_format: None,
+            buffer_size_ms: 100,
+        };
+        app.players.create(&app, new, None).await.unwrap();
+        let mut report = String::new();
+        for section in super::SECTIONS {
+            report += &super::section(&app, section).await;
+        }
+        app.players.stop_all().await;
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(report.contains("Kitchen"));
+        for private in [
+            "private-test-path",
+            "sample-token",
+            "players.yaml",
+            "serverUrl",
+        ] {
+            assert!(!report.contains(private), "found {private} in diagnostics");
+        }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "multisendspin"
-version = "0.2.4"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -18,7 +18,9 @@ nusb = "0.2"
 parking_lot = "0.12"
 regex = "1"
 pulseaudio = "0.3"
-rumqttc = { version = "0.25", default-features = false }
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 rustix = { version = "1", features = ["fs", "termios"] }
 # Upstream plus line-in and figures for the web UI, see "Libraries with changes" in the README.
 sendspin = { git = "https://github.com/rtreichl/sendspin-rs", rev = "946bdfa74c7fa4ea5c6e12bc62d5e5f1376622e3" }

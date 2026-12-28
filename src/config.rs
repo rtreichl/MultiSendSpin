@@ -1,7 +1,8 @@
 //! The YAML files in the config folder. Names and keys match the C# version.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
@@ -15,14 +16,58 @@ use crate::error::{Error, Result};
 pub struct YamlFile<T> {
     path: PathBuf,
     data: Mutex<T>,
+    private: bool,
     /// Why the file could not be read. It is then never overwritten.
     broken: Option<String>,
 }
 
 impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
     pub fn load(dir: &Path, name: &str) -> Self {
+        Self::load_with(dir, name, false, |path| std::fs::read_to_string(path))
+    }
+
+    pub fn load_private(dir: &Path, name: &str) -> Self {
+        Self::load_private_with(dir, name, |file| {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+        })
+    }
+
+    fn load_private_with(
+        dir: &Path,
+        name: &str,
+        restrict: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+    ) -> Self {
+        Self::load_with(dir, name, true, |path| {
+            let mut file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+                .open(path)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            }
+            if metadata.permissions().mode() & 0o777 != 0o600 {
+                if let Err(error) = restrict(&file) {
+                    tracing::warn!(
+                        "Could not restrict permissions on {}: {error}",
+                        path.display()
+                    );
+                }
+            }
+            let mut text = String::new();
+            file.read_to_string(&mut text)?;
+            Ok(text)
+        })
+    }
+
+    fn load_with(
+        dir: &Path,
+        name: &str,
+        private: bool,
+        read: impl FnOnce(&Path) -> std::io::Result<String>,
+    ) -> Self {
         let path = dir.join(name);
-        let (data, broken) = match std::fs::read_to_string(&path) {
+        let (data, broken) = match read(&path) {
             Ok(text) if text.trim().is_empty() => (T::default(), None),
             Ok(text) => match serde_yaml_ng::from_str(&text) {
                 Ok(data) => (data, None),
@@ -40,6 +85,7 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
         Self {
             path,
             data: Mutex::new(data),
+            private,
             broken,
         }
     }
@@ -68,8 +114,28 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
 
     fn write(&self, data: &T) -> std::io::Result<()> {
         let text = serde_yaml_ng::to_string(data).map_err(std::io::Error::other)?;
+        let mode = if self.private {
+            0o600
+        } else {
+            // Use the target's mode when loading through a symlink. The rename still
+            // replaces the directory entry, so saving cannot overwrite another file.
+            match std::fs::metadata(&self.path) {
+                Ok(metadata) => metadata.permissions().mode() & 0o666,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0o666,
+                Err(error) => return Err(error),
+            }
+        };
         let staged = self.path.with_extension("yaml.tmp");
-        let mut file = std::fs::File::create(&staged)?;
+        match std::fs::remove_file(&staged) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&staged)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         std::fs::rename(staged, &self.path)
@@ -556,6 +622,162 @@ path_card3:
         let dir = std::env::temp_dir().join(format!("mss-{name}-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn existing_and_replaced_mqtt_files_are_private() {
+        let dir = scratch("mqtt-mode");
+        let path = dir.join("mqtt.yaml");
+        let staged = path.with_extension("yaml.tmp");
+        std::fs::write(&path, "password: sample\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let file = YamlFile::<BTreeMap<String, String>>::load_private(&dir, "mqtt.yaml");
+        assert_eq!(mode(), 0o600);
+        let other = dir.join("other");
+        std::fs::write(&other, "unchanged").unwrap();
+        std::os::unix::fs::symlink(&other, &staged).unwrap();
+        file.update(|data| data.insert("password".into(), "replacement".into()))
+            .unwrap();
+        assert_eq!(mode(), 0o600);
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn linked_private_settings_are_read_and_become_private() {
+        let dir = scratch("linked-private");
+        let path = dir.join("players.yaml");
+        let target = dir.join("elsewhere.yaml");
+        std::fs::write(&target, "name: Kitchen\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let file = YamlFile::<BTreeMap<String, String>>::load_private(&dir, "players.yaml");
+        assert_eq!(
+            file.read(|data| data.get("name").cloned()).as_deref(),
+            Some("Kitchen")
+        );
+        assert_eq!(mode(&target), 0o600);
+        file.update(|data| data.insert("name".into(), "Bath".into()))
+            .unwrap();
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "name: Kitchen\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn readable_mqtt_settings_survive_a_failed_permission_change() {
+        let dir = scratch("mqtt-permission-denied");
+        let path = dir.join("mqtt.yaml");
+        std::fs::write(&path, "password: sample\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let file =
+            YamlFile::<BTreeMap<String, String>>::load_private_with(&dir, "mqtt.yaml", |_| {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            });
+        assert_eq!(file.read(|data| data["password"].clone()), "sample");
+        file.update(|data| data.insert("host".into(), "broker.example".into()))
+            .unwrap();
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ordinary_yaml_saves_follow_the_process_umask() {
+        let dir = scratch("yaml-mode");
+        let reference = dir.join("reference");
+        std::fs::File::create(&reference).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let path = dir.join("devices.yaml");
+        let file = YamlFile::<Devices>::load(&dir, "devices.yaml");
+        file.update(|_| {}).unwrap();
+        assert_eq!(mode(&path), mode(&reference));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        file.update(|_| {}).unwrap();
+        assert_eq!(mode(&path), 0o600 & mode(&reference));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_linked_yaml_uses_the_targets_permissions() {
+        let dir = scratch("linked-yaml-mode");
+        let path = dir.join("devices.yaml");
+        let target = dir.join("shared.yaml");
+        let original = "card: original\n";
+        std::fs::write(&target, original).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink("shared.yaml", &path).unwrap();
+        let reference = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o640)
+            .open(dir.join("reference"))
+            .unwrap();
+        let file = YamlFile::<BTreeMap<String, String>>::load(&dir, "devices.yaml");
+        file.update(|data| {
+            assert_eq!(data["card"], "original");
+            data.insert("card".into(), "saved".into());
+        })
+        .unwrap();
+        let saved = std::fs::symlink_metadata(&path).unwrap();
+        assert!(saved.is_file());
+        assert_eq!(
+            saved.permissions().mode() & 0o777,
+            reference.metadata().unwrap().permissions().mode() & 0o777
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "card: saved\n");
+        assert_eq!(std::fs::read_to_string(target).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn documented_backup_is_private_before_tar_writes_any_data() {
+        let dir = scratch("backup-mode");
+        std::fs::create_dir(dir.join("mss-config")).unwrap();
+        std::fs::write(dir.join("docker-compose.yml"), "sample").unwrap();
+        let tar = dir.join("tar");
+        std::fs::write(
+            &tar,
+            "#!/bin/sh\nstat -c %a \"$2\" > observed-mode\nexec /bin/tar \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(tar, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let guide = include_str!("../docs/guide.md");
+        let command = guide
+            .split_once("```bash\nsudo sh -eu -c '")
+            .unwrap()
+            .1
+            .split_once("\n'\n```")
+            .unwrap()
+            .0;
+        let output = std::process::Command::new("sh")
+            .args(["-eu", "-c", command])
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let archive = dir.join(String::from_utf8_lossy(&output.stdout).trim());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("observed-mode"))
+                .unwrap()
+                .trim(),
+            "600"
+        );
+        assert_eq!(
+            std::fs::metadata(archive).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
