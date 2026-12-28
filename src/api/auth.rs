@@ -1,6 +1,6 @@
 //! The optional password of the web UI.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,6 +20,9 @@ const HOME_ASSISTANT: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 30, 32, 2));
 pub struct Guard {
     password: Option<String>,
     haos: bool,
+    proxy: Option<Ipv4Addr>,
+    /// Who was sent away, to log everybody only once.
+    refused: Mutex<HashSet<IpAddr>>,
     /// Name and value of the cookie that replaces the password. WebSockets send no password.
     cookie: String,
     failed: Mutex<HashMap<IpAddr, Instant>>,
@@ -35,14 +38,22 @@ enum Access {
 }
 
 impl Guard {
-    pub fn new(password: Option<String>, haos: bool, port: u16) -> Self {
+    pub fn new(password: Option<String>, haos: bool, port: u16, proxy: Option<Ipv4Addr>) -> Self {
         Self {
             password,
             haos,
+            proxy,
+            refused: Mutex::default(),
             // Cookies count for all ports of a host.
             cookie: format!("mss-{port}={}", config::new_id()),
             failed: Mutex::default(),
         }
+    }
+
+    /// This computer, or the proxy on another one. The latter counts only with a password.
+    fn trusts(&self, peer: IpAddr) -> bool {
+        peer.is_loopback()
+            || self.password.is_some() && self.proxy.is_some_and(|proxy| peer == proxy)
     }
 
     fn access(&self, path: &str, peer: IpAddr, headers: &HeaderMap) -> Access {
@@ -51,7 +62,7 @@ impl Guard {
         if local || matches!(path, "/healthz" | "/api/health") {
             return Access::Granted;
         }
-        if self.haos || !peer.is_loopback() {
+        if self.haos || !self.trusts(peer) {
             return Access::Forbidden;
         }
         if self.password.is_none() {
@@ -71,6 +82,17 @@ impl Guard {
             return Access::AskForPassword;
         };
         Access::CheckPassword(password)
+    }
+
+    fn password_client(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+        if !self.trusts(peer) {
+            return peer;
+        }
+        headers
+            .get("x-real-ip")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<IpAddr>().ok())
+            .map_or(peer, |ip| ip.to_canonical())
     }
 
     fn check_password(&self, ip: IpAddr, given: &str, now: Instant) -> StatusCode {
@@ -100,7 +122,7 @@ impl Guard {
     }
 
     fn cookie(&self, headers: &HeaderMap) -> String {
-        // Only a loopback connection can reach the password branch.
+        // Only this computer and the trusted proxy get as far as the password.
         let secure = if headers
             .get("x-forwarded-proto")
             .is_some_and(|value| value == "https")
@@ -143,17 +165,6 @@ fn same_origin(method: &Method, path: &str, ingress: bool, headers: &HeaderMap) 
         })
 }
 
-fn password_client(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    if !peer.is_loopback() {
-        return peer;
-    }
-    headers
-        .get("x-real-ip")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<IpAddr>().ok())
-        .map_or(peer, |ip| ip.to_canonical())
-}
-
 /// Takes as long for a wrong guess as for a right one.
 fn same(a: &str, b: &str) -> bool {
     let differences = a
@@ -184,11 +195,17 @@ pub async fn check(
     match access {
         Access::Granted => return next.run(request).await,
         Access::Forbidden => {
-            let help = "Open this page in Home Assistant or through the local web listener.";
+            if !guard.haos && !guard.trusts(ip) && guard.refused.lock().insert(ip) {
+                tracing::warn!(
+                    "Refused {ip}: only TRUSTED_PROXY may open the web UI from another computer"
+                );
+            }
+            let help =
+                "Open this page in Home Assistant, through the trusted proxy or on this computer.";
             return (StatusCode::FORBIDDEN, help).into_response();
         }
         Access::CheckPassword(given) => {
-            let client = password_client(ip, request.headers());
+            let client = guard.password_client(ip, request.headers());
             let status = guard.check_password(client, &given, Instant::now());
             if status == StatusCode::OK {
                 let cookie = HeaderValue::try_from(guard.cookie(request.headers()));
@@ -240,12 +257,12 @@ mod tests {
     }
 
     fn with_password(haos: bool) -> Guard {
-        Guard::new(Some("pass:wörd".into()), haos, 8096)
+        Guard::new(Some("pass:wörd".into()), haos, 8096, None)
     }
 
     #[test]
     fn without_a_password_only_loopback_can_enter_standalone() {
-        let guard = Guard::new(None, false, 8096);
+        let guard = Guard::new(None, false, 8096, None);
         assert_eq!(access(&guard, LOCAL, &[]), Access::Granted);
         assert_eq!(access(&guard, STRANGER, &[]), Access::Forbidden);
     }
@@ -323,7 +340,7 @@ mod tests {
 
     #[test]
     fn an_add_on_is_for_home_assistant() {
-        let guard = Guard::new(None, true, 8096);
+        let guard = Guard::new(None, true, 8096, None);
         for peer in [HOME_ASSISTANT, "127.0.0.1", "::1", "::ffff:172.30.32.2"] {
             assert_eq!(access(&guard, peer, &[]), Access::Granted, "{peer}");
         }
@@ -344,6 +361,44 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
         assert!(guard.cookie(&headers).ends_with("; Secure"));
+    }
+
+    #[test]
+    fn only_the_trusted_proxy_may_come_from_another_computer() {
+        const PROXY: &str = "192.0.2.5";
+        let proxy = Some(PROXY.parse().unwrap());
+        let guard = Guard::new(Some("pass:wörd".into()), false, 8096, proxy);
+        let login = ("authorization", "Basic bWU6cGFzczp3w7ZyZA==");
+        let cookie = ("cookie", guard.cookie.as_str());
+        let given = Access::CheckPassword("pass:wörd".into());
+        for peer in [PROXY, "::ffff:192.0.2.5", LOCAL] {
+            assert_eq!(access(&guard, peer, &[]), Access::AskForPassword, "{peer}");
+            assert_eq!(access(&guard, peer, &[login]), given, "{peer}");
+            assert_eq!(access(&guard, peer, &[cookie]), Access::Granted, "{peer}");
+        }
+        for claim in [("x-real-ip", PROXY), ("x-forwarded-for", PROXY), cookie] {
+            let answer = access(&guard, STRANGER, &[login, claim]);
+            assert_eq!(answer, Access::Forbidden, "{claim:?}");
+        }
+        // Whoever forgets the password must not open the page to the network.
+        let guard = Guard::new(None, false, 8096, proxy);
+        assert_eq!(access(&guard, PROXY, &[]), Access::Forbidden);
+        assert_eq!(access(&guard, LOCAL, &[]), Access::Granted);
+        // An add-on is for Home Assistant, whatever the setting says.
+        let guard = Guard::new(Some("pass:wörd".into()), true, 8096, proxy);
+        assert_eq!(access(&guard, PROXY, &[login]), Access::Forbidden);
+    }
+
+    #[test]
+    fn the_trusted_proxy_tells_who_gave_a_wrong_password() {
+        let proxy = Ipv4Addr::new(192, 0, 2, 5);
+        let guard = Guard::new(Some("pass:wörd".into()), false, 8096, Some(proxy));
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.7"));
+        let client: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(guard.password_client(proxy.into(), &headers), client);
+        let stranger = STRANGER.parse().unwrap();
+        assert_eq!(guard.password_client(stranger, &headers), stranger);
     }
 
     #[test]
@@ -385,9 +440,9 @@ mod tests {
         let via = LOCAL.parse().unwrap();
         let mut headers = HeaderMap::new();
         headers.insert("x-real-ip", HeaderValue::from_static("192.0.2.1"));
-        let first = password_client(via, &headers);
+        let first = guard.password_client(via, &headers);
         headers.insert("x-real-ip", HeaderValue::from_static("192.0.2.2"));
-        let other = password_client(via, &headers);
+        let other = guard.password_client(via, &headers);
         let now = Instant::now();
         assert_eq!(
             guard.check_password(first, "wrong", now),

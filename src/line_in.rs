@@ -630,6 +630,8 @@ pub(crate) mod tests {
             web_root: dir.clone(),
             port: 0,
             password: None,
+            proxy: Ok(None),
+            mqtt_tls: true,
             log_level: "info",
             version: String::new(),
             build: String::new(),

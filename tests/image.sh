@@ -4,7 +4,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 image=${1:-multisendspin:latest} name=mss-image-$$ failed=0
-clean() { docker rm -f $name $name-login >/dev/null 2>&1; docker volume rm $name >/dev/null 2>&1; }
+clean() { docker rm -f $name $name-login $name-behind $name-open >/dev/null 2>&1; docker volume rm $name >/dev/null 2>&1; }
 check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok      $what"; else echo "FAILED  $what"; failed=1; fi; }
 inside() { docker exec $name sh -c "$1"; }
 within() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
@@ -36,6 +36,21 @@ check "an HTTPS proxy gets a Secure session cookie" login "curl -fsS -u x:secret
 ws="-m 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg=='"
 check "live updates need the cookie" test "$(login "$code $ws $url/hubs/status; $code -b /tmp/jar $ws $url/hubs/status")" = 401101
 check "another origin cannot use the cookie for writes or live updates" test "$(login "$code -b /tmp/jar -H 'Origin: http://localhost:9000' -X POST $url/api/onboarding/reset; $code -b /tmp/jar -H 'Origin: http://localhost:9000' $ws $url/hubs/status")" = 403403
+# The container with the password plays the proxy, the first one somebody else in the network.
+address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+proxy=$(address $name-login)
+docker run -d --name $name-behind -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
+docker run -d --name $name-open -e MOCK_HARDWARE=true -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
+behind=http://$(address $name-behind):8096 open=http://$(address $name-open):8096
+via="-H 'Host: audio.example.test' -H 'Origin: https://audio.example.test' -H 'X-Forwarded-Proto: https' -H 'X-Real-IP: 192.0.2.7'"
+check "a trusted proxy on another computer is asked for the password" within 20 login "[ \"\$($code $via $behind/)\" = 401 ]"
+cookie=$(login "curl -s -u x:secret $via -D - -o /dev/null $behind/" | tr -d '\r' | sed -n 's/^set-cookie: \(mss-[^;]*\);.*; Secure$/\1/Ip')
+check "and gets a Secure session cookie" test -n "$cookie"
+check "and can open the page, change something and get live updates" test "$(login "for request in $behind/ '-X POST $behind/api/onboarding/reset'; do $code $via -H 'Cookie: $cookie' \$request; done; $code $via -H 'Cookie: $cookie' $ws $behind/hubs/status")" = 200200101
+check "nobody else gets in, even with the password, the cookie or the name of the proxy" test "$(inside "$code -u x:secret $behind/; $code -H 'Cookie: $cookie' $behind/api/players; $code -u x:secret -H 'X-Real-IP: $proxy' -H 'X-Forwarded-For: $proxy' $behind/")" = 403403403
+for turn in 1 2 3; do inside "$code $behind/"; docker exec $name-behind sh -c "$code $behind/"; done >/dev/null # from two addresses in turn
+check "the log names everybody who was refused, once" test "$(docker logs $name-behind 2>&1 | grep -o 'Refused [0-9.]*' | sort)" = "$(printf 'Refused %s\n' $(address $name) $(address $name-behind) | sort)"
+check "without a password the proxy is not let in and the log says so" sh -c "docker exec $name-open curl -fs --retry 20 --retry-delay 1 --retry-connrefused localhost:8096/api/health && docker logs $name-open 2>&1 | grep -q 'TRUSTED_PROXY is ignored: ' && ! docker exec $name-login curl -s --connect-timeout 2 $open/"
 start=$SECONDS
 docker stop -t 15 $name >/dev/null
 check "ends by itself after docker stop" test $((SECONDS - start)) -lt 10 -a "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0

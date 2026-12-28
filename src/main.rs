@@ -60,6 +60,12 @@ async fn main() {
         env.config_dir.display()
     );
 
+    match env.proxy {
+        Ok(Some(proxy)) => tracing::info!("The web UI also lets in the proxy {proxy}"),
+        Ok(None) => {}
+        Err(reason) => tracing::warn!("TRUSTED_PROXY is ignored: {reason}"),
+    }
+
     let port = env.port;
     let address = env.web_address();
     let app = Arc::new(App::new(env, logs));

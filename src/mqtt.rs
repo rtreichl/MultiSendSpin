@@ -167,11 +167,15 @@ impl Mqtt {
         let id = format!("multisendspin_{short}");
         let reconnect = async {
             loop {
-                let error =
-                    match broker_options(&id, settings, rustls_native_certs::load_native_certs) {
-                        Ok(options) => self.connection(app, &settings.host, &id, options).await,
-                        Err(error) => error.into(),
-                    };
+                let error = match broker_options(
+                    &id,
+                    settings,
+                    app.env.mqtt_tls,
+                    rustls_native_certs::load_native_certs,
+                ) {
+                    Ok(options) => self.connection(app, &settings.host, &id, options).await,
+                    Err(error) => error.into(),
+                };
                 if self.set_status(false, Some(error.clone())) {
                     tracing::warn!("MQTT broker {}: {error}", settings.host);
                 }
@@ -327,6 +331,7 @@ impl Mqtt {
 fn broker_options(
     id: &str,
     settings: &Settings,
+    tls: bool,
     load_certs: impl FnOnce() -> rustls_native_certs::CertificateResult,
 ) -> std::result::Result<MqttOptions, &'static str> {
     // Resolve localhost to a literal so cleartext can never leave the loopback interface.
@@ -336,10 +341,10 @@ fn broker_options(
         &settings.host
     };
     let mut options = MqttOptions::new(id, host, settings.port);
-    if !host
+    let local = host
         .parse::<std::net::IpAddr>()
-        .is_ok_and(|ip| ip.to_canonical().is_loopback())
-    {
+        .is_ok_and(|ip| ip.to_canonical().is_loopback());
+    if tls && !local {
         let mut roots = rustls::RootCertStore::empty();
         let native = load_certs();
         roots.add_parsable_certificates(native.certs);
@@ -864,9 +869,14 @@ mod tests {
                 ..Settings::default()
             };
             assert!(matches!(
-                broker_options("test", &settings, rustls_native_certs::load_native_certs)
-                    .unwrap()
-                    .transport(),
+                broker_options(
+                    "test",
+                    &settings,
+                    true,
+                    rustls_native_certs::load_native_certs
+                )
+                .unwrap()
+                .transport(),
                 Transport::Tls(_)
             ));
         }
@@ -875,8 +885,10 @@ mod tests {
                 host: host.into(),
                 ..Settings::default()
             };
-            let options =
-                broker_options("test", &settings, || panic!("loopback uses no CA roots")).unwrap();
+            let options = broker_options("test", &settings, true, || {
+                panic!("loopback uses no CA roots")
+            })
+            .unwrap();
             assert!(matches!(options.transport(), Transport::Tcp));
             assert!(options
                 .broker_address()
@@ -889,13 +901,25 @@ mod tests {
     }
 
     #[test]
+    fn remote_mqtt_runs_without_tls_only_when_it_is_switched_off() {
+        let settings = Settings {
+            host: "192.0.2.2".into(),
+            ..Settings::default()
+        };
+        let options = broker_options("test", &settings, false, || {
+            panic!("needs no certificates without TLS")
+        });
+        assert!(matches!(options.unwrap().transport(), Transport::Tcp));
+    }
+
+    #[test]
     fn remote_mqtt_reports_a_missing_or_unusable_trust_store() {
         let settings = Settings {
             host: "broker.example".into(),
             ..Settings::default()
         };
         for certs in [vec![], vec![vec![1, 2, 3].into()]] {
-            let result = broker_options("test", &settings, || {
+            let result = broker_options("test", &settings, true, || {
                 let mut native = rustls_native_certs::CertificateResult::default();
                 native.certs = certs;
                 native

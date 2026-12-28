@@ -9,7 +9,7 @@ broker=mss-broker-$id
 program=mss-mqtt-$id
 network=mss-mqtt-net-$id
 certs=$(mktemp -d) || exit 1
-trap 'docker rm -f $broker $program >/dev/null 2>&1; docker network rm $network >/dev/null; rm -f -- "$certs"/server/*.pem "$certs"/server/*.srl "$certs"/ca.key "$certs"/broker.csr "$certs"/extensions; rmdir -- "$certs/server" "$certs" 2>/dev/null || true' EXIT
+trap 'docker rm -f $broker $program $program-plain >/dev/null 2>&1; docker network rm $network >/dev/null; rm -f -- "$certs"/server/*.pem "$certs"/server/*.srl "$certs"/ca.key "$certs"/broker.csr "$certs"/extensions; rmdir -- "$certs/server" "$certs" 2>/dev/null || true' EXIT
 failed=0
 check() { # NAME COMMAND...
     local name=$1
@@ -41,6 +41,7 @@ docker run -d --name $broker --network $network -v "$server_certs:/certs:ro" ecl
     printf "allow_anonymous false\npassword_file /tmp/users\nlistener 1883\nlistener 8883\ncertfile /certs/cert.pem\nkeyfile /certs/key.pem\n" > /tmp/broker.conf
     exec mosquitto -c /tmp/broker.conf' >/dev/null || exit 1
 docker run -d --name $program --network $network --restart unless-stopped -v "$server_certs/ca.pem:/test-ca.pem:ro" -e SSL_CERT_FILE=/test-ca.pem -e MOCK_HARDWARE=true -e WEB_URL=https://audio.example.test "$image" >/dev/null || exit 1
+docker run -d --name $program-plain --network $network -e MOCK_HARDWARE=true -e MQTT_TLS=false "$image" >/dev/null || exit 1
 
 mqtt() { docker exec $broker "mosquitto_$1" -h "$broker" -p 8883 --cafile /certs/ca.pem -u mss -P secret "${@:2}"; }
 # Everything the broker keeps
@@ -106,4 +107,10 @@ restarted() { [ "$before" != "$(started)" ]; }
 check "restarts the container" restarted
 check "comes back by itself" says /mqtt '"connected":true'
 check "is online again" topic "$base/availability" online
+
+echo "-- MQTT_TLS=false"
+plain() { docker exec $program-plain curl -sf -H 'Content-Type: application/json' localhost:8096/api/mqtt "$@"; }
+plain -X PUT -d "{\"enabled\":true,\"host\":\"$broker\",\"port\":1883,\"username\":\"mss\",\"password\":\"secret\"}" >/dev/null
+plain_connected() { plain | grep -q '"connected":true'; }
+check "connects to the remote plaintext listener" plain_connected
 exit $failed

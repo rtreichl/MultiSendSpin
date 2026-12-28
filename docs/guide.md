@@ -6,6 +6,7 @@ For everybody who has MultiSendSpin running and wants music in several rooms. To
 - [Set up the rooms](#set-up-the-rooms)
 - [Switch amplifiers](#switch-amplifiers)
 - [Play a turntable or another line-in](#play-a-turntable-or-another-line-in)
+- [Open it from other devices](#open-it-from-other-devices)
 - [When something does not work](#when-something-does-not-work)
 - [Back up and restore](#back-up-and-restore)
 
@@ -100,6 +101,37 @@ Paste only the printed public key. Existing inputs with a saved key keep working
 when Music Assistant replaces its key, choose **Set server key** and enter the key from the trusted host again.
 **Do not add a microphone.**
 
+## Open it from other devices
+
+**Add-on:** open the web interface in Home Assistant, there is nothing to set up.
+
+**Docker:** the web interface opens only on the computer itself. For your phone and other devices you need a reverse proxy with
+HTTPS, such as nginx, Caddy or Nginx Proxy Manager.
+
+1. Set `WEB_PASSWORD` in the compose file.
+2. If the proxy runs on another device, add its address, and nobody else gets in:
+
+   ```yaml
+   TRUSTED_PROXY: "192.0.2.5" # the address of the device with the proxy
+   ```
+
+3. Run `docker compose up -d`.
+4. Point the proxy at `http://127.0.0.1:8096`, or from another device at `http://ADDRESS:8096`. It has to
+
+   - pass on WebSockets,
+   - keep the `Host` that the browser sends, with its port if that is not 443,
+   - set `X-Forwarded-Proto` to `https` and `X-Real-IP` to the address of the visitor, whatever the visitor sends.
+
+5. For the link on the device page in Home Assistant, set `WEB_URL` to the HTTPS address of the proxy.
+
+- Between the proxy and this computer, the password of the web interface is not encrypted. Do this only in a network you trust.
+- The health check `/api/health`, which also tells the version, answers everybody in the network when `TRUSTED_PROXY` is set.
+
+**Coming from version 0.2.4 or earlier?** Those opened for the whole network and connected to MQTT brokers without TLS. Before you
+install a newer version, also from Home Assistant, put `TRUSTED_PROXY`, and `MQTT_TLS: "false"` if your broker has no TLS, into the
+compose file and run `docker compose up -d`. An update keeps these settings. Without them, the web interface and MQTT stay
+closed afterwards, while music and relays go on.
+
 ## When something does not work
 
 **Overview** shows at a glance what is missing: whatever is dashed and red is unplugged or does not
@@ -121,6 +153,9 @@ answer.
 | The relay board is not found | Another program or container uses it, or Docker does not pass it on | Stop the other program, for example the C# version. Then compare your compose file with the current one |
 | One room is late | Its amplifier or speakers take time | Raise **Delay of the amp** for it |
 | The sound stutters | The computer or the Wi-Fi is too slow | Choose FLAC with 48 kHz as the audio format |
+| The web interface does not open from another device | Only the computer itself and `TRUSTED_PROXY` are let in | See [Open it from other devices](#open-it-from-other-devices). `docker logs multisendspin` names the address that was refused |
+| The page opens through the proxy, but changes fail or the badge at the top says **Delayed** | The proxy does not pass on WebSockets, `Host` or `X-Forwarded-Proto` | Compare its settings with [this list](#open-it-from-other-devices) |
+| MQTT does not connect to a broker on another device | The broker has no TLS, or its certificate is not trusted | Use its TLS port, usually 8883. Or set `MQTT_TLS: "false"`, see the [README](../README.md#home-assistant-over-mqtt) |
 | Nothing appears in Home Assistant | Its MQTT integration uses another broker | Enter the same address under **Settings → Home Assistant (MQTT)**, as an IP address |
 
 Still stuck? **Help → Diagnostics** downloads a report, and **Help → Logs** shows what happens right now. With Docker,

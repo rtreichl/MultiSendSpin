@@ -25,10 +25,10 @@ Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its
 On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
 
-For remote access, run an HTTPS reverse proxy on the same host and point it at `http://127.0.0.1:8096`.
-Keep `WEB_PASSWORD` set, forward WebSocket upgrades, preserve the public `Host`, and have the proxy overwrite
-`X-Forwarded-Proto` with `https` and `X-Real-IP` with the actual client address. Do not pass client-supplied values for
-those headers. A plain Docker port mapping cannot reach the container's loopback interface.
+For access from other devices, use an HTTPS reverse proxy. If it runs on the same host, point it at `http://127.0.0.1:8096`.
+If it runs on another device, set `TRUSTED_PROXY` and `WEB_PASSWORD`. The guide explains
+[what the proxy has to pass on](docs/guide.md#open-it-from-other-devices). A plain Docker port mapping cannot reach the
+container's loopback interface.
 
 These settings go under `environment` in the compose file. Everything else is set in the web interface.
 
@@ -36,7 +36,9 @@ These settings go under `environment` in the compose file. Everything else is se
 |---|---|---|
 | `WEB_PORT` | `8096` | Port of the web interface |
 | `WEB_PASSWORD` | none | Password for the web interface, with any user name |
+| `TRUSTED_PROXY` | none | IPv4 address of a reverse proxy on another device. Only this device and the computer itself can then open the web interface. Needs `WEB_PASSWORD` |
 | `WEB_URL` | none | HTTPS URL of your reverse proxy to advertise to Home Assistant over MQTT |
+| `MQTT_TLS` | `true` | `false` connects to an MQTT broker on another device without encryption |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 | `RESET_SINKS` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. `false` switches it off |
 | `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds in steps of 5. Only counts until you change the buffer in the web interface |
@@ -88,7 +90,9 @@ without music. If the new version does not work, the old one comes back and **Up
 Everybody who can write to the broker's command topics can restart, update and switch relays. Use a dedicated broker user
 and restrict those topics to trusted clients. Remote brokers require TLS with a certificate valid for the configured host.
 Use the broker's TLS port (usually `8883`). For a private CA, mount its PEM certificate and set `SSL_CERT_FILE` to that path
-inside the container. `localhost` and literal loopback addresses continue to use local TCP. The password is stored in the
+inside the container. `localhost` and literal loopback addresses continue to use local TCP. If your broker has no TLS,
+`MQTT_TLS: "false"` in the compose file connects without it. **Anybody who can listen in your network can then read the
+password of the broker and send commands.** The password is stored in the
 private `mss-config/mqtt.yaml` file. Enter it again when the broker address or port changes.
 
 ## Languages
@@ -105,8 +109,8 @@ To add a language:
 
 ## Known limits
 
-- **Local HTTP only.** Standalone Docker listens on loopback. Use an authenticated HTTPS reverse proxy for remote access,
-  or use Home Assistant ingress with the add-on.
+- **Local HTTP only.** Standalone Docker listens on loopback, or for one proxy with `TRUSTED_PROXY`. Use an authenticated
+  HTTPS reverse proxy for remote access, or use Home Assistant ingress with the add-on.
 - **Line-in setup requires the Sendspin server public key.** Get it over a trusted connection and enter it before adding a source.
   Do not add a microphone.
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How

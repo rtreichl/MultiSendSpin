@@ -1510,7 +1510,8 @@ test('the assistant marks the relay step once it knows the boards', async t => {
 
 // These never reach the web UI: logs, the report, Home Assistant, PulseAudio's own answers and names of things.
 const notShown = new Set([
-    'Password required', 'Open this page in Home Assistant or through the local web listener.', '(no answer)', 'no-cache, must-revalidate',
+    'Password required', 'Open this page in Home Assistant, through the trusted proxy or on this computer.',
+    'it needs WEB_PASSWORD, too', 'it is not one IPv4 address', '(no answer)', 'no-cache, must-revalidate',
     'Sendspin-only Multi-Room Audio Controller', 'Unknown API address', 'held on',
     ' on sink #', ' on card #', 'Default Sink: ', 'Monitor of Sink', 'Active Profile', 'Owner Module', 'Sample Specification', 'Channel Map',
     'FTDI relay board', 'USB HID relay board', '{kind:?} Relay Board ({channels}ch, {})', 'Mock 8-Channel FTDI Relay Board', 'USBRelay4 - 4 Channel USB HID Relay',

@@ -43,7 +43,8 @@ pub fn router(app: Arc<App>) -> Router {
         .fallback(unknown)
         .method_not_allowed_fallback(unknown);
     let env = &app.env;
-    let guard = auth::Guard::new(env.password.clone(), env.haos, env.port);
+    let proxy = env.proxy.ok().flatten();
+    let guard = auth::Guard::new(env.password.clone(), env.haos, env.port, proxy);
     Router::new()
         .nest("/api", api)
         .route("/healthz", get(|| async { "Healthy" }))
