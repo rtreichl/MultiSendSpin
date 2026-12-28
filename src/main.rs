@@ -65,6 +65,10 @@ async fn main() {
         Ok(None) => {}
         Err(reason) => tracing::warn!("TRUSTED_PROXY is ignored: {reason}"),
     }
+    let web_url = std::env::var("WEB_URL").unwrap_or_default();
+    if !env.haos && !web_url.is_empty() && env.public_web_url().is_none() {
+        tracing::warn!("WEB_URL is ignored: it has to start with https://");
+    }
 
     let port = env.port;
     let address = env.web_address();

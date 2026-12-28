@@ -22,7 +22,8 @@ Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 ## Set up with Docker
 
 Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its own and run `docker compose up -d`.
-On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. The program starts again with the computer. Its settings are in
+On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. If it has no screen, use
+[an SSH tunnel](docs/guide.md#open-it-from-other-devices). The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
 
 For access from other devices, use an HTTPS reverse proxy. If it runs on the same host, point it at `http://127.0.0.1:8096`.

@@ -575,7 +575,7 @@ test('a line-in can get another input, start by itself and pin a server key', as
     const changes = [];
     const lines = [
         { id: 'a', name: 'Vinyl', device: 'gone', status: 'Unknown server', autoStart: false, unknownServer: true },
-        { id: 'b', name: 'Tape', device: 'two', status: 'Ready', autoStart: true, unknownServer: false }
+        { id: 'b', name: 'Tape', device: 'two', status: 'Connection failed - retrying', autoStart: true, unknownServer: false }
     ];
     window.confirm = () => true;
     window.fetch = async (path, options) => {
@@ -601,7 +601,9 @@ test('a line-in can get another input, start by itself and pin a server key', as
     assert.match(input(vinyl).selectedOptions[0].textContent, /gone.*missing/);
     assert.equal(tape.querySelector('input[type=checkbox]').checked, true);
     const buttons = row => [...row.querySelectorAll('button')].map(b => b.textContent);
-    assert.deepEqual([buttons(vinyl), buttons(tape)], [['Set server key', 'Delete'], ['Delete']]);
+    assert.deepEqual([buttons(vinyl), buttons(tape)], [['Set server key', 'Delete'], ['Set server key', 'Delete']]);
+    const standsOut = row => row.querySelector('button').classList.contains('btn-warning');
+    assert.deepEqual([standsOut(vinyl), standsOut(tape)], [true, false]);
 
     input(vinyl).value = 'one';
     input(vinyl).onchange();

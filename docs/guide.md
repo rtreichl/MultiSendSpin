@@ -108,6 +108,15 @@ when Music Assistant replaces its key, choose **Set server key** and enter the k
 **Docker:** the web interface opens only on the computer itself. For your phone and other devices you need a reverse proxy with
 HTTPS, such as nginx, Caddy or Nginx Proxy Manager.
 
+**No screen on that computer, or the proxy does not work?** Run this on your own computer, with your user and the address of the
+other one. While it runs, `http://localhost:8096` opens the web interface there:
+
+```bash
+ssh -L 8096:127.0.0.1:8096 USER@ADDRESS
+```
+
+**With a proxy:**
+
 1. Set `WEB_PASSWORD` in the compose file.
 2. If the proxy runs on another device, add its address, and nobody else gets in:
 

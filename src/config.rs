@@ -40,9 +40,7 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
         Self::load_with(dir, name, true, |path| {
             let mut file = std::fs::OpenOptions::new()
                 .read(true)
-                .custom_flags(
-                    (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
-                )
+                .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
                 .open(path)?;
             let metadata = file.metadata()?;
             if !metadata.is_file() {
@@ -643,6 +641,29 @@ path_card3:
             .unwrap();
         assert_eq!(mode(), 0o600);
         assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn linked_private_settings_are_read_and_become_private() {
+        let dir = scratch("linked-private");
+        let path = dir.join("players.yaml");
+        let target = dir.join("elsewhere.yaml");
+        std::fs::write(&target, "name: Kitchen\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let file = YamlFile::<BTreeMap<String, String>>::load_private(&dir, "players.yaml");
+        assert_eq!(
+            file.read(|data| data.get("name").cloned()).as_deref(),
+            Some("Kitchen")
+        );
+        assert_eq!(mode(&target), 0o600);
+        file.update(|data| data.insert("name".into(), "Bath".into()))
+            .unwrap();
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "name: Kitchen\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

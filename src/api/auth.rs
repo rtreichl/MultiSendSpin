@@ -150,6 +150,13 @@ fn same_origin(method: &Method, path: &str, ingress: bool, headers: &HeaderMap) 
     let Some(origin) = headers.get(header::ORIGIN) else {
         return true;
     };
+    // The proxy in front of Home Assistant may not name the scheme.
+    if ingress {
+        let origin = origin.to_str().ok().and_then(|text| text.split_once("://"));
+        return origin
+            .zip(text("host"))
+            .is_some_and(|((_, origin), host)| origin.eq_ignore_ascii_case(host));
+    }
     let proto = if text("x-forwarded-proto") == Some("https") {
         "https"
     } else {
@@ -432,6 +439,24 @@ mod tests {
         assert!(!same_origin(&Method::POST, "/api/players", true, &headers));
         headers.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
         assert!(same_origin(&Method::GET, "/hubs/status", true, &headers));
+    }
+
+    #[test]
+    fn ingress_needs_the_same_host_but_not_the_scheme() {
+        // Browsers send no Fetch Metadata with WebSockets, and not every proxy names the scheme.
+        let from = |origin: &'static str, ingress| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::HOST, HeaderValue::from_static("home.example"));
+            headers.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+            headers.insert(header::ORIGIN, HeaderValue::from_static(origin));
+            same_origin(&Method::GET, "/hubs/status", ingress, &headers)
+        };
+        assert!(from("https://home.example", true));
+        assert!(from("http://home.example", true));
+        assert!(!from("https://other.example", true));
+        assert!(!from("https://home.example:8443", true));
+        assert!(!from("null", true));
+        assert!(!from("https://home.example", false));
     }
 
     #[test]

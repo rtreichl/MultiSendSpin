@@ -98,7 +98,7 @@
                 text.className = 'me-auto text-break';
                 text.textContent = `${source.name}: ${serverText(source.status)}`;
                 row.append(text, chooser(source), autoStart(source));
-                if (source.unknownServer) row.append(button(t('line_in.trust'), 'warning', () => {
+                row.append(button(t('line_in.trust'), source.unknownServer ? 'warning' : 'outline-secondary', () => {
                     const serverId = prompt(t('line_in.trust_confirm', { name: source.name }))?.trim();
                     if (serverId) return request(`/${source.id}`, 'PUT', { serverId });
                 }));

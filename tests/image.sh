@@ -40,7 +40,7 @@ check "another origin cannot use the cookie for writes or live updates" test "$(
 address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 proxy=$(address $name-login)
 docker run -d --name $name-behind -e MOCK_HARDWARE=true -e WEB_PASSWORD=secret -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
-docker run -d --name $name-open -e MOCK_HARDWARE=true -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
+docker run -d --name $name-open -e MOCK_HARDWARE=true -e WEB_URL=http://audio.example.test -e TRUSTED_PROXY="$proxy" "$image" >/dev/null
 behind=http://$(address $name-behind):8096 open=http://$(address $name-open):8096
 via="-H 'Host: audio.example.test' -H 'Origin: https://audio.example.test' -H 'X-Forwarded-Proto: https' -H 'X-Real-IP: 192.0.2.7'"
 check "a trusted proxy on another computer is asked for the password" within 20 login "[ \"\$($code $via $behind/)\" = 401 ]"
@@ -51,6 +51,7 @@ check "nobody else gets in, even with the password, the cookie or the name of th
 for turn in 1 2 3; do inside "$code $behind/"; docker exec $name-behind sh -c "$code $behind/"; done >/dev/null # from two addresses in turn
 check "the log names everybody who was refused, once" test "$(docker logs $name-behind 2>&1 | grep -o 'Refused [0-9.]*' | sort)" = "$(printf 'Refused %s\n' $(address $name) $(address $name-behind) | sort)"
 check "without a password the proxy is not let in and the log says so" sh -c "docker exec $name-open curl -fs --retry 20 --retry-delay 1 --retry-connrefused localhost:8096/api/health && docker logs $name-open 2>&1 | grep -q 'TRUSTED_PROXY is ignored: ' && ! docker exec $name-login curl -s --connect-timeout 2 $open/"
+check "the log says that WEB_URL needs https" sh -c "docker logs $name-open 2>&1 | grep -q 'WEB_URL is ignored: '"
 start=$SECONDS
 docker stop -t 15 $name >/dev/null
 check "ends by itself after docker stop" test $((SECONDS - start)) -lt 10 -a "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0
