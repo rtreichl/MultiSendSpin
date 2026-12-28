@@ -1,5 +1,7 @@
 # MultiSendSpin
 
+<!-- Test change for verifying the required CI checks on main. -->
+
 Turns one Linux computer with several sound card outputs into several [Sendspin](https://www.sendspin-audio.com) players for
 [Music Assistant](https://www.music-assistant.io), one per room, all in sync. A Rust rewrite of
 [Multi-SendSpin-Player-Container](https://github.com/chrisuthe/Multi-SendSpin-Player-Container), with a web interface
