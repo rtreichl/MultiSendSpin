@@ -484,6 +484,16 @@ test('every relay row says which relay it is and whether it is on', async t => {
     assert.equal(ui.document.activeElement.id, button.id, 'the keyboard stays where it was');
 });
 
+test('the relays page explains its two kinds of switches and marks relays without a zone', async t => {
+    const ui = await showEverything(t);
+    assert.match(ui.document.getElementById('triggersContainer').textContent, /On and Off .*Always on/);
+    const unused = () => ui.document.querySelector('.relay-row').classList.contains('is-unused');
+    ui.eval(`triggersData.boards[0].triggers[0].customSinkNames = ['Zone']; renderTriggers();`);
+    assert.equal(unused(), false);
+    ui.eval(`triggersData.boards[0].triggers[0].customSinkNames = []; renderTriggers();`);
+    assert.equal(unused(), true);
+});
+
 test('a disconnected relay disables both manual switching controls and keeps its configuration editable', async t => {
     const ui = await showEverything(t);
     const { document } = ui;
@@ -925,6 +935,42 @@ test('the setup view follows the sound from the card to the amp', async t => {
     assert.ok(g.node('Relais').details.includes('2 of 4 relays without an amp'));
 });
 
+// What a phone shows: the way of the sound for every output, then everything that is on no such way.
+async function rooms(t, change = () => {}) {
+    const ui = await loadUI(t);
+    const data = setup();
+    change(data);
+    ui.eval(`renderSetup(buildSetup(${JSON.stringify(data)}))`);
+    const text = node => [...node.children].map(part => part.textContent.trim().replace(/\s+/g, ' ')).join(' | ');
+    return {
+        ways: [...ui.document.querySelectorAll('.setup-room')].map(room => [...room.querySelectorAll('li')].map(text)),
+        states: [...ui.document.querySelectorAll('.setup-room')].map(room => [...room.querySelectorAll('li')].map(step => step.className)),
+        rest: [...ui.document.querySelectorAll('.setup-rest')].map(text)
+    };
+}
+
+test('a phone shows the way of the sound room by room', async t => {
+    const view = await rooms(t, data => data.cards.push({ name: 'alsa_card.spare', index: 9, description: 'Spare card', activeProfile: 'off', profiles: [] }));
+    assert.deepEqual(view.ways, [
+        ['ICUSBAUDIO7D | Front L', 'Küche | Küche: Playing', 'Amp Küche | Power on | Relay 1, Relais'],
+        ['ICUSBAUDIO7D | LFE', 'Bad | Bad: Ready', 'Amp Bad | Power off | Relay 2, Relais']
+    ]);
+    assert.deepEqual(view.states, [['is-on', 'is-on', 'is-on'], ['', '', '']]);
+    assert.deepEqual(view.rest.map(line => line.split(' | ')[0]), ['Relais', 'Spare card']);
+    assert.match(view.rest[0], /2 of 4 relays without an amp/);
+});
+
+test('a phone shows what is missing, and relays that are on without an amp', async t => {
+    const view = await rooms(t, data => {
+        data.cards = [];
+        data.devices = [];
+        data.boards[0].triggers[2].relayState = 'On';
+    });
+    assert.equal(view.states[1][0], 'is-missing');
+    assert.match(view.ways[1][0], /Not connected/);
+    assert.ok(view.rest.some(line => line.startsWith('Relay 3 | On')), view.rest.join('\n'));
+});
+
 test('the setup view names the GPIO pin of a relay', async t => {
     const g = await graph(t, data => Object.assign(data.boards[0], { boardType: 'Gpio', usbPath: null, gpio: { lines: [17, 27, 22, 23], activeLow: true } }));
     assert.ok(g.links.includes('Relais -GPIO 27-> Relay 2'), g.links.join('\n'));
@@ -1013,6 +1059,7 @@ test('every entry of the navigation is a page with its own address', async t => 
     await ui.showPage('relays');
     assert.notEqual(ui.eval('triggersRefreshInterval'), null);
     await ui.showPage('logs');
+    assert.deepEqual([...document.querySelectorAll('header [aria-current]')].map(link => link.hash), ['#logs']);
     assert.equal(ui.eval('triggersRefreshInterval'), null);
     ui.location.hash = '#nonsense';
     await new Promise(resolve => ui.addEventListener('hashchange', resolve, { once: true }));
@@ -1036,6 +1083,7 @@ test('a new name for a sound card is saved at once', async t => {
     const saved = [];
     ui.fetch = async (url, options) => { saved.push([url, options?.body]); return { ok: true, json: async () => ({}) }; };
     const field = ui.document.querySelector('.device-header-alias');
+    assert.match(field.labels[0].textContent, /Own name/, 'a label that stays while typing');
     for (const name of ['Rack', '']) {
         field.value = name;
         await field.onchange();
@@ -1115,24 +1163,28 @@ test('the system settings show and save the connection to Home Assistant', async
     assert.deepEqual(nameless(field('settingsView')), []);
 
     field('mqttHost').value = '10.0.0.3';
-    await ui.eval('saveSystemSettings()');
+    field('bufferSlider').value = 20;
+    await ui.eval('saveMqtt()');
     const saved = () => sent.filter(([url]) => url === './api/mqtt').at(-1)[1];
     assert.deepEqual(saved(), { enabled: true, host: '10.0.0.3', port: 1883, username: 'mss' }, 'an untouched password is left out');
-    const message = field('systemSaveMessage');
-    assert.equal(message.textContent, 'Saved.');
-    assert.ok(!sent.some(([url]) => url === './api/settings/buffer'), 'nobody has to restart players for MQTT');
-    field('bufferSlider').value = 20;
+    assert.equal(field('mqttSaveMessage').textContent, 'Saved.');
+    assert.ok(!sent.some(([url]) => url === './api/settings/buffer'), 'the button saves only what is above it');
+    field('mqttHost').value = '10.0.0.4';
     sent.length = 0;
-    await ui.eval('saveSystemSettings()');
-    assert.ok(!sent.some(([url]) => url === './api/mqtt'), 'the broker may have been changed elsewhere since this page was loaded');
-    assert.deepEqual(sent.find(([url]) => url === './api/settings/buffer')[1], { bufferSeconds: 20 }, 'one button saves both');
-    assert.equal(message.textContent, 'Restart players.');
-    await ui.eval('saveSystemSettings()');
-    assert.equal(message.textContent, 'Saved.', 'the buffer is the same as before now');
+    await ui.eval('saveBuffer()');
+    assert.deepEqual(sent, [['./api/settings/buffer', { bufferSeconds: 20 }]]);
+    assert.equal(field('bufferSaveMessage').textContent, 'Restart players.');
+    assert.equal(field('mqttSaveMessage').textContent, 'Saved.');
+    await ui.eval('saveBuffer()');
+    assert.equal(field('bufferSaveMessage').textContent, 'Saved.', 'the buffer is the same as before now');
+    await ui.eval('saveMqtt()');
+    sent.length = 0;
+    await ui.eval('saveMqtt()');
+    assert.deepEqual(sent, [], 'the broker may have been changed elsewhere since this page was loaded');
 
     field('mqttPassword').value = 'new';
     mqtt = { ...mqtt, connected: true, errorMessage: null };
-    await ui.eval('saveSystemSettings()');
+    await ui.eval('saveMqtt()');
     assert.equal(saved().password, 'new');
     await ui.eval('showMqttStatus()');
     assert.match(field('mqttStatus').textContent, /^Connected/);
@@ -1150,8 +1202,8 @@ test('the system settings show why saving failed', async t => {
         : { ok: true, json: async () => ({ success: true, message: 'Saved.', bufferSeconds: 30, playerCount: 1, enabled: false, host: '', port: 1883, username: '' }) };
     await ui.eval('loadSystemSettings()');
     ui.document.getElementById('mqttEnabled').checked = true;
-    await ui.eval('saveSystemSettings()');
-    const message = ui.document.getElementById('systemSaveMessage');
+    await ui.eval('saveMqtt()');
+    const message = ui.document.getElementById('mqttSaveMessage');
     assert.equal(message.textContent, 'Enter the address of the MQTT broker.');
     assert.match(message.className, /danger/);
 });
@@ -1177,10 +1229,10 @@ test('the system settings cannot be saved before they are loaded', async t => {
     const { waiting, sent, answer } = heldRequests(ui);
     const field = id => ui.document.getElementById(id);
     const locked = () => field('mqttHost').matches(':disabled') && field('bufferSlider').matches(':disabled')
-        && ui.document.querySelector('[onclick="saveSystemSettings()"]').matches(':disabled');
+        && ['saveBuffer()', 'saveMqtt()'].every(save => ui.document.querySelector(`[onclick="${save}"]`).matches(':disabled'));
     const retry = () => ui.document.querySelector('#systemLoadError button');
     const answers = { './api/settings/buffer': { bufferSeconds: 10, playerCount: 1 }, './api/mqtt': { enabled: true, host: '10.0.0.2', port: 1883, username: 'mss', hasPassword: true } };
-    const save = async () => { await ui.eval('saveSystemSettings()'); return sent.length; };
+    const save = async () => { await ui.eval('saveBuffer()'); await ui.eval('saveMqtt()'); return sent.length; };
 
     assert.ok(locked(), 'nothing is loaded yet');
     ui.eval('void loadSystemSettings()');

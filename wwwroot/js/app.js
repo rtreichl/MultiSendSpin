@@ -2872,9 +2872,8 @@ function updateChannelPicker() {
     if (isMono) {
         // Mono mode: single channel picker
         channelPicker.innerHTML = `
-            <div class="channel-pair mb-2 d-flex align-items-center">
+            <div class="channel-pair mb-2">
                 <span class="output-label">${th('zones.output')}</span>
-                <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="monoChannel"
                         onchange="autofillRemapSinkNaming()">
                     ${optionsHtml}
@@ -2891,9 +2890,8 @@ function updateChannelPicker() {
     } else {
         // Stereo mode: left and right channel pickers
         channelPicker.innerHTML = `
-            <div class="channel-pair mb-2 d-flex align-items-center">
+            <div class="channel-pair mb-2">
                 <span class="output-label">${th('zones.left_output')}</span>
-                <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="leftChannel"
                         onchange="autofillRemapSinkNaming()">
                     ${optionsHtml}
@@ -2905,9 +2903,8 @@ function updateChannelPicker() {
                     <i class="fas fa-volume-up"></i>
                 </button>
             </div>
-            <div class="channel-pair mb-2 d-flex align-items-center">
+            <div class="channel-pair mb-2">
                 <span class="output-label">${th('zones.right_output')}</span>
-                <i class="fas fa-arrow-left mx-2 text-muted"></i>
                 <select class="form-select form-select-sm channel-select" id="rightChannel"
                         onchange="autofillRemapSinkNaming()">
                     ${optionsHtml}
@@ -3315,8 +3312,7 @@ function handleDeviceAccordionClick(event, targetId) {
     // Don't toggle if clicking on alias input (or inside it)
     // Also check activeElement for keyboard-triggered clicks (spacebar on button while input focused)
     const activeEl = document.activeElement;
-    if (event.target.classList.contains('device-header-alias') ||
-        event.target.closest('.device-header-alias') ||
+    if (event.target.closest('.device-header-label') ||
         (activeEl && activeEl.classList.contains('device-header-alias'))) {
         event.stopPropagation();
         return;
@@ -3504,13 +3500,14 @@ function renderSoundCards() {
                             <span class="device-header-info">
                                 <i class="${busIcon} text-primary me-2" title="${busLabel}"></i>
                                 <span class="fw-bold device-header-name" title="${escapeHtml(deviceName)}">${escapeHtml(deviceName)}</span>
-                                <input type="text" class="device-header-alias form-control form-control-sm ms-2"
-                                       placeholder="${th('cards.alias')}" aria-label="${th('cards.alias_for', { name: deviceName })}"
+                                <label class="device-header-label">${th('cards.alias')}
+                                <input type="text" class="device-header-alias form-control form-control-sm" aria-label="${th('cards.alias_for', { name: deviceName })}"
                                        value="${escapeHtml(deviceAlias)}"
                                        data-device-id="${escapeHtml(deviceId)}"
                                        ${deviceId ? '' : `disabled title="${th('cards.no_device')}"`}
                                        onchange="return saveDeviceAlias(this)"
                                        onkeydown="handleAliasKeydown(event, this)">
+                                </label>
                             </span>
                             <div class="device-header-profile">
                                 <span class="badge bg-secondary text-truncate" id="device-profile-badge-${card.index}">${escapeHtml(activeDesc)}</span>
@@ -4109,7 +4106,7 @@ function showPage(name) {
     PAGES[currentPage].close?.();
     currentPage = name;
     for (const page in PAGES) document.getElementById(`${page}View`).classList.toggle('d-none', page !== name);
-    for (const link of document.querySelectorAll('.nav-page')) {
+    for (const link of document.querySelectorAll('.nav-page, .dropdown-item[href="#logs"]')) {
         if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     }
@@ -4646,7 +4643,7 @@ function renderTriggers() {
 
     const controlsDisabled = noHardware || !triggersData.enabled;
     const focused = document.activeElement?.id;
-    container.innerHTML = triggersData.boards.map(board => renderBoard(board, controlsDisabled)).join('');
+    container.innerHTML = `<p class="page-intro">${th('relays.switch_hint')}</p>` + triggersData.boards.map(board => renderBoard(board, controlsDisabled)).join('');
     if (focused) document.getElementById(focused)?.focus();
 }
 
@@ -4710,8 +4707,8 @@ function renderRelay(board, trigger, controlsDisabled) {
                 onclick="testTrigger('${boardId}', ${channel}, ${on})" ${switchingDisabled}>${th(text)}</button>`;
 
     return `
-        <div class="relay-row" role="group" aria-label="${escapeAttr(name)}">
-            <div>
+        <div class="relay-row ${trigger.customSinkNames.length ? '' : 'is-unused'}" role="group" aria-label="${escapeAttr(name)}">
+            <div class="relay-head">
                 <strong>${escapeHtml(name)}</strong>
                 <div class="relay-state ${isOn ? 'is-on' : ''}">${th(`relays.state.${trigger.relayState}`)}</div>
                 <div class="relay-switch">
@@ -5491,6 +5488,7 @@ async function loadSystemSettings() {
         document.getElementById('mqttUsername').value = mqtt.username;
         document.getElementById('mqttPassword').value = '';
         document.getElementById('mqttPassword').placeholder = mqtt.hasPassword ? t('system.password_unchanged') : '';
+        document.getElementById('mqttSaveMessage').textContent = '';
         _mqttSaved = JSON.stringify(mqttForm());
         renderMqttStatus(mqtt);
         form.disabled = false;
@@ -5540,7 +5538,7 @@ function updateBufferMemoryTable() {
     const header = document.getElementById('bufferMemoryTotalHeader');
     header.textContent = t('system.buffer_total', { count: _bufferPlayerCount });
 
-    document.getElementById('systemSaveMessage').textContent = '';
+    document.getElementById('bufferSaveMessage').textContent = '';
 }
 
 function renderMqttStatus({ enabled, connected, errorMessage }) {
@@ -5555,9 +5553,10 @@ async function showMqttStatus() {
     if (response.ok) renderMqttStatus(await response.json());
 }
 
-async function saveSystemSettings() {
+// Shows below the button how `work` went, which returns the text for success.
+async function saveSettings(id, work) {
     if (document.getElementById('systemForm').disabled) return;
-    const message = document.getElementById('systemSaveMessage');
+    const message = document.getElementById(id);
     const save = async (url, settings) => {
         const response = await fetch(url, {
             method: 'PUT',
@@ -5569,24 +5568,34 @@ async function saveSystemSettings() {
         return data;
     };
     try {
+        message.textContent = await work(save);
+        message.className = 'small text-success';
+    } catch (err) {
+        message.className = 'small text-danger';
+        message.textContent = serverText(err.message);
+    }
+}
+
+function saveBuffer() {
+    return saveSettings('bufferSaveMessage', async save => {
         const bufferSeconds = parseInt(document.getElementById('bufferSlider').value, 10);
-        let text = t('system.saved');
-        if (bufferSeconds !== _bufferSeconds) {
-            text = serverText((await save('./api/settings/buffer', { bufferSeconds })).message);
-            _bufferSeconds = bufferSeconds;
-        }
+        if (bufferSeconds === _bufferSeconds) return t('system.saved');
+        const { message } = await save('./api/settings/buffer', { bufferSeconds });
+        _bufferSeconds = bufferSeconds;
+        return serverText(message);
+    });
+}
+
+function saveMqtt() {
+    return saveSettings('mqttSaveMessage', async save => {
         // Only what was changed here. Another page may have changed the broker since this one was loaded.
         const mqtt = mqttForm();
         if (JSON.stringify(mqtt) !== _mqttSaved) {
             await save('./api/mqtt', mqtt);
             _mqttSaved = JSON.stringify(mqtt);
         }
-        message.className = 'small text-success';
-        message.textContent = text;
         // The connection needs a moment.
         setTimeout(showMqttStatus, 2000);
-    } catch (err) {
-        message.className = 'small text-danger';
-        message.textContent = serverText(err.message);
-    }
+        return t('system.saved');
+    });
 }

@@ -56,6 +56,7 @@ A relay can turn on an amplifier when music starts in its room, and off again af
 
 | Setting | Meaning |
 |---|---|
+| On, Off | Switches the relay once. The music takes over again when it next starts or stops in its zone |
 | Turn on after | Waits before the relay goes on. Leave it at 0, unless the amplifier must not go on for short sounds |
 | Turn off after | Keeps the amplifier on during pauses, 60 seconds by default |
 | Always on | Holds the relay on, whatever plays. Afterwards it goes off again after the time above, if nothing plays. It is forgotten when the program stops |

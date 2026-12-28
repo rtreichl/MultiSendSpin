@@ -150,25 +150,59 @@ function buildSetup({ version, cards, devices, sinks, players, boards }) {
     };
 }
 
+// The same for narrow screens: for every output the way of the sound in steps, and the boxes that are on no such way.
+function buildRooms({ nodes, links }) {
+    const nodeOf = id => nodes.find(node => node.id === id);
+    const into = id => links.filter(link => link.to === id).map(link => ({ link, node: nodeOf(link.from) }));
+    const rooms = nodes.filter(node => node.kind === 'output' || node.kind === 'device').map(output => [
+        ...into(output.id).map(({ link, node }) => ({ node, note: link.label, state: link.state })),
+        { node: output, state: output.state },
+        ...links.filter(link => link.from === output.id).map(link => {
+            const relays = into(link.to).filter(({ node }) => node.kind === 'relay');
+            const note = relays.flatMap(({ node }) => [node.title, ...into(node.id).map(({ node: board }) => board.title)]).join(', ');
+            return { node: nodeOf(link.to), note, state: relays.some(({ link }) => link.state === 'missing') ? 'missing' : link.state };
+        })
+    ]);
+    const withAmp = node => node.kind === 'relay' && links.some(link => link.from === node.id);
+    const shown = new Set(rooms.flat().map(step => step.node));
+    return { rooms, rest: nodes.filter(node => node.column && !shown.has(node) && !withAmp(node)).sort((a, b) => (a.kind === 'card') - (b.kind === 'card')) };
+}
+
 function renderSetup({ nodes, links }) {
     const graph = document.getElementById('setup-graph');
     const focused = document.activeElement?.dataset.key;
     const titleOf = id => nodes.find(node => node.id === id).title;
-    const box = node => `
-        <div class="setup-node setup-${node.kind} ${node.state && `is-${node.state}`}" data-node="${escapeAttr(node.id)}">
-            <button type="button" class="setup-title" data-key="${escapeAttr(node.id)}" data-kind="${node.kind}">
+    // The key brings the keyboard focus back. The narrow and the wide view have their own.
+    const content = (node, view = '') => `
+            <button type="button" class="setup-title" data-key="${escapeAttr(view + node.id)}" data-kind="${node.kind}">
                 <i class="fas ${SETUP_KINDS[node.kind].icon}" aria-hidden="true"></i><span>${escapeHtml(node.title)}</span>
             </button>
             ${node.details.map(detail => `<div class="setup-detail">${escapeHtml(detail)}</div>`).join('')}
             ${node.players.map(player => `
-                <button type="button" class="setup-player" data-key="${escapeAttr(`${node.id} ${player.name}`)}" data-player="${escapeAttr(player.name)}">
+                <button type="button" class="setup-player" data-key="${escapeAttr(`${view}${node.id} ${player.name}`)}" data-player="${escapeAttr(player.name)}">
                     ${escapeHtml(player.name)}: ${escapeHtml(player.state)}
-                </button>`).join('')}
+                </button>`).join('')}`;
+    const box = node => `
+        <div class="setup-node setup-${node.kind} ${node.state && `is-${node.state}`}" data-node="${escapeAttr(node.id)}">
+            ${content(node)}
             <ul class="setup-text">
                 ${links.filter(link => link.to === node.id).map(link => `<li>${th('setup.link', { what: link.label, from: titleOf(link.from) })}</li>`).join('')}
             </ul>
         </div>`;
+    const { rooms, rest } = buildRooms({ nodes, links });
+    // A card only says what is wrong with it here, its profile is a detail.
+    const step = ({ node, note, state }, room) => `
+        <li class="${state && `is-${state}`}">
+            ${content(node.kind === 'card' && node.state !== 'missing' ? { ...node, details: [] } : node, `room ${room} `)}
+            ${note ? `<div class="setup-detail">${escapeHtml(note)}</div>` : ''}
+        </li>`;
     graph.innerHTML = `
+        <div class="setup-rooms">
+            <div class="setup-about">${content(nodes[0], 'room ')}</div>
+            ${rooms.map((steps, room) => `<ol class="setup-room panel">${steps.map(each => step(each, room)).join('')}</ol>`).join('')}
+            ${rest.length ? `<h2 class="h6">${th('setup.rest')}</h2>` : ''}
+            ${rest.map(node => `<div class="setup-rest ${node.state && `is-${node.state}`}">${content(node, 'room ')}</div>`).join('')}
+        </div>
         <svg class="setup-lines" aria-hidden="true"></svg>
         ${SETUP_COLUMNS.map((title, column) => `
             <section class="setup-column">
@@ -182,7 +216,6 @@ function renderSetup({ nodes, links }) {
     drawSetupLines(links);
 }
 
-// Narrow screens hide the lines with CSS and show the connections as text instead.
 function drawSetupLines(links) {
     const graph = document.getElementById('setup-graph');
     const origin = graph.getBoundingClientRect();
@@ -195,13 +228,14 @@ function drawSetupLines(links) {
         const x1 = from.right - origin.left;
         const y1 = from.top - origin.top + from.height / 2;
         const x2 = to.left - origin.left;
-        const y2 = to.top - origin.top + to.height * (incoming.indexOf(link) + 1) / (incoming.length + 1);
-        const middle = (x1 + x2) / 2;
+        const y2 = to.top - origin.top + to.height * (incoming.indexOf(link) + 0.5) / incoming.length;
+        // Steep near the start, so that the lines run level where the labels are.
+        const middle = x1 + (x2 - x1) * 0.1;
         const parts = link.label.split(', ');
         const label = parts.length > 2 ? t('setup.channel_count', { count: parts.length }) : link.label;
         return `
             <path class="${link.state && `is-${link.state}`}" d="M${x1} ${y1}C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}"/>
-            <text class="${link.state && `is-${link.state}`}" x="${x2 - 8}" y="${y2 - 6}">${escapeHtml(label)}</text>`;
+            <text class="${link.state && `is-${link.state}`}" x="${x2 - 8}" y="${y1 < y2 ? y2 + 14 : y2 - 6}">${escapeHtml(label)}</text>`;
     }).join('');
 }
 

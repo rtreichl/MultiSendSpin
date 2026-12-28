@@ -134,7 +134,7 @@
     </div>
 
     <!-- Setup View (hidden by default) -->
-    <div id="setupView" class="container-fluid d-none">
+    <div id="setupView" class="container d-none">
         <div class="page-head">
             <h1>[[setup.heading]]</h1>
         </div>
@@ -218,12 +218,12 @@
                 </div>
             </div>
         </section>
+        <div id="systemLoadError" class="alert alert-danger d-none" role="alert">
+            [[system.load_failed]]
+            <button type="button" class="btn btn-outline-secondary ms-2" onclick="loadSystemSettings()">[[common.retry]]</button>
+        </div>
+        <fieldset id="systemForm" disabled>
         <section class="panel">
-            <div id="systemLoadError" class="alert alert-danger d-none" role="alert">
-                [[system.load_failed]]
-                <button type="button" class="btn btn-outline-secondary ms-2" onclick="loadSystemSettings()">[[common.retry]]</button>
-            </div>
-            <fieldset id="systemForm" disabled>
             <h2>[[system.buffer]]</h2>
             <div class="mb-3">
                 <label for="bufferSlider" class="form-label">
@@ -247,7 +247,13 @@
                 <tbody id="bufferMemoryTableBody">
                 </tbody>
             </table>
-            <h2 class="mt-4">[[system.mqtt]]</h2>
+            <div class="d-flex align-items-center gap-3 mt-3">
+                <button type="button" class="btn btn-primary" onclick="saveBuffer()">[[common.save]]</button>
+                <div id="bufferSaveMessage" class="small" role="status"></div>
+            </div>
+        </section>
+        <section class="panel">
+            <h2>[[system.mqtt]]</h2>
             <p class="small text-muted mb-2">[[system.mqtt_text]]</p>
             <div class="form-check form-switch mb-2">
                 <input type="checkbox" class="form-check-input" id="mqttEnabled" role="switch">
@@ -273,11 +279,11 @@
             </div>
             <div id="mqttStatus" class="small mt-2" role="status"></div>
             <div class="d-flex align-items-center gap-3 mt-3">
-                <button type="button" class="btn btn-primary" onclick="saveSystemSettings()">[[common.save]]</button>
-                <div id="systemSaveMessage" class="small" role="status"></div>
+                <button type="button" class="btn btn-primary" onclick="saveMqtt()">[[common.save]]</button>
+                <div id="mqttSaveMessage" class="small" role="status"></div>
             </div>
-            </fieldset>
         </section>
+        </fieldset>
         <section class="panel">
             <h2><label for="language">[[system.language]]</label></h2>
             <p class="text-muted">[[system.language_text]]</p>
@@ -297,7 +303,7 @@
     <div id="logsView" class="d-none">
         <!-- Logs Header -->
         <div class="logs-header bg-body-tertiary border-bottom">
-            <div class="container-fluid py-3">
+            <div class="container py-3">
                 <div class="d-flex align-items-center justify-content-between">
                     <div class="d-flex align-items-center">
                         <h1 class="mb-0">
@@ -319,7 +325,7 @@
 
         <!-- Logs Toolbar -->
         <div class="logs-toolbar bg-body border-bottom sticky-top">
-            <div class="container-fluid py-2">
+            <div class="container py-2">
                 <div class="row g-2 align-items-center">
                     <div class="col-auto">
                         <select class="form-select form-select-sm" id="logLevelFilter" aria-label="[[logs.level]]" onchange="refreshLogs()">
@@ -535,7 +541,7 @@
                 <div class="modal-body">
                     <form id="remapSinkForm">
                         <div class="row">
-                            <div class="col-md-6">
+                            <div class="col-lg-6">
                                 <div class="mb-3">
                                     <label for="remapSinkName" class="form-label">[[zones.name]]</label>
                                     <input type="text" class="form-control" id="remapSinkName"
@@ -557,7 +563,7 @@
                                     <small class="text-muted">[[zones.master_hint]]</small>
                                 </div>
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-lg-6">
                                 <div class="mb-3">
                                     <label class="form-label">[[zones.output_mode]]</label>
                                     <div class="btn-group w-100 mb-3" role="group" id="outputModeGroup">

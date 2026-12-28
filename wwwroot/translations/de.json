@@ -553,6 +553,7 @@
     "name": "MultiSendSpin"
   },
   "relays": {
+    "switch_hint": "Ein und Aus schalten ein Relais einmal, etwa um den richtigen Verstärker zu finden. Sobald in seiner Zone das nächste Mal Musik startet oder endet, übernimmt sie wieder. „Dauerhaft an“ hält das Relais an, egal was spielt.",
     "channel": "Relais {number}",
     "channel_heading": "Relais",
     "update_failed": "Das Relais ließ sich nicht speichern",
@@ -785,6 +786,7 @@
     "skip": "Überspringen"
   },
   "setup": {
+    "rest": "Außerdem angeschlossen",
     "container": "Container",
     "cards_and_boards": "Soundkarten und Relaisboards",
     "outputs_and_relays": "Ausgänge und Relais",
@@ -822,14 +824,14 @@
     "profile_changing": "Profil wird geändert...",
     "profile_failed": "Das Profil ließ sich nicht ändern",
     "profile_changed": "Profil geändert",
-    "bus_internal": "PCI/eingebaut",
+    "bus_internal": "PCI/intern",
     "bus_other": "Audio",
     "loading": "Soundkarten werden geladen...",
     "load_failed": "Die Soundkarten ließen sich nicht laden",
     "devices_failed": "Die Ausgänge ließen sich nicht laden",
     "load_failed_because": "Die Soundkarten ließen sich nicht laden: {error}",
     "none": "Keine Soundkarten gefunden",
-    "alias": "Name",
+    "alias": "Eigener Name",
     "alias_for": "Name für {name}",
     "alias_failed": "Der Name ließ sich nicht speichern",
     "max_volume_short": "Max. {percent}%",

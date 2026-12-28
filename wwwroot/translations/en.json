@@ -176,6 +176,7 @@
     "auto_start_text": "Start by itself: records all the time to notice when music plays, but sends audio only while Music Assistant plays it. Switch on the automatic start there, too."
   },
   "setup": {
+    "rest": "Also connected",
     "container": "Container",
     "cards_and_boards": "Sound cards and relay boards",
     "outputs_and_relays": "Outputs and relays",
@@ -300,7 +301,7 @@
     "devices_failed": "Failed to load the outputs",
     "load_failed_because": "Failed to load the sound cards: {error}",
     "none": "No sound cards found",
-    "alias": "Name",
+    "alias": "Own name",
     "alias_for": "Name for {name}",
     "max_volume_short": "Max Vol: {percent}%",
     "max_volume": "Max Volume",
@@ -341,6 +342,7 @@
     "alias_failed": "Failed to save the name"
   },
   "relays": {
+    "switch_hint": "On and Off switch a relay once, for example to find the right amp. The music takes over again when it next starts or stops in its zone. Always on keeps the relay on, whatever plays.",
     "channel": "Relay {number}",
     "channel_heading": "Relay",
     "update_failed": "Failed to save the relay",
