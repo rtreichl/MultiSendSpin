@@ -4876,6 +4876,11 @@ async function showAddBoardDialog() {
     addBoardModal.show();
 }
 
+// The entry of the model lists that fits a saved FTDI board
+function ftdiModel(board) {
+    return `${board.pinsInOrder || ![4, 8].includes(board.channelCount) ? 'Generic' : 'Ro'}${board.channelCount}`;
+}
+
 // Add a new board
 async function addBoard() {
     const select = document.getElementById('addBoardDeviceSelect');
@@ -4888,12 +4893,13 @@ async function addBoard() {
     const isFtdi = boardType === 'Ftdi';
 
     // Get channel count from appropriate selector based on board type
-    let channelCount;
+    let channelCount, pinsInOrder;
     if (isFtdi) {
         // For FTDI boards, get channel count from model selector
         const ftdiModelSelect = document.getElementById('addBoardFtdiModel');
         const selectedModel = ftdiModelSelect.options[ftdiModelSelect.selectedIndex];
         channelCount = parseInt(selectedModel.dataset.channels, 10);
+        pinsInOrder = selectedModel.value.startsWith('Generic');
     } else {
         // For HID and other boards, use the channel count selector
         channelCount = parseInt(document.getElementById('addBoardChannelCount').value, 10);
@@ -4908,7 +4914,7 @@ async function addBoard() {
         const response = await fetch('./api/triggers/boards', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ boardId, displayName: displayName || null, channelCount, boardType })
+            body: JSON.stringify({ boardId, displayName: displayName || null, channelCount, pinsInOrder, boardType })
         });
 
         if (!response.ok) {
@@ -5091,8 +5097,7 @@ async function editBoard(boardId) {
         // For FTDI boards, show model selector
         ftdiModelGroup.classList.remove('d-none');
         channelCountGroup.classList.add('d-none');
-        // Set model based on current channel count (4 = Ro4, 8 = Ro8 or Generic8)
-        ftdiModelSelect.value = board.channelCount === 4 ? 'Ro4' : 'Ro8';
+        ftdiModelSelect.value = ftdiModel(board);
     } else {
         // For HID and other boards, show channel count selector
         ftdiModelGroup.classList.add('d-none');
@@ -5113,10 +5118,11 @@ async function editBoard(boardId) {
         const newName = displayNameInput.value.trim();
 
         // Get channel count from appropriate selector based on board type
-        let newCount;
+        let newCount, pinsInOrder;
         if (isFtdi) {
             const selectedModel = ftdiModelSelect.options[ftdiModelSelect.selectedIndex];
             newCount = parseInt(selectedModel.dataset.channels, 10);
+            pinsInOrder = selectedModel.value.startsWith('Generic');
         } else {
             newCount = parseInt(channelCountSelect.value, 10);
         }
@@ -5131,7 +5137,8 @@ async function editBoard(boardId) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     displayName: newName || null,
-                    channelCount: channelCountDetected ? null : newCount
+                    channelCount: channelCountDetected ? null : newCount,
+                    pinsInOrder
                 })
             });
 

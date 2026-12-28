@@ -682,6 +682,31 @@ test('new boards show their kind and odd channel counts', async t => {
     assert.equal(JSON.parse(requests.at(-1)).channelCount, 3);
 });
 
+test('FTDI boards with pins in order exist with 1, 2, 4 and 8 relays', async t => {
+    const ui = await loadUI(t);
+    const sent = [];
+    ui.fetch = async (path, options) => {
+        if (options?.body) sent.push(JSON.parse(options.body));
+        return { ok: true, json: async () => ({ devices: [{ boardId: 'FTDI:1', boardType: 'Ftdi', channelCount: 8 }] }) };
+    };
+    ui.loadTriggers = async () => {};
+    ui.showAlert = () => {};
+    const model = ui.document.getElementById('addBoardFtdiModel');
+    for (const [value, channelCount, pinsInOrder] of [
+        ['Ro8', 8, false], ['Ro4', 4, false], ['Generic8', 8, true], ['Generic4', 4, true], ['Generic2', 2, true], ['Generic1', 1, true]
+    ]) {
+        await ui.showAddBoardDialog();
+        const select = ui.document.getElementById('addBoardDeviceSelect');
+        select.value = 'FTDI:1';
+        select.onchange();
+        model.value = value;
+        assert.equal(model.value, value);
+        await ui.addBoard();
+        assert.deepEqual([sent.at(-1).channelCount, sent.at(-1).pinsInOrder], [channelCount, pinsInOrder], value);
+        assert.equal(ui.ftdiModel({ channelCount, pinsInOrder }), value);
+    }
+});
+
 test('long slugs leave room for channels and the first free ordinal', async t => {
     const { buildRemapSinkDefaults } = await loadUI(t);
     const taken = ['A'.repeat(94) + '_fl_fr', 'A'.repeat(92) + '_fl_fr_2'];

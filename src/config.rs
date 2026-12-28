@@ -504,6 +504,9 @@ pub struct BoardConfig {
     pub display_name: Option<String>,
     pub board_type: BoardType,
     pub channel_count: u8,
+    /// FTDI boards use the pins from the first one on. Without it, four relays use every second pin.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pins_in_order: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usb_path: Option<String>,
     pub startup_behavior: Behavior,
@@ -520,6 +523,7 @@ impl Default for BoardConfig {
             display_name: None,
             board_type: BoardType::Unknown,
             channel_count: 8,
+            pins_in_order: false,
             usb_path: None,
             startup_behavior: Behavior::AllOff,
             shutdown_behavior: Behavior::AllOff,
@@ -530,6 +534,15 @@ impl Default for BoardConfig {
 }
 
 impl BoardConfig {
+    /// A board with its pins in order is driven like one with eight relays, some of them missing.
+    pub fn driven_channels(&self) -> u8 {
+        if self.pins_in_order {
+            8
+        } else {
+            self.channel_count
+        }
+    }
+
     pub fn trigger(&self, channel: u8) -> TriggerConfig {
         let saved = self.triggers.iter().find(|t| t.channel == channel);
         saved.cloned().unwrap_or(TriggerConfig {

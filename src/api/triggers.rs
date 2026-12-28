@@ -132,6 +132,8 @@ struct Add {
     board_type: BoardType,
     #[serde(default = "eight")]
     channel_count: u8,
+    #[serde(default)]
+    pins_in_order: bool,
     gpio: Option<GpioSettings>,
 }
 
@@ -147,6 +149,7 @@ async fn add(State(app): Shared, Body(body): Body<Add>) -> Result<(StatusCode, J
             body.display_name,
             body.board_type,
             body.channel_count,
+            body.pins_in_order,
             body.gpio,
         )
         .await?;

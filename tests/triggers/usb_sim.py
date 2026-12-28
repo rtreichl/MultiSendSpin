@@ -246,6 +246,16 @@ def ftdi():
         test(board_id, channel, True)
         wait(f"channel {channel} switches its own pin", lambda: board.pins == pins, 1)
         test(board_id, channel, False)
+    hold(board_id, 1, True)
+    for in_order, pins in [(True, 0x01), (False, 0x02)]:
+        call("PUT", f"/boards/{board_id}", {"channelCount": 4, "pinsInOrder": in_order})
+        wait(f"another wiring moves the relay to pin {pins:#04x}", lambda: board.pins == pins, 1)
+        if in_order:
+            for channel in range(2, 5):
+                test(board_id, channel, True)
+                wait(f"channel {channel} switches the next pin", lambda: board.pins == 1 | 1 << (channel - 1), 1)
+                test(board_id, channel, False)
+    hold(board_id, 1, False)
     for _ in range(200):
         test(board_id, 1, True)
         test(board_id, 1, False)

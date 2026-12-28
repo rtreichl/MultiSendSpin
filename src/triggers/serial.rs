@@ -879,7 +879,7 @@ mod tests {
         for id in ["MOCK001", "LCUS:/dev/ttyUSB0"] {
             // The kind and the lasting id come from the board, not from the request.
             triggers
-                .add(Some(id.into()), None, BoardType::Ftdi, 4, None)
+                .add(Some(id.into()), None, BoardType::Ftdi, 4, false, None)
                 .await
                 .unwrap();
         }

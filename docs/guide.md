@@ -51,7 +51,8 @@ A relay can turn on an amplifier when music starts in its room, and off again af
 ![Relays page with an amplifier board](images/relays.png)
 
 1. Under **Relays**, switch on **Relay control** and choose **Add Relay Board**. **This switches all relays of the board
-   off.** For the 4-relay board from Denkovi choose exactly that model, otherwise the wrong relays switch.
+   off.** Boards with an FTDI chip and 4 relays come in two wirings: if the wrong relays switch, or only some of them, edit the
+   board and choose the other model with 4 relays.
 2. Find the right relay with **On** and **Off**.
 3. Choose the zones it powers. It goes on when the first of them plays, and off after the last one stops.
 
