@@ -4707,7 +4707,7 @@ function renderRelay(board, trigger, controlsDisabled) {
                 onclick="testTrigger('${boardId}', ${channel}, ${on})" ${switchingDisabled}>${th(text)}</button>`;
 
     return `
-        <div class="relay-row ${trigger.customSinkNames.length ? '' : 'is-unused'}" role="group" aria-label="${escapeAttr(name)}">
+        <div class="relay-row ${trigger.customSinkNames.length || trigger.isOverridden ? '' : 'is-unused'}" role="group" aria-label="${escapeAttr(name)}">
             <div class="relay-head">
                 <strong>${escapeHtml(name)}</strong>
                 <div class="relay-state ${isOn ? 'is-on' : ''}">${th(`relays.state.${trigger.relayState}`)}</div>

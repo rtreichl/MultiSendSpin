@@ -2101,7 +2101,7 @@ textarea,
         margin-top: 0;
     }
 
-    /* Nothing plays there, so there is nothing to wait for. */
+    /* No zone and not held on: the delays do nothing. */
     .relay-row.is-unused > label:not(.relay-hold) {
         display: none;
     }

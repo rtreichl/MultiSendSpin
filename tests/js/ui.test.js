@@ -492,6 +492,8 @@ test('the relays page explains its two kinds of switches and marks relays withou
     assert.equal(unused(), false);
     ui.eval(`triggersData.boards[0].triggers[0].customSinkNames = []; renderTriggers();`);
     assert.equal(unused(), true);
+    ui.eval(`triggersData.boards[0].triggers[0].isOverridden = true; renderTriggers();`);
+    assert.equal(unused(), false, 'it waits for its delay after Always on');
 });
 
 test('a disconnected relay disables both manual switching controls and keeps its configuration editable', async t => {

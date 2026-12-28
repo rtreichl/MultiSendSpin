@@ -176,7 +176,7 @@
     "auto_start_text": "Start by itself: records all the time to notice when music plays, but sends audio only while Music Assistant plays it. Switch on the automatic start there, too."
   },
   "setup": {
-    "rest": "Also connected",
+    "rest": "Other devices",
     "container": "Container",
     "cards_and_boards": "Sound cards and relay boards",
     "outputs_and_relays": "Outputs and relays",
@@ -294,7 +294,7 @@
     "profile_changing": "Changing profile...",
     "profile_failed": "Failed to change profile",
     "profile_changed": "Profile changed successfully",
-    "bus_internal": "PCI/Internal",
+    "bus_internal": "Internal",
     "bus_other": "Audio",
     "loading": "Loading sound cards...",
     "load_failed": "Failed to load the sound cards",

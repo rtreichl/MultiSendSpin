@@ -77,7 +77,8 @@ be Music Assistant and listen. Afterwards the input only accepts that same serve
 
 ## When something does not work
 
-**Overview** shows at a glance what is missing: dashed red boxes are unplugged or do not answer.
+**Overview** shows at a glance what is missing: whatever is dashed and red is unplugged or does not
+answer.
 
 ![Overview page with sound cards, zones, relays and amplifiers](images/overview.png)
 
