@@ -5359,14 +5359,14 @@
   ]
  },
  {
-  "call": "POST /line-ins {\"name\": \"Vinyl\", \"device\": \"mock.line-in\"}",
+  "call": "POST /line-ins {\"name\": \"Vinyl\", \"device\": \"mock.line-in\", \"serverId\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\"}",
   "status": 200,
   "answer": {
    "success": true
   }
  },
  {
-  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"mock.line-in\", \"server\": \"ws://127.0.0.1:9\"}",
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"mock.line-in\", \"server\": \"ws://127.0.0.1:9\", \"serverId\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\"}",
   "status": 409,
   "answer": {
    "success": false,
@@ -5390,7 +5390,7 @@
   }
  },
  {
-  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"none\"}",
+  "call": "POST /line-ins {\"name\": \"Tape\", \"device\": \"none\", \"serverId\": \"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\"}",
   "status": 400,
   "answer": {
    "success": false,

@@ -64,6 +64,21 @@ const controls = root => [...root.querySelectorAll('button, select, input:not([t
 const nameless = root => controls(root).filter(control => !nameOf(control)).map(control => control.outerHTML.slice(0, 160));
 
 const player = { name: 'Bad', device: 'one', state: 'Reconnecting', volume: 20, isMuted: false };
+
+test('player details keep quotes in server metadata inside their attributes', async t => {
+    const ui = await loadUI(t);
+    ui.bootstrap.Modal.getOrCreateInstance = () => ({ show() {} });
+    const title = 'Live "from the studio"';
+    const artworkUrl = 'https://example.test/cover.jpg?label="live"';
+    ui.eval(`players = { Bad: ${JSON.stringify({ ...player, currentTrack: { title, artist: title, album: title, artworkUrl } })} }`);
+    await ui.showPlayerStats('Bad');
+    const details = ui.document.getElementById('playerStatsBody');
+    assert.equal(details.querySelector('.track-title').title, title);
+    assert.equal(details.querySelector('.track-artist').title, title);
+    assert.equal(details.querySelector('.track-album').title, title);
+    assert.equal(details.querySelector('.now-playing-section img').src, new URL(artworkUrl).href);
+});
+
 const board = {
     boardId: 'HID:X', boardType: 'UsbHid', displayName: 'Amps', channelCount: 1, isConnected: true,
     triggers: [{ channel: 1, customSinkNames: ['Zone'], relayState: 'Off', onDelaySeconds: 0, offDelaySeconds: 60 }]
@@ -553,7 +568,7 @@ test('line-in status survives player refresh, warns about microphones and is rem
     assert.equal(list.textContent, '');
 });
 
-test('a line-in can get another input, start by itself and trust a new server', async t => {
+test('a line-in can get another input, start by itself and pin a server key', async t => {
     const { window } = new JSDOM(page.getElementById('playersView').outerHTML, { runScripts: 'outside-only' });
     t.after(() => window.close());
     const doc = window.document;
@@ -568,6 +583,8 @@ test('a line-in can get another input, start by itself and trust a new server', 
         const devices = [{ id: 'one', description: 'Line' }, { id: 'two', description: 'Front' }];
         return { ok: true, json: async () => path.endsWith('/devices') ? devices : lines };
     };
+    const serverId = Buffer.alloc(32, 1).toString('base64url');
+    window.prompt = () => serverId;
     const lineIns = window.fetch;
     window.fetch = (path, options) => /translations/.test(path) ? serveTexts(path) : lineIns(path, options);
     // One call, because both share their constants.
@@ -584,7 +601,7 @@ test('a line-in can get another input, start by itself and trust a new server', 
     assert.match(input(vinyl).selectedOptions[0].textContent, /gone.*missing/);
     assert.equal(tape.querySelector('input[type=checkbox]').checked, true);
     const buttons = row => [...row.querySelectorAll('button')].map(b => b.textContent);
-    assert.deepEqual([buttons(vinyl), buttons(tape)], [['Trust new server', 'Delete'], ['Delete']]);
+    assert.deepEqual([buttons(vinyl), buttons(tape)], [['Set server key', 'Delete'], ['Delete']]);
 
     input(vinyl).value = 'one';
     input(vinyl).onchange();
@@ -593,14 +610,15 @@ test('a line-in can get another input, start by itself and trust a new server', 
     await settle();
     doc.getElementById('line-in-name').value = 'CD';
     doc.getElementById('line-in-device').value = 'one';
+    doc.getElementById('line-in-server-id').value = serverId;
     doc.getElementById('line-in-auto').checked = true;
     doc.getElementById('line-in-form').onsubmit({ preventDefault() {} });
     await settle();
     assert.deepEqual(changes, [
         ['PUT', './api/line-ins/a', { device: 'one' }],
         ['PUT', './api/line-ins/a', { autoStart: true }],
-        ['PUT', './api/line-ins/a', { trustServer: true }],
-        ['POST', './api/line-ins', { name: 'CD', device: 'one', server: null, autoStart: true }]
+        ['PUT', './api/line-ins/a', { serverId }],
+        ['POST', './api/line-ins', { name: 'CD', device: 'one', server: null, serverId, autoStart: true }]
     ]);
     assert.match(section.textContent, /records all the time/);
     section.open = false;
@@ -1492,7 +1510,7 @@ test('the assistant marks the relay step once it knows the boards', async t => {
 
 // These never reach the web UI: logs, the report, Home Assistant, PulseAudio's own answers and names of things.
 const notShown = new Set([
-    'Password required', 'Open this page in Home Assistant, or set a password in the options.', '(no answer)', 'no-cache, must-revalidate',
+    'Password required', 'Open this page in Home Assistant or through the local web listener.', '(no answer)', 'no-cache, must-revalidate',
     'Sendspin-only Multi-Room Audio Controller', 'Unknown API address', 'held on',
     ' on sink #', ' on card #', 'Default Sink: ', 'Monitor of Sink', 'Active Profile', 'Owner Module', 'Sample Specification', 'Channel Map',
     'FTDI relay board', 'USB HID relay board', '{kind:?} Relay Board ({channels}ch, {})', 'Mock 8-Channel FTDI Relay Board', 'USBRelay4 - 4 Channel USB HID Relay',

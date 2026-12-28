@@ -2,7 +2,6 @@
 //! finds everything by itself (MQTT discovery).
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +13,6 @@ use rumqttc::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 
 use crate::app::App;
@@ -179,7 +177,9 @@ impl Mqtt {
         }
         let reconnect = async {
             loop {
-                let error = self.connection(app, settings, &id, options.clone()).await;
+                let error = self
+                    .connection(app, &settings.host, &id, options.clone())
+                    .await;
                 if self.set_status(false, Some(error.clone())) {
                     tracing::warn!("MQTT broker {}: {error}", settings.host);
                 }
@@ -192,7 +192,7 @@ impl Mqtt {
     async fn connection(
         &self,
         app: &Arc<App>,
-        settings: &Settings,
+        broker: &str,
         id: &str,
         options: MqttOptions,
     ) -> String {
@@ -242,9 +242,9 @@ impl Mqtt {
             Ok(Err(error)) => return error,
             Ok(Ok(rejected)) => rejected,
         };
-        tracing::info!("Connected to the MQTT broker {}", settings.host);
+        tracing::info!("Connected to the MQTT broker {broker}");
         if let Some(error) = &rejected {
-            tracing::warn!("MQTT broker {}: {error}", settings.host);
+            tracing::warn!("MQTT broker {broker}: {error}");
         }
         self.set_status(true, rejected);
 
@@ -261,7 +261,7 @@ impl Mqtt {
         };
         tokio::select! {
             error = listen => error,
-            result = self.talk(app, settings, id, &client, commands) => result.unwrap_err().to_string(),
+            result = self.talk(app, id, &client, commands) => result.unwrap_err().to_string(),
         }
     }
 
@@ -276,20 +276,12 @@ impl Mqtt {
     async fn talk(
         &self,
         app: &Arc<App>,
-        settings: &Settings,
         id: &str,
         client: &AsyncClient,
         mut commands: mpsc::UnboundedReceiver<rumqttc::Publish>,
     ) -> std::result::Result<(), ClientError> {
         let mut sent = Messages::new();
-        // As an add-on, only Home Assistant itself can open the web interface.
-        let url = if app.env.haos {
-            None
-        } else {
-            own_address(&settings.host, settings.port)
-                .await
-                .map(|ip| format!("http://{ip}:{}", app.env.port))
-        };
+        let url = app.env.public_web_url();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         tick.tick().await;
@@ -338,23 +330,6 @@ impl Mqtt {
             }
         }
     }
-}
-
-/// The address of this computer in the network of the broker. Nothing is sent to find it out.
-/// shortcut: in a Docker network of its own, it is the address of the container. Offer a setting for
-/// it when somebody runs it without `network_mode: host`.
-async fn own_address(broker: &str, port: u16) -> Option<IpAddr> {
-    // A broker on this computer does not tell. The other address is one that nobody has.
-    for (host, port) in [(broker, port), ("192.0.2.1", 9)] {
-        let socket = UdpSocket::bind("0.0.0.0:0").await.ok()?;
-        if socket.connect((host, port)).await.is_ok() {
-            let own = socket.local_addr().ok()?.ip();
-            if !own.is_loopback() {
-                return Some(own);
-            }
-        }
-    }
-    None
 }
 
 fn explain(error: &rumqttc::ConnectionError) -> String {
@@ -836,16 +811,6 @@ mod tests {
         assert_eq!(link(Some(url))["configuration_url"], url);
         // Home Assistant refuses the whole message if there is no address in it.
         assert!(link(None).get("configuration_url").is_none());
-    }
-
-    #[tokio::test]
-    async fn the_own_address_is_one_that_others_can_open() {
-        assert_eq!(
-            own_address("127.0.0.1", 1883).await,
-            own_address("localhost", 1883).await
-        );
-        let own = own_address("127.0.0.1", 1883).await;
-        assert!(own.is_some_and(|address| !address.is_loopback()), "{own:?}");
     }
 
     #[test]

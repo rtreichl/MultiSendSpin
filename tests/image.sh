@@ -13,6 +13,7 @@ docker run -d --name $name -v $name:/app/config "$image" >/dev/null || exit 1
 check "starts and reports healthy" within 20 inside 'curl -fs localhost:8096/api/health'
 check "health check of the image" inside "$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' $name)"
 check "web UI" inside 'curl -fs localhost:8096/ | grep -q "js/app.js" && curl -fs localhost:8096/js/app.js -o /dev/null'
+check "the HTTP listener is not reachable on the network address" inside 'ip=$(hostname -i); test -n "$ip" && ! curl --noproxy "*" -s --connect-timeout 2 "http://$ip:8096/api/players"'
 check "web UI brings its own layout, icons, font and live updates" inside 'for file in bootstrap/bootstrap.min.css bootstrap/bootstrap.bundle.min.js fontawesome/css/all.min.css fontawesome/webfonts/fa-solid-900.woff2 plex/plex.css plex/ibm-plex-sans-latin-400-normal.woff2 signalr/signalr.min.js; do curl -fs localhost:8096/lib/$file -o /dev/null || exit 1; done'
 check "web UI brings its texts" inside 'for file in js/i18n.js translations/en.json translations/de.json; do curl -fs localhost:8096/$file -o /dev/null || exit 1; done'
 inside 'pactl load-module module-null-sink sink_name=room' >/dev/null
@@ -31,6 +32,7 @@ check "with a password it still reports healthy" within 20 login "curl -fs $url/
 check "asks for the password" test "$(login "$code $url/; $code $url/api/players; $code -X POST $url/hubs/status/negotiate")" = 401401401
 check "a wrong password takes a second" login "[ \"\$($code -u x:wrong -m 0.8 $url/)\" = 000 ] && [ \"\$($code -u x:wrong $url/)\" = 401 ]"
 check "the password opens the page" login "[ \"\$($code -u x:secret -c /tmp/jar $url/)\" = 200 ]"
+check "an HTTPS proxy gets a Secure session cookie" login "curl -fsS -u x:secret -H 'X-Forwarded-Proto: https' -D - -o /dev/null $url/ | grep -qi '^set-cookie: .*; Secure'"
 ws="-m 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg=='"
 check "live updates need the cookie" test "$(login "$code $ws $url/hubs/status; $code -b /tmp/jar $ws $url/hubs/status")" = 401101
 start=$SECONDS

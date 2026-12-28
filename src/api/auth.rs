@@ -52,12 +52,11 @@ impl Guard {
         if local || matches!(path, "/healthz" | "/api/health") {
             return Access::Granted;
         }
+        if self.haos || !peer.is_loopback() {
+            return Access::Forbidden;
+        }
         if self.password.is_none() {
-            return if self.haos {
-                Access::Forbidden
-            } else {
-                Access::Granted
-            };
+            return Access::Granted;
         }
         let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
         let mut cookies = text(header::COOKIE).unwrap_or_default().split(';');
@@ -81,8 +80,17 @@ impl Guard {
         }
     }
 
-    fn cookie(&self) -> String {
-        format!("{}; Path=/; HttpOnly; SameSite=Strict", self.cookie)
+    fn cookie(&self, headers: &HeaderMap) -> String {
+        // Only a loopback connection can reach the password branch.
+        let secure = if headers
+            .get("x-forwarded-proto")
+            .is_some_and(|value| value == "https")
+        {
+            "; Secure"
+        } else {
+            ""
+        };
+        format!("{}; Path=/; HttpOnly; SameSite=Strict{secure}", self.cookie)
     }
 }
 
@@ -105,7 +113,7 @@ pub async fn check(
     match access {
         Access::Granted => return next.run(request).await,
         Access::Forbidden => {
-            let help = "Open this page in Home Assistant, or set a password in the options.";
+            let help = "Open this page in Home Assistant or through the local web listener.";
             return (StatusCode::FORBIDDEN, help).into_response();
         }
         Access::CheckPassword(given) => {
@@ -116,8 +124,9 @@ pub async fn check(
                 .is_some_and(|password| same(&given, password))
             {
                 drop(turn);
+                let cookie = HeaderValue::try_from(guard.cookie(request.headers()));
                 let mut response = next.run(request).await;
-                if let Ok(cookie) = HeaderValue::try_from(guard.cookie()) {
+                if let Ok(cookie) = cookie {
                     response.headers_mut().append(header::SET_COOKIE, cookie);
                 }
                 return response;
@@ -138,6 +147,7 @@ mod tests {
 
     const HOME_ASSISTANT: &str = "172.30.32.2";
     const STRANGER: &str = "192.168.1.20";
+    const LOCAL: &str = "127.0.0.1";
 
     fn access(guard: &Guard, peer: &str, headers: &[(&'static str, &str)]) -> Access {
         at(guard, "/api/players", peer, headers)
@@ -156,48 +166,47 @@ mod tests {
     }
 
     #[test]
-    fn without_a_password_everybody_may_enter() {
+    fn without_a_password_only_loopback_can_enter_standalone() {
         let guard = Guard::new(None, false, 8096);
-        assert_eq!(access(&guard, STRANGER, &[]), Access::Granted);
+        assert_eq!(access(&guard, LOCAL, &[]), Access::Granted);
+        assert_eq!(access(&guard, STRANGER, &[]), Access::Forbidden);
     }
 
     #[test]
     fn a_password_is_asked_for_and_replaced_by_a_cookie() {
         let guard = with_password(false);
-        for peer in [STRANGER, HOME_ASSISTANT, "127.0.0.1"] {
-            assert_eq!(access(&guard, peer, &[]), Access::AskForPassword);
-        }
+        assert_eq!(access(&guard, LOCAL, &[]), Access::AskForPassword);
         // printf 'me:pass:wörd' | base64
         let login = ("authorization", "Basic bWU6cGFzczp3w7ZyZA==");
         let given = Access::CheckPassword("pass:wörd".into());
-        assert_eq!(access(&guard, STRANGER, &[login]), given);
+        assert_eq!(access(&guard, LOCAL, &[login]), given);
         for bad in [
             "Basic",
             "Basic %%%",
             "Basic bWU=",
             "Bearer bWU6cGFzczp3w7ZyZA==",
         ] {
-            let answer = access(&guard, STRANGER, &[("authorization", bad)]);
+            let answer = access(&guard, LOCAL, &[("authorization", bad)]);
             assert_eq!(answer, Access::AskForPassword, "{bad}");
         }
-        let cookie = guard.cookie();
+        let cookie = guard.cookie(&HeaderMap::new());
         assert!(
             cookie.ends_with("; Path=/; HttpOnly; SameSite=Strict"),
             "{cookie}"
         );
         let cookie = format!("other=1; {}", cookie.split(';').next().unwrap());
         assert_eq!(
-            access(&guard, STRANGER, &[("cookie", &cookie)]),
+            access(&guard, LOCAL, &[("cookie", &cookie)]),
             Access::Granted
         );
         // Another start of the program, or another one on the same host.
         let again = with_password(false);
         assert_eq!(
-            access(&again, STRANGER, &[("cookie", &cookie)]),
+            access(&again, LOCAL, &[("cookie", &cookie)]),
             Access::AskForPassword
         );
         assert_eq!(
-            access(&guard, STRANGER, &[("cookie", "mss-8096=")]),
+            access(&guard, LOCAL, &[("cookie", "mss-8096=")]),
             Access::AskForPassword
         );
     }
@@ -210,7 +219,7 @@ mod tests {
             let login = ("authorization", "Basic bWU6cGFzczp3w7ZyZA==");
             access(
                 &guard,
-                STRANGER,
+                LOCAL,
                 &[login, ("host", "pi:8096"), ("origin", origin)],
             )
         };
@@ -230,7 +239,7 @@ mod tests {
             ("/", Access::AskForPassword),
             ("/hubs/status", Access::AskForPassword),
         ] {
-            assert_eq!(at(&guard, path, STRANGER, &[]), wanted, "{path}");
+            assert_eq!(at(&guard, path, LOCAL, &[]), wanted, "{path}");
         }
     }
 
@@ -243,6 +252,19 @@ mod tests {
         assert_eq!(access(&guard, STRANGER, &[]), Access::Forbidden);
         let guard = with_password(true);
         assert_eq!(access(&guard, HOME_ASSISTANT, &[]), Access::Granted);
-        assert_eq!(access(&guard, STRANGER, &[]), Access::AskForPassword);
+        assert_eq!(access(&guard, STRANGER, &[]), Access::Forbidden);
+    }
+
+    #[test]
+    fn credentials_are_not_accepted_over_direct_network_http() {
+        let login = ("authorization", "Basic bWU6cGFzczp3w7ZyZA==");
+        for haos in [false, true] {
+            let guard = with_password(haos);
+            assert_eq!(access(&guard, STRANGER, &[login]), Access::Forbidden);
+        }
+        let guard = with_password(false);
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        assert!(guard.cookie(&headers).ends_with("; Secure"));
     }
 }

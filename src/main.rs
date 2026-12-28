@@ -61,8 +61,9 @@ async fn main() {
     );
 
     let port = env.port;
+    let address = env.web_address();
     let app = Arc::new(App::new(env, logs));
-    let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+    let listener = match tokio::net::TcpListener::bind((address, port)).await {
         Ok(listener) => listener,
         Err(error) => {
             tracing::error!("Port {port} is not available: {error}");

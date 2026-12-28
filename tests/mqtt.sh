@@ -28,7 +28,7 @@ docker run -d --name $broker --network $network eclipse-mosquitto:2 sh -c '
     mosquitto_passwd -b -c /tmp/users mss secret 2>/dev/null; chmod 644 /tmp/users
     printf "listener 1883\npassword_file /tmp/users\n" > /tmp/broker.conf
     exec mosquitto -c /tmp/broker.conf' >/dev/null || exit 1
-docker run -d --name $program --network $network --restart unless-stopped -e MOCK_HARDWARE=true "$image" >/dev/null || exit 1
+docker run -d --name $program --network $network --restart unless-stopped -e MOCK_HARDWARE=true -e WEB_URL=https://audio.example.test "$image" >/dev/null || exit 1
 
 mqtt() { docker exec $broker "mosquitto_$1" -u mss -P secret "${@:2}"; }
 # Everything the broker keeps
@@ -54,8 +54,7 @@ device=$(kept | grep -o 'multisendspin_[0-9a-f]*' | head -1)
 base=multisendspin/$device
 check "announces itself" topic "$base/availability" online
 check "announces a restart button" topic "homeassistant/button/$device/restart/config" "$base/restart/set"
-own=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $program)
-check "links to the web interface" topic "homeassistant/button/$device/restart/config" "\"configuration_url\":\"http://$own:8096\""
+check "links to the HTTPS web interface" topic "homeassistant/button/$device/restart/config" '"configuration_url":"https://audio.example.test"'
 check "reports a player without server" topic "/player_sendspin-" ON
 check "says why" topic "/attributes" "Cannot connect to Music Assistant at 127.0.0.1"
 check "reports the relay" topic "$base/relay_HID_QAAMZ_2 " OFF

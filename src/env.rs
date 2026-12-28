@@ -1,5 +1,6 @@
 //! Where the program runs and what the environment variables ask for.
 
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 const HAOS_OPTIONS: &str = "/data/options.json";
@@ -13,7 +14,7 @@ pub struct Env {
     pub config_dir: PathBuf,
     pub web_root: PathBuf,
     pub port: u16,
-    /// For the web UI. Without one, everybody in the network can use it.
+    /// Optional stand-alone password. Ingress provides its own authentication.
     pub password: Option<String>,
     /// Filter directive for our own modules: debug, info, warn or error.
     pub log_level: &'static str,
@@ -46,12 +47,7 @@ impl Env {
             port: var("WEB_PORT")
                 .and_then(|port| port.parse().ok())
                 .unwrap_or(8096),
-            password: if haos {
-                options["password"].as_str().map(String::from)
-            } else {
-                var("WEB_PASSWORD")
-            }
-            .filter(|password| !password.is_empty()),
+            password: if haos { None } else { var("WEB_PASSWORD") },
             log_level: match level
                 .or(var("LOG_LEVEL"))
                 .unwrap_or_default()
@@ -74,6 +70,24 @@ impl Env {
         } else {
             "standalone"
         }
+    }
+
+    pub fn web_address(&self) -> Ipv4Addr {
+        if self.haos {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        }
+    }
+
+    pub fn public_web_url(&self) -> Option<String> {
+        if self.haos {
+            return None;
+        }
+        var("WEB_URL").filter(|url| {
+            url.strip_prefix("https://")
+                .is_some_and(|host| !host.is_empty())
+        })
     }
 }
 

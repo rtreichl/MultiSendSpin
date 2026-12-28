@@ -22,8 +22,12 @@ Needs Music Assistant 2.11.2 or later, on amd64 or arm64 (Raspberry Pi 4 and 5).
 ## Set up with Docker
 
 Copy [docker/docker-compose.yml](docker/docker-compose.yml) into a folder of its own and run `docker compose up -d`.
-Then open `http://HOST:8096` and follow the wizard. The program starts again with the computer. Its settings are in
+On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. The program starts again with the computer. Its settings are in
 `mss-config` next to the compose file.
+
+For remote access, run an HTTPS reverse proxy on the same host and point it at `http://127.0.0.1:8096`.
+Keep `WEB_PASSWORD` set, forward WebSocket upgrades, preserve the public `Host`, and have the proxy overwrite
+`X-Forwarded-Proto` with `https` on HTTPS requests. A plain Docker port mapping cannot reach the container's loopback interface.
 
 These settings go under `environment` in the compose file. Everything else is set in the web interface.
 
@@ -31,6 +35,7 @@ These settings go under `environment` in the compose file. Everything else is se
 |---|---|---|
 | `WEB_PORT` | `8096` | Port of the web interface |
 | `WEB_PASSWORD` | none | Password for the web interface, with any user name |
+| `WEB_URL` | none | HTTPS URL of your reverse proxy to advertise to Home Assistant over MQTT |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 | `RESET_SINKS` | `true` | Suspends and resumes each sound card once at the start. Some cards accept audio but stay silent without it. `false` switches it off |
 | `BUFFER_SECONDS` | `30` | Audio kept in memory per player, 5 to 30 seconds in steps of 5. Only counts until you change the buffer in the web interface |
@@ -52,7 +57,7 @@ documentation is in [addon/DOCS.md](addon/DOCS.md).
 
 **Overview** shows how everything is connected: the program, sound cards and relay boards, outputs with their
 channels and players, relays or GPIO pins, and the amplifiers. Green is in use, dashed red is missing. Select a box to
-change it. `http://HOST:8096/#setup` opens the page directly.
+change it. Add `#setup` to the web interface URL to open the page directly.
 
 ![Overview page with sound cards, zones, relays and amplifiers](docs/images/overview.png)
 
@@ -63,7 +68,7 @@ not work. Home Assistant then finds a device "MultiSendSpin" by itself, if its M
 
 | Entity | Meaning |
 |---|---|
-| Link on the device page | Opens this web interface. Needs `network_mode: host`, as in the compose file, otherwise it has the address of the container. Not for the add-on, which is in the sidebar |
+| Link on the device page | Opens the HTTPS URL set in `WEB_URL`. For the add-on, open the Home Assistant sidebar |
 | Running, Version | Whether the program runs, and which version |
 | Restart | Restarts the container. With Docker, it needs a restart policy such as `unless-stopped`, as in the compose file |
 | Update | Shows new versions and installs them, see below. The add-on is updated by Home Assistant itself instead |
@@ -97,10 +102,9 @@ To add a language:
 
 ## Known limits
 
-- **No password by default.** Everybody in your network can use the web interface and its API, and switch relays with it.
-  Set `WEB_PASSWORD` in the compose file to change that. It travels unencrypted, so choose one that you use nowhere else.
-- **Unverified first contact.** Connections are encrypted, but the library cannot pair with a PIN yet. Somebody in your
-  network could pretend to be Music Assistant when you add a line-in. Afterwards a line-in only accepts that same server.
+- **Local HTTP only.** Standalone Docker listens on loopback. Use an authenticated HTTPS reverse proxy for remote access,
+  or use Home Assistant ingress with the add-on.
+- **Line-in setup requires the Sendspin server public key.** Get it over a trusted connection and enter it before adding a source.
   Do not add a microphone.
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
   loud music must be is a guess so far.
@@ -122,7 +126,7 @@ bash tests/addon.sh                                        # as a Home Assistant
 bash tests/audio/recovery.sh && bash tests/audio/zones.sh  # unplugging, crashes, zones
 bash tests/audio/line_in.sh                                # run it alone, it measures time (about a minute)
 bash tests/triggers/run.sh                                 # relay boards on a simulated USB bus
-docker run --rm -e MOCK_HARDWARE=true -p 8096:8096 multisendspin # web interface without sound cards
+docker run --rm -e MOCK_HARDWARE=true --network host multisendspin # local web interface without sound cards
 ```
 
 To publish a version, set it in `Cargo.toml`, `Cargo.lock` and `addon/config.yaml` and push a tag such as `v0.2.0`.

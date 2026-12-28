@@ -1,5 +1,5 @@
 # Put this file into a folder of its own and run: docker compose up -d
-# Then open http://HOST:8096. It starts again with the computer. Settings stay in ./mss-config.
+# Open http://127.0.0.1:8096 on this computer, or use a local HTTPS proxy for remote access.
 services:
   multisendspin:
     image: ghcr.io/rtreichl/multisendspin:latest
@@ -15,6 +15,7 @@ services:
       # LOG_LEVEL: debug
       # WEB_PORT: "8096"
       # WEB_PASSWORD: "..." # asked for by the browser, with any user name
+      # WEB_URL: "https://audio.example.net" # optional link advertised over MQTT
       # RESET_SINKS: "false" # do not suspend and resume the sound cards at the start
       # BUFFER_SECONDS: "10" # audio in memory per player, until it is set in the web interface
     volumes:

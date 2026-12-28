@@ -91,9 +91,9 @@ check "the zone is back after a restart" within 20 sh -c "docker exec -e PULSE_S
 docker stop -t 15 $name >/dev/null
 docker run --rm -v $name:/data --entrypoint sh "$image" -c 'echo "{\"password\": \"secret\"}" > /data/options.json'
 docker start $name >/dev/null
-check "it starts with a password" within 20 inside "$api/startup | grep -q '\"complete\":true'"
-check "others may open it with the password" test "$(from 172.30.32.9 / -u x:secret)" = 200
-check "but not without" test "$(from 172.30.32.9 /)$(from 172.30.32.2 /)" = 401200
+check "it starts with a legacy password option" within 20 inside "$api/startup | grep -q '\"complete\":true'"
+check "even a valid legacy password never grants direct HTTP access" test "$(from 172.30.32.9 / -u x:secret)" = 403
+check "ingress still works" test "$(from 172.30.32.9 /)$(from 172.30.32.2 /)" = 403200
 docker rm -f $name >/dev/null
 docker run -d --name $name --network container:$os -v $os:/run/audio -v $name:/data -e SUPERVISOR_SOCKET=/run/audio/supervisor.sock "$image" >/dev/null
 check "it starts with the socket of the Supervisor instead of a token" within 20 inside "$api/mqtt | grep -q '\"connected\":true'"

@@ -68,12 +68,37 @@ A relay can turn on an amplifier when music starts in its room, and off again af
 
 ## Play a turntable or another line-in
 
-1. On the **Players** page, open **Line-in sources** and add the input. If it is missing, choose a profile with an input
-   under **Settings → Sound cards**.
+1. On the **Players** page, open **Line-in sources** and add the input with the Sendspin server's public key. If the input
+   is missing, choose a profile with an input under **Settings → Sound cards**.
 2. Open the setup of the new device in Music Assistant and choose **Connect unpaired with audio input**.
 
-**Do not add a microphone.** Nobody checks who answers when you add an input, so somebody in your network could pretend to
-be Music Assistant and listen. Afterwards the input only accepts that same server.
+Obtain the key on the trusted Music Assistant host, where the Sendspin endpoint is reachable on loopback. For a container,
+run this in the Music Assistant container with its Python environment. Use the local Sendspin port if it differs from 8927.
+
+```python
+import asyncio
+from aiohttp import ClientSession
+from aiosendspin.noise import Identity
+
+async def main():
+    async with ClientSession() as session:
+        async with session.ws_connect("ws://127.0.0.1:8927/sendspin") as socket:
+            await socket.send_json({"type": "client/init", "payload": {
+                "client_id": Identity.generate().peer_id,
+                "version": 1,
+                "suite": "25519_ChaChaPoly_SHA256",
+            }})
+            reply = await socket.receive_json(timeout=5)
+            if reply["type"] != "server/init":
+                raise RuntimeError("The server did not return its public key")
+            print(reply["payload"]["server_id"])
+
+asyncio.run(main())
+```
+
+Paste only the printed public key. Existing inputs with a saved key keep working. For an input that has no saved key, or
+when Music Assistant replaces its key, choose **Set server key** and enter the key from the trusted host again.
+**Do not add a microphone.**
 
 ## When something does not work
 
