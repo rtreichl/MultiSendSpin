@@ -72,6 +72,8 @@ pub struct Change {
     pub device: Option<String>,
     pub auto_start: Option<bool>,
     pub server_id: Option<String>,
+    /// Older clients send this when asking to change the server pin.
+    pub trust_server: bool,
 }
 
 impl LineIns {
@@ -165,7 +167,13 @@ impl LineIns {
 
     /// Keeps the identity, so Music Assistant does not have to allow the input again.
     pub async fn change(&self, app: &Arc<App>, id: &str, change: Change) -> Result<()> {
-        let server_id = change.server_id.as_deref().map(server_key).transpose()?;
+        // A legacy trust request still needs an explicit key.
+        let server_id = change
+            .server_id
+            .as_deref()
+            .or(change.trust_server.then_some(""))
+            .map(server_key)
+            .transpose()?;
         let input = match &change.device {
             Some(device) => Some(input(app, device).await),
             None => None,
@@ -646,6 +654,39 @@ pub(crate) mod tests {
         let (_stop, mut shutdown) = oneshot::channel();
         let result = session(&app, &mut restored, &status, &mut shutdown).await;
         assert!(matches!(result, Err(Failure(UNKNOWN_SERVER, _))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn legacy_trust_requests_never_clear_the_pinned_server_key() {
+        let (dir, app) = mock_app();
+        let lines = &app.line_ins;
+        lines
+            .add(&app, "Vinyl", MOCK_INPUT, None, SERVER_KEY, false)
+            .await
+            .unwrap();
+        let saved = || lines.saved.read(|entries| entries[0].clone());
+        let id = saved().identity_id;
+        let legacy =
+            serde_json::from_value(json!({"trustServer": true, "autoStart": true})).unwrap();
+        let error = lines.change(&app, &id, legacy).await.unwrap_err();
+        assert_eq!(error.status.as_u16(), 400);
+        assert_eq!(error.message, "Enter the Sendspin server public key.");
+        assert_eq!(saved().server_id.as_deref(), Some(SERVER_KEY));
+        assert!(!saved().auto_start);
+
+        let ordinary =
+            serde_json::from_value(json!({"trustServer": false, "autoStart": true})).unwrap();
+        lines.change(&app, &id, ordinary).await.unwrap();
+        assert!(saved().auto_start);
+        assert_eq!(saved().server_id.as_deref(), Some(SERVER_KEY));
+
+        let key = BASE64_URL_SAFE_NO_PAD.encode([2; 32]);
+        let explicit =
+            serde_json::from_value(json!({"trustServer": true, "serverId": key})).unwrap();
+        lines.change(&app, &id, explicit).await.unwrap();
+        assert_eq!(saved().server_id.as_deref(), Some(key.as_str()));
+        lines.stop().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
 
