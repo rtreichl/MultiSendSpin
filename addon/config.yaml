@@ -1,5 +1,5 @@
 name: MultiSendSpin
-version: "0.2.3"
+version: "0.2.4"
 slug: multisendspin
 description: Turns the sound cards of this computer into Sendspin players for Music Assistant.
 image: ghcr.io/rtreichl/multisendspin
