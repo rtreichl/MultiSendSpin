@@ -1,7 +1,8 @@
 //! The YAML files in the config folder. Names and keys match the C# version.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
@@ -21,8 +22,37 @@ pub struct YamlFile<T> {
 
 impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
     pub fn load(dir: &Path, name: &str) -> Self {
+        Self::load_with(dir, name, |path| std::fs::read_to_string(path))
+    }
+
+    pub fn load_private(dir: &Path, name: &str) -> Self {
+        Self::load_with(dir, name, |path| {
+            let mut file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(
+                    (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+                )
+                .open(path)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            }
+            if metadata.permissions().mode() & 0o777 != 0o600 {
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
+            let mut text = String::new();
+            file.read_to_string(&mut text)?;
+            Ok(text)
+        })
+    }
+
+    fn load_with(
+        dir: &Path,
+        name: &str,
+        read: impl FnOnce(&Path) -> std::io::Result<String>,
+    ) -> Self {
         let path = dir.join(name);
-        let (data, broken) = match std::fs::read_to_string(&path) {
+        let (data, broken) = match read(&path) {
             Ok(text) if text.trim().is_empty() => (T::default(), None),
             Ok(text) => match serde_yaml_ng::from_str(&text) {
                 Ok(data) => (data, None),
@@ -69,7 +99,16 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
     fn write(&self, data: &T) -> std::io::Result<()> {
         let text = serde_yaml_ng::to_string(data).map_err(std::io::Error::other)?;
         let staged = self.path.with_extension("yaml.tmp");
-        let mut file = std::fs::File::create(&staged)?;
+        match std::fs::remove_file(&staged) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&staged)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         std::fs::rename(staged, &self.path)
@@ -556,6 +595,71 @@ path_card3:
         let dir = std::env::temp_dir().join(format!("mss-{name}-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn existing_and_replaced_mqtt_files_are_private() {
+        let dir = scratch("mqtt-mode");
+        let path = dir.join("mqtt.yaml");
+        let staged = path.with_extension("yaml.tmp");
+        std::fs::write(&path, "password: sample\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let file = YamlFile::<BTreeMap<String, String>>::load_private(&dir, "mqtt.yaml");
+        assert_eq!(mode(), 0o600);
+        let other = dir.join("other");
+        std::fs::write(&other, "unchanged").unwrap();
+        std::os::unix::fs::symlink(&other, &staged).unwrap();
+        file.update(|data| data.insert("password".into(), "replacement".into()))
+            .unwrap();
+        assert_eq!(mode(), 0o600);
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "unchanged");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn documented_backup_is_private_before_tar_writes_any_data() {
+        let dir = scratch("backup-mode");
+        std::fs::create_dir(dir.join("mss-config")).unwrap();
+        std::fs::write(dir.join("docker-compose.yml"), "sample").unwrap();
+        let tar = dir.join("tar");
+        std::fs::write(
+            &tar,
+            "#!/bin/sh\nstat -c %a \"$2\" > observed-mode\nexec /bin/tar \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(tar, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let guide = include_str!("../docs/guide.md");
+        let command = guide
+            .split_once("```bash\nsudo sh -eu -c '")
+            .unwrap()
+            .1
+            .split_once("\n'\n```")
+            .unwrap()
+            .0;
+        let output = std::process::Command::new("sh")
+            .args(["-eu", "-c", command])
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let archive = dir.join(String::from_utf8_lossy(&output.stdout).trim());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("observed-mode"))
+                .unwrap()
+                .trim(),
+            "600"
+        );
+        assert_eq!(
+            std::fs::metadata(archive).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

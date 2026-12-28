@@ -45,7 +45,8 @@ Do not add a microphone.
 Enter your MQTT broker under **Settings → Home Assistant (MQTT)**, `localhost` for the Mosquitto add-on, with a Home Assistant user that
 you create only for this. Home Assistant then
 finds a device "MultiSendSpin" with a restart button, the version, every relay and what is wrong with players and relay
-boards. Everybody who can write to the broker can switch relays, too. The connection is not encrypted.
+boards. Restrict publish access to the command topics to trusted clients. A broker on another machine requires TLS and a
+certificate trusted by the add-on. The loopback connection to the local Mosquitto add-on continues to use TCP.
 
 ## Good to know
 

@@ -30,11 +30,12 @@ login() { docker exec $name-login sh -c "$1"; }
 code="curl -s -o /dev/null -w %{http_code}" url=localhost:8096
 check "with a password it still reports healthy" within 20 login "curl -fs $url/api/health"
 check "asks for the password" test "$(login "$code $url/; $code $url/api/players; $code -X POST $url/hubs/status/negotiate")" = 401401401
-check "a wrong password takes a second" login "[ \"\$($code -u x:wrong -m 0.8 $url/)\" = 000 ] && [ \"\$($code -u x:wrong $url/)\" = 401 ]"
+check "only the client that failed authentication is throttled" test "$(login "$code -H 'X-Real-IP: 192.0.2.1' -u x:wrong $url/; $code -H 'X-Real-IP: 192.0.2.1' -u x:wrong $url/; $code -H 'X-Real-IP: 192.0.2.2' -u x:secret $url/")" = 401429200
 check "the password opens the page" login "[ \"\$($code -u x:secret -c /tmp/jar $url/)\" = 200 ]"
 check "an HTTPS proxy gets a Secure session cookie" login "curl -fsS -u x:secret -H 'X-Forwarded-Proto: https' -D - -o /dev/null $url/ | grep -qi '^set-cookie: .*; Secure'"
 ws="-m 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg=='"
 check "live updates need the cookie" test "$(login "$code $ws $url/hubs/status; $code -b /tmp/jar $ws $url/hubs/status")" = 401101
+check "another origin cannot use the cookie for writes or live updates" test "$(login "$code -b /tmp/jar -H 'Origin: http://localhost:9000' -X POST $url/api/onboarding/reset; $code -b /tmp/jar -H 'Origin: http://localhost:9000' $ws $url/hubs/status")" = 403403
 start=$SECONDS
 docker stop -t 15 $name >/dev/null
 check "ends by itself after docker stop" test $((SECONDS - start)) -lt 10 -a "$(docker inspect -f '{{.State.ExitCode}}' $name)" = 0

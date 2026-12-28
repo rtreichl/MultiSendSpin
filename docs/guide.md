@@ -135,8 +135,15 @@ Problems can be reported on [GitHub](https://github.com/rtreichl/MultiSendSpin/i
 **Docker:** all settings are in the folder `mss-config` next to the compose file. In that folder's parent:
 
 ```bash
-sudo tar czf mss-backup.tar.gz mss-config docker-compose.yml
-sudo chmod 600 mss-backup.tar.gz
+sudo sh -eu -c '
+  archive=$(mktemp ./mss-backup.XXXXXXXX.tar.gz)
+  if tar czf "$archive" mss-config docker-compose.yml; then
+    printf "%s\n" "$archive"
+  else
+    rm -f -- "$archive"
+    exit 1
+  fi
+'
 ```
 
 To restore, stop the program first, because it would overwrite the files. This also puts back the compose file from the backup.
@@ -145,7 +152,7 @@ If there is still a folder `mss-config.old` from an earlier time, delete it befo
 ```bash
 docker compose down
 sudo mv mss-config mss-config.old
-sudo tar xzf mss-backup.tar.gz
+sudo tar xzf ./mss-backup.ABC12345.tar.gz # use the archive name printed above
 docker compose up -d
 ```
 

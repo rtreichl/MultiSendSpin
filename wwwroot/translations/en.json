@@ -798,6 +798,7 @@
     "section_players": "Player States",
     "section_config": "Config Files",
     "request_invalid": "Invalid request: {error}",
+    "request_json": "Send the request body as JSON.",
     "out_of_range": "{name} must be between {min} and {max}.",
     "on_delay_range": "Turn on after must be between {min} and {max} seconds.",
     "off_delay_range": "Turn off after must be between {min} and {max} seconds.",

@@ -1,14 +1,16 @@
 //! The optional password of the web UI.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use base64::prelude::{Engine, BASE64_STANDARD};
+use parking_lot::Mutex;
 
 use crate::config;
 
@@ -20,10 +22,7 @@ pub struct Guard {
     haos: bool,
     /// Name and value of the cookie that replaces the password. WebSockets send no password.
     cookie: String,
-    /// Held while a password is checked, so that nobody can try many at the same time.
-    // shortcut: one for everybody, so an attacker can also delay the login of others. Keep one per
-    // address if that ever matters.
-    checking: tokio::sync::Mutex<()>,
+    failed: Mutex<HashMap<IpAddr, Instant>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -42,7 +41,7 @@ impl Guard {
             haos,
             // Cookies count for all ports of a host.
             cookie: format!("mss-{port}={}", config::new_id()),
-            checking: Default::default(),
+            failed: Mutex::default(),
         }
     }
 
@@ -71,13 +70,33 @@ impl Guard {
         let Some(password) = password else {
             return Access::AskForPassword;
         };
-        // The browser adds the password also when another web page sends the request.
-        let host = text(header::HOST);
-        let own = |origin: &str| origin.split_once("://").map(|(_, origin)| origin) == host;
-        match headers.get(header::ORIGIN) {
-            Some(origin) if !origin.to_str().is_ok_and(own) => Access::Forbidden,
-            _ => Access::CheckPassword(password),
+        Access::CheckPassword(password)
+    }
+
+    fn check_password(&self, ip: IpAddr, given: &str, now: Instant) -> StatusCode {
+        let mut failed = self.failed.lock();
+        if failed.get(&ip).is_some_and(|until| *until > now) {
+            return StatusCode::TOO_MANY_REQUESTS;
         }
+        if self
+            .password
+            .as_ref()
+            .is_some_and(|password| same(given, password))
+        {
+            return StatusCode::OK;
+        }
+        failed.retain(|_, until| *until > now);
+        if failed.len() >= 1024 {
+            if let Some(oldest) = failed
+                .iter()
+                .min_by_key(|(_, until)| **until)
+                .map(|(ip, _)| *ip)
+            {
+                failed.remove(&oldest);
+            }
+        }
+        failed.insert(ip, now + Duration::from_secs(1));
+        StatusCode::UNAUTHORIZED
     }
 
     fn cookie(&self, headers: &HeaderMap) -> String {
@@ -92,6 +111,47 @@ impl Guard {
         };
         format!("{}; Path=/; HttpOnly; SameSite=Strict{secure}", self.cookie)
     }
+}
+
+fn same_origin(method: &Method, path: &str, ingress: bool, headers: &HeaderMap) -> bool {
+    let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    let site = text("sec-fetch-site");
+    let sensitive = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+        || path.starts_with("/hubs/");
+    if sensitive && site.is_some_and(|site| site != "same-origin") {
+        return false;
+    }
+    // Ingress may replace Host. Browsers supply same-origin Fetch Metadata before forwarding.
+    if ingress && site == Some("same-origin") {
+        return true;
+    }
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let proto = if text("x-forwarded-proto") == Some("https") {
+        "https"
+    } else {
+        "http"
+    };
+    headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|host| {
+            origin
+                .to_str()
+                .is_ok_and(|origin| origin.eq_ignore_ascii_case(&format!("{proto}://{host}")))
+        })
+}
+
+fn password_client(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if !peer.is_loopback() {
+        return peer;
+    }
+    headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<IpAddr>().ok())
+        .map_or(peer, |ip| ip.to_canonical())
 }
 
 /// Takes as long for a wrong guess as for a right one.
@@ -109,7 +169,18 @@ pub async fn check(
     request: Request,
     next: Next,
 ) -> Response {
-    let access = guard.access(request.uri().path(), peer.ip(), request.headers());
+    let ip = peer.ip().to_canonical();
+    let ingress = guard.haos && ip == HOME_ASSISTANT;
+    let access = if same_origin(
+        request.method(),
+        request.uri().path(),
+        ingress,
+        request.headers(),
+    ) {
+        guard.access(request.uri().path(), ip, request.headers())
+    } else {
+        Access::Forbidden
+    };
     match access {
         Access::Granted => return next.run(request).await,
         Access::Forbidden => {
@@ -117,13 +188,9 @@ pub async fn check(
             return (StatusCode::FORBIDDEN, help).into_response();
         }
         Access::CheckPassword(given) => {
-            let turn = guard.checking.lock().await;
-            if guard
-                .password
-                .as_ref()
-                .is_some_and(|password| same(&given, password))
-            {
-                drop(turn);
+            let client = password_client(ip, request.headers());
+            let status = guard.check_password(client, &given, Instant::now());
+            if status == StatusCode::OK {
                 let cookie = HeaderValue::try_from(guard.cookie(request.headers()));
                 let mut response = next.run(request).await;
                 if let Ok(cookie) = cookie {
@@ -131,8 +198,10 @@ pub async fn check(
                 }
                 return response;
             }
-            tracing::warn!("Wrong password from {}", peer.ip().to_canonical());
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                return (status, [(header::RETRY_AFTER, "1")]).into_response();
+            }
+            tracing::warn!("Wrong password from {client}");
         }
         Access::AskForPassword => {}
     }
@@ -158,7 +227,16 @@ mod tests {
             let name = axum::http::HeaderName::from_static(name);
             (name, value.parse().unwrap())
         });
-        guard.access(path, peer.parse().unwrap(), &headers.collect())
+        let headers = headers.collect();
+        if !same_origin(
+            &Method::GET,
+            path,
+            guard.haos && peer == HOME_ASSISTANT,
+            &headers,
+        ) {
+            return Access::Forbidden;
+        }
+        guard.access(path, peer.parse().unwrap(), &headers)
     }
 
     fn with_password(haos: bool) -> Guard {
@@ -266,5 +344,66 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
         assert!(guard.cookie(&headers).ends_with("; Secure"));
+    }
+
+    #[test]
+    fn authenticated_mutations_and_websockets_require_the_browser_origin() {
+        let guard = with_password(false);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, HeaderValue::from_static("audio.example:8443"));
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_str(&guard.cookie).unwrap(),
+        );
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://audio.example:9443"),
+        );
+        assert_eq!(
+            guard.access("/api/players", LOCAL.parse().unwrap(), &headers),
+            Access::Granted
+        );
+        assert!(!same_origin(&Method::POST, "/api/players", false, &headers));
+        assert!(!same_origin(&Method::GET, "/hubs/logs", false, &headers));
+        headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://audio.example:8443"),
+        );
+        assert!(same_origin(&Method::POST, "/api/players", false, &headers));
+        assert!(same_origin(&Method::GET, "/hubs/logs", false, &headers));
+        headers.remove(header::ORIGIN);
+        headers.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
+        assert!(!same_origin(&Method::POST, "/api/players", true, &headers));
+        headers.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        assert!(same_origin(&Method::GET, "/hubs/status", true, &headers));
+    }
+
+    #[test]
+    fn failed_password_cooldowns_are_local_to_each_proxy_client() {
+        let guard = with_password(false);
+        let via = LOCAL.parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", HeaderValue::from_static("192.0.2.1"));
+        let first = password_client(via, &headers);
+        headers.insert("x-real-ip", HeaderValue::from_static("192.0.2.2"));
+        let other = password_client(via, &headers);
+        let now = Instant::now();
+        assert_eq!(
+            guard.check_password(first, "wrong", now),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            guard.check_password(first, "wrong", now),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            guard.check_password(other, "pass:wörd", now),
+            StatusCode::OK
+        );
+        assert_eq!(
+            guard.check_password(first, "pass:wörd", now + Duration::from_secs(1)),
+            StatusCode::OK
+        );
     }
 }

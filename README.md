@@ -27,7 +27,8 @@ On the Docker host, open `http://127.0.0.1:8096` and follow the wizard. The prog
 
 For remote access, run an HTTPS reverse proxy on the same host and point it at `http://127.0.0.1:8096`.
 Keep `WEB_PASSWORD` set, forward WebSocket upgrades, preserve the public `Host`, and have the proxy overwrite
-`X-Forwarded-Proto` with `https` on HTTPS requests. A plain Docker port mapping cannot reach the container's loopback interface.
+`X-Forwarded-Proto` with `https` and `X-Real-IP` with the actual client address. Do not pass client-supplied values for
+those headers. A plain Docker port mapping cannot reach the container's loopback interface.
 
 These settings go under `environment` in the compose file. Everything else is set in the web interface.
 
@@ -84,9 +85,11 @@ Home Assistant, the container needs access to Docker: remove the `#` before `/va
 without music. If the new version does not work, the old one comes back and **Update** says why in `message`. The container
 `multisendspin-update` does this and removes itself afterwards. If the power fails meanwhile, it goes on after the restart.
 
-Everybody who can write to the broker can restart, update and switch relays. So give the broker a password. The connection is
-not encrypted, and the password is stored in `mss-config/mqtt.yaml` as plain text. Use a user of its own for it. If the
-address or port of the broker changes, the password has to be entered again, so that nobody can have it sent elsewhere.
+Everybody who can write to the broker's command topics can restart, update and switch relays. Use a dedicated broker user
+and restrict those topics to trusted clients. Remote brokers require TLS with a certificate valid for the configured host.
+Use the broker's TLS port (usually `8883`). For a private CA, mount its PEM certificate and set `SSL_CERT_FILE` to that path
+inside the container. `localhost` and literal loopback addresses continue to use local TCP. The password is stored in the
+private `mss-config/mqtt.yaml` file. Enter it again when the broker address or port changes.
 
 ## Languages
 
@@ -109,7 +112,7 @@ To add a language:
 - **Line-in** starts by itself only if you switch that on. It then records all the time to notice when music plays. How
   loud music must be is a guess so far.
 - **FLAC with 48 kHz** is the default. Higher rates can be chosen per player and need more memory.
-- Not supported: volume buttons on USB devices, players as MQTT entities (use Music Assistant for them), MQTT with TLS.
+- Not supported: volume buttons on USB devices and players as MQTT entities (use Music Assistant for them).
 - Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi.
   Only simulated: HID, Modbus, LCUS and GPIO relays, line-in and the add-on.
 

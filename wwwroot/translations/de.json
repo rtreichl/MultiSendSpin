@@ -19,6 +19,7 @@
     "section_players": "Zustand der Player",
     "section_config": "Einstellungen",
     "request_invalid": "Ungültige Anfrage: {error}",
+    "request_json": "Sende den Anfrageinhalt als JSON.",
     "out_of_range": "{name}: Erlaubt ist {min} bis {max}.",
     "on_delay_range": "Einschalten nach: Erlaubt sind {min} bis {max} Sekunden.",
     "off_delay_range": "Ausschalten nach: Erlaubt sind {min} bis {max} Sekunden.",

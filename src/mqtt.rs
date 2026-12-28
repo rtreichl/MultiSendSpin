@@ -9,7 +9,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rumqttc::{
     AsyncClient, ClientError, ConnectReturnCode, Event, LastWill, MqttOptions, Outgoing, Packet,
-    QoS, SubscribeFilter, SubscribeReasonCode,
+    QoS, SubscribeFilter, SubscribeReasonCode, Transport,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -75,7 +75,7 @@ pub struct Change {
 impl Mqtt {
     pub fn new(dir: &Path) -> Self {
         Self {
-            saved: YamlFile::load(dir, "mqtt.yaml"),
+            saved: YamlFile::load_private(dir, "mqtt.yaml"),
             status: Default::default(),
             changed: watch::Sender::new(()),
         }
@@ -164,7 +164,7 @@ impl Mqtt {
         }
         let short: String = settings.instance_id.chars().take(8).collect();
         let id = format!("multisendspin_{short}");
-        let mut options = MqttOptions::new(&id, &settings.host, settings.port);
+        let mut options = broker_options(&id, settings);
         options.set_keep_alive(Duration::from_secs(30));
         options.set_last_will(LastWill::new(
             availability(&id),
@@ -330,6 +330,33 @@ impl Mqtt {
             }
         }
     }
+}
+
+fn broker_options(id: &str, settings: &Settings) -> MqttOptions {
+    // Resolve localhost to a literal so cleartext can never leave the loopback interface.
+    let host = if settings.host.eq_ignore_ascii_case("localhost") {
+        "127.0.0.1"
+    } else {
+        &settings.host
+    };
+    let mut options = MqttOptions::new(id, host, settings.port);
+    if !host
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+    {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        // ring builds with the existing cross toolchain and supports the broker TLS versions.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let config = rustls::ClientConfig::builder_with_provider(provider.into())
+            .with_safe_default_protocol_versions()
+            .expect("ring supports the default TLS versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        options.set_transport(Transport::tls_with_config(config.into()));
+    }
+    options
 }
 
 fn explain(error: &rumqttc::ConnectionError) -> String {
@@ -811,6 +838,35 @@ mod tests {
         assert_eq!(link(Some(url))["configuration_url"], url);
         // Home Assistant refuses the whole message if there is no address in it.
         assert!(link(None).get("configuration_url").is_none());
+    }
+
+    #[test]
+    fn remote_mqtt_always_uses_tls_even_on_the_plaintext_port() {
+        for host in ["broker.example", "192.0.2.2", "::ffff:192.0.2.2"] {
+            let settings = Settings {
+                host: host.into(),
+                port: 1883,
+                ..Settings::default()
+            };
+            assert!(matches!(
+                broker_options("test", &settings).transport(),
+                Transport::Tls(_)
+            ));
+        }
+        for host in ["localhost", "127.0.0.1", "::1"] {
+            let settings = Settings {
+                host: host.into(),
+                ..Settings::default()
+            };
+            let options = broker_options("test", &settings);
+            assert!(matches!(options.transport(), Transport::Tcp));
+            assert!(options
+                .broker_address()
+                .0
+                .parse::<std::net::IpAddr>()
+                .unwrap()
+                .is_loopback());
+        }
     }
 
     #[test]
