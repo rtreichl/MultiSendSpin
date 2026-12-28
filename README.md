@@ -54,7 +54,9 @@ To update by hand, run `docker compose pull && docker compose up -d`.
 
 ## Home Assistant add-on
 
-Add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store and install MultiSendSpin. Its
+[![Add the MultiSendSpin repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Frtreichl%2FMultiSendSpin)
+
+Press the button, or add `https://github.com/rtreichl/MultiSendSpin` as a repository in the add-on store. Then install MultiSendSpin. Its
 documentation is in [addon/DOCS.md](addon/DOCS.md).
 
 ## Overview page

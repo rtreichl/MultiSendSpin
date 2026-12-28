@@ -92,12 +92,12 @@
     <li>Start it there:<pre tabindex="0"><code>docker compose up -d</code></pre></li>
     <li>On the Docker host, open <code>http://127.0.0.1:8096</code> and follow the wizard. For remote access, use an HTTPS reverse proxy.</li></ol></div>
   <div class="way"><h3>As a Home Assistant add-on</h3>
-    <ol><li>Add this repository in the add-on store:<pre tabindex="0"><code>https://github.com/rtreichl/MultiSendSpin</code></pre></li>
+    <ol><li>Add the repository with this button:<a class="add" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Frtreichl%2FMultiSendSpin"><img src="images/add-to-home-assistant.svg" width="266" height="40" alt="Add the MultiSendSpin repository to your Home Assistant"></a>Or enter it in the add-on store yourself:<pre tabindex="0"><code>https://github.com/rtreichl/MultiSendSpin</code></pre></li>
     <li>Install MultiSendSpin and start it.</li><li>Open it from the sidebar.</li></ol></div>
   <div class="know"><h3>Good to know</h3>
     <ul><li>The web interface has no password until you set one.</li>
     <li>To install updates from Home Assistant, the Docker container needs full control over the computer. This is off until you allow it.</li>
-    <li>Do not add a microphone as line-in. Nobody checks who answers the first time you connect it.</li>
+    <li>Do not add a microphone as line-in.</li>
     <li>Tested on real hardware: a USB sound card with 7.1 outputs, an FTDI relay board and Music Assistant on a Raspberry Pi. HID, Modbus, LCUS and GPIO relays, line-in and the add-on have only been simulated.</li></ul></div>
 </section>
 </main>
