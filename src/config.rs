@@ -119,7 +119,9 @@ impl<T: Clone + Default + DeserializeOwned + Serialize> YamlFile<T> {
         let mode = if self.private {
             0o600
         } else {
-            match std::fs::symlink_metadata(&self.path) {
+            // Use the target's mode when loading through a symlink. The rename still
+            // replaces the directory entry, so saving cannot overwrite another file.
+            match std::fs::metadata(&self.path) {
                 Ok(metadata) => metadata.permissions().mode() & 0o666,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0o666,
                 Err(error) => return Err(error),
@@ -677,6 +679,38 @@ path_card3:
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         file.update(|_| {}).unwrap();
         assert_eq!(mode(&path), 0o600 & mode(&reference));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_linked_yaml_uses_the_targets_permissions() {
+        let dir = scratch("linked-yaml-mode");
+        let path = dir.join("devices.yaml");
+        let target = dir.join("shared.yaml");
+        let original = "card: original\n";
+        std::fs::write(&target, original).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink("shared.yaml", &path).unwrap();
+        let reference = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o640)
+            .open(dir.join("reference"))
+            .unwrap();
+        let file = YamlFile::<BTreeMap<String, String>>::load(&dir, "devices.yaml");
+        file.update(|data| {
+            assert_eq!(data["card"], "original");
+            data.insert("card".into(), "saved".into());
+        })
+        .unwrap();
+        let saved = std::fs::symlink_metadata(&path).unwrap();
+        assert!(saved.is_file());
+        assert_eq!(
+            saved.permissions().mode() & 0o777,
+            reference.metadata().unwrap().permissions().mode() & 0o777
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "card: saved\n");
+        assert_eq!(std::fs::read_to_string(target).unwrap(), original);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

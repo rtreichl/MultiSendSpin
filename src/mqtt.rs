@@ -338,7 +338,7 @@ fn broker_options(
     let mut options = MqttOptions::new(id, host, settings.port);
     if !host
         .parse::<std::net::IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback())
+        .is_ok_and(|ip| ip.to_canonical().is_loopback())
     {
         let mut roots = rustls::RootCertStore::empty();
         let native = load_certs();
@@ -741,7 +741,7 @@ mod tests {
         app.start().await;
         let broker = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let settings = Settings {
-            host: "127.0.0.1".into(),
+            host: "::ffff:127.0.0.1".into(),
             port: broker.local_addr().unwrap().port(),
             instance_id: "1a2b3c4d".into(),
             ..Settings::default()
@@ -852,7 +852,12 @@ mod tests {
 
     #[test]
     fn remote_mqtt_always_uses_tls_even_on_the_plaintext_port() {
-        for host in ["broker.example", "192.0.2.2", "::ffff:192.0.2.2"] {
+        for host in [
+            "broker.example",
+            "192.0.2.2",
+            "::ffff:192.0.2.2",
+            "::127.0.0.1",
+        ] {
             let settings = Settings {
                 host: host.into(),
                 port: 1883,
@@ -865,7 +870,7 @@ mod tests {
                 Transport::Tls(_)
             ));
         }
-        for host in ["localhost", "127.0.0.1", "::1"] {
+        for host in ["localhost", "127.0.0.1", "::1", "::ffff:127.0.0.1"] {
             let settings = Settings {
                 host: host.into(),
                 ..Settings::default()
@@ -878,6 +883,7 @@ mod tests {
                 .0
                 .parse::<std::net::IpAddr>()
                 .unwrap()
+                .to_canonical()
                 .is_loopback());
         }
     }
